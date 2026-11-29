@@ -54,7 +54,7 @@ def test_matches_v2_region_month(full):
         _same(g[c], ref[c], c)
 
 
-def _truncation_diff(inputs, cleaned, m, lag):
+def _truncation_diff(inputs, cleaned, m, lag=rent.TRADE_LAG):
     # 질의 달 m: m-2월까지의 전월세 · 매매만 남기고 패널은 until=m으로 잇는다 (서빙과 같은 상황)
     r, j, s = inputs
     cut = m - pd.DateOffset(months=2)
@@ -77,4 +77,26 @@ def test_ignores_unreported_months(inputs, cleaned, m):
 
 
 def test_shorter_lag_is_caught(inputs, cleaned):
-    assert _truncation_diff(inputs, cleaned, pd.Timestamp("2024-12-01"), 1) > 0
+    # 시험의 시험: m-1월 전세 · 매매 가격만 바꾸면 시차 2는 그대로, 시차 1은 달라져야 한다
+    r, j, s = inputs
+    m = pd.Timestamp("2024-12-01")
+    prev = m - pd.DateOffset(months=1)
+    j2 = j.assign(전세평당가=j["전세평당가"].mask(j["거래월일자"].eq(prev), j["전세평당가"] * 2))
+    s2 = s.assign(평당가=s["평당가"].mask(s["거래월일자"].eq(prev), s["평당가"] * 2))
+    targets = cleaned[cleaned["거래월일자"].eq(m)]
+
+    def diff(lag):
+        a = rent.compute(targets, *rent.tables(r, j, s, lag=lag), lag=lag)
+        b = rent.compute(targets, *rent.tables(r, j2, s2, lag=lag), lag=lag)
+        cols = [c for c in a.columns if not c.startswith("전세피처출처")]
+        return int((~np.isclose(a[cols].to_numpy(float), b[cols].to_numpy(float), equal_nan=True)).sum())
+
+    assert diff(2) == 0 and diff(1) > 0
+
+
+def test_missing_reported_month_fails(inputs):
+    # 수집이 멈춰 질의 달 m에 필요한 m-2월 자료가 없으면 패널을 이어 붙이지 않고 실패 (이어 붙인 달 = 거래 0건)
+    r, j, s = inputs
+    cut = pd.Timestamp("2024-09-01")
+    with pytest.raises(ValueError, match="수집 확인"):
+        rent.tables(r[r["거래월일자"] <= cut], j[j["거래월일자"] <= cut], s[s["거래월일자"] <= cut], until=pd.Timestamp("2024-12-01"))

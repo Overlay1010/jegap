@@ -93,9 +93,21 @@ def base_table(sale_supply, jeonse_supply, sale_price, jeonse_price, housing_csi
     if price["권역"].isna().any():
         raise ValueError("권역에 없는 구가 있음")
     senti = housing_csi.merge(ccsi, on="기준월", how="inner", validate="one_to_one")
+    # 한국은행(m-1월 공표)은 부동산원(m-2월)보다 한 달 앞서 나온다 → 부동산원 마지막 달 뒤로 행을 이어야 그 값이 남는다
+    price = _extend(price, max(sup["기준월"].max(), senti["기준월"].max()))
     b = price.merge(sup, on=["기준월", "권역"], how="left").merge(senti, on="기준월", how="left")
     b = b[b["기준월"] >= pd.Period(start, freq="M")]
     return b.sort_values(["자치구", "기준월"]).reset_index(drop=True)
+
+
+def _extend(b: pd.DataFrame, end) -> pd.DataFrame:
+    """구마다 마지막 달 뒤 ~ end까지 빈 행을 잇는다 (중간에 빠진 달은 채우지 않음 — _check_months가 실패시킨다)."""
+    extra = pd.period_range(b["기준월"].max() + 1, pd.Period(end, freq="M"), freq="M")
+    if not len(extra):
+        return b
+    add = pd.DataFrame([(g, m) for g in sorted(b["자치구"].unique()) for m in extra], columns=["자치구", "기준월"])
+    add["권역"] = add["자치구"].map(SEOUL_REGION_MAP)
+    return pd.concat([b, add], ignore_index=True).sort_values(["자치구", "기준월"], kind="stable").reset_index(drop=True)
 
 
 def _check_months(b):
@@ -105,11 +117,12 @@ def _check_months(b):
             raise ValueError(f"{gu}: 월이 빠지거나 겹침 — shift 계산이 틀어짐")
 
 
-def compute(base: pd.DataFrame, lags: dict | None = None) -> pd.DataFrame:
-    """반환: (기준월, 자치구, 권역) × 시장 선행 Feature 16개 (base의 모든 달)."""
+def compute(base: pd.DataFrame, lags: dict | None = None, until=None) -> pd.DataFrame:
+    """반환: (기준월, 자치구, 권역) × 시장 선행 Feature 16개 (base의 모든 달 + until(서빙 질의 달)까지).
+    공표 전이라 비는 값은 결측으로 남고, 서빙은 guards.check_required가 실패시킨다 (R11)."""
     lags = PUBLICATION_LAG if lags is None else lags
     _check_months(base)
-    f = base.copy()
+    f = base.copy() if until is None else _extend(base, until)
     g = f.groupby("자치구")
     for col in ["매매수급지수", "전세수급지수", "주택가격전망CSI", "CCSI", "매매가격지수_전월증감률", "전세가격지수_전월증감률"]:
         f[f"{col}_lag{PUBLICATION_LAG[col]}"] = g[col].shift(lags[col])

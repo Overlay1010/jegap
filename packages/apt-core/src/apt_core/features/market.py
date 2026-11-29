@@ -53,11 +53,12 @@ def trade_pool(cleaned: pd.DataFrame, warmup_raw: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([warm[POOL_COLS], t[POOL_COLS]], ignore_index=True)
 
 
-def monthly_market(trades: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+def monthly_market(trades: pd.DataFrame, until=None) -> tuple[pd.DataFrame, pd.DataFrame]:
     gu = (trades.groupby(["시군구명", "거래월일자"])
           .agg(월중위거래금액=("거래금액", "median"), 월중위평당가=("평당가", "median"), 월거래량=("거래금액", "size"))
           .reset_index())
-    months = pd.date_range(trades["거래월일자"].min(), trades["거래월일자"].max(), freq="MS")
+    end = trades["거래월일자"].max() if until is None else max(trades["거래월일자"].max(), pd.Timestamp(until))
+    months = pd.date_range(trades["거래월일자"].min(), end, freq="MS")
     full = pd.MultiIndex.from_product([sorted(gu["시군구명"].unique()), months], names=["시군구명", "거래월일자"])
     gu = gu.set_index(["시군구명", "거래월일자"]).reindex(full).reset_index()
     gu["월거래량"] = gu["월거래량"].fillna(0)
@@ -73,9 +74,17 @@ def _roll(s: pd.Series, lag: int, window: int, how: str) -> pd.Series:
     return r.median() if how == "median" else r.sum()
 
 
-def compute(trades: pd.DataFrame, lag: int = TRADE_LAG) -> pd.DataFrame:
-    """반환: (시군구명, 거래월일자) × 14열. 거래월일자 m 행은 m-lag월까지의 거래만 쓴다."""
-    gu, seoul = monthly_market(trades)
+def check_until(last_month, until, lag: int, what: str) -> None:
+    """질의 달(until)까지 패널을 이으려면 자료가 until-lag월까지 있어야 한다. 모자라면 이어 붙인 달이 거래 0건 · 결측으로 조용히 들어간다."""
+    if until is not None and pd.Timestamp(until) > pd.Timestamp(last_month) + pd.DateOffset(months=lag):
+        raise ValueError(f"{what} 자료가 {pd.Timestamp(last_month):%Y-%m}까지뿐 — 질의 달 {pd.Timestamp(until):%Y-%m}에는 m-{lag}월 자료가 필요 (수집 확인)")
+
+
+def compute(trades: pd.DataFrame, lag: int = TRADE_LAG, until=None) -> pd.DataFrame:
+    """반환: (시군구명, 거래월일자) × 14열. 거래월일자 m 행은 m-lag월까지의 거래만 쓴다.
+    until = 표를 이어 줄 마지막 달(서빙 질의 달). 자료 마지막 달 뒤의 달은 앞 달 거래만으로 채워진다."""
+    check_until(trades["거래월일자"].max(), until, lag, "매매 실거래")
+    gu, seoul = monthly_market(trades, until)
     out = gu[["시군구명", "거래월일자"]].copy()
     g = gu.groupby("시군구명")
     L = lambda n: lag_label(n, lag)  # noqa: E731

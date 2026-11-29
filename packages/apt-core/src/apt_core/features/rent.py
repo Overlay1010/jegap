@@ -15,7 +15,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from apt_core.features.market import PYEONG, TRADE_LAG, lag_label
+from apt_core.features.market import PYEONG, TRADE_LAG, check_until, lag_label
 
 ROLLING_WINDOWS = (3, 6)
 PRICE_MIN_MONTHS = {3: 2, 6: 3}
@@ -96,6 +96,8 @@ def _mix(rent, group_cols, prefix, lag, labels, months):
 def tables(rent, jeonse, sale_pool, until=None, lag: int = TRADE_LAG):
     """자치구 · 법정동 · 단지 × 월 표. until = 패널을 이어 줄 마지막 달(질의 달), 없으면 전월세 자료 마지막 달."""
     labels = [lag_label(l, lag) for l in _V1_LABELS]
+    check_until(rent["거래월일자"].max(), until, lag, "전월세 실거래")
+    check_until(sale_pool["거래월일자"].max(), until, lag, "매매 실거래")
     end = rent["거래월일자"].max() if until is None else max(rent["거래월일자"].max(), pd.Timestamp(until))
     rent_months = pd.date_range(rent["거래월일자"].min(), end, freq="MS")
     sale = sale_pool.astype({"법정동시군구코드": "string", "법정동": "string"})

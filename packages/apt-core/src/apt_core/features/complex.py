@@ -138,9 +138,10 @@ def official_features(query: pd.DataFrame, price_lot: pd.DataFrame, price_band: 
     t = t.merge(price_band, left_on=["lot", "공시연도", "면적대"], right_on=["lot", "기준연도", "면적대"],
                 how="left").drop(columns="기준연도")
     band = t["공시_m2당_면적대"].fillna(t["공시_m2당_단지"])
-    return pd.DataFrame({"공시연도": t["공시연도"], "공시_m2당_단지": t["공시_m2당_단지"], "공시_m2당_면적대": band,
-                         "공시기반_추정가": band * t["전용면적"].astype(float),
-                         "공시_전년대비": (t["공시_m2당_단지"] / t["공시_m2당_전년"] - 1) * 100})
+    out = pd.DataFrame({"공시연도": t["공시연도"], "공시_m2당_단지": t["공시_m2당_단지"], "공시_m2당_면적대": band,
+                        "공시기반_추정가": band * t["전용면적"].astype(float),
+                        "공시_전년대비": (t["공시_m2당_단지"] / t["공시_m2당_전년"] - 1) * 100})
+    return out.astype({c: "float64" for c in OFFICIAL_COLUMNS})  # 레지스트리 dtype (06 병합이 nullable Float64를 float64로 저장)
 
 
 # ---------- 재건축 단계 ----------

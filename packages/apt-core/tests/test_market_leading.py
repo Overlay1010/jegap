@@ -81,3 +81,15 @@ def test_duplicated_month_fails(base):
     dup = pd.concat([base, base[base["기준월"] == pd.Period("2024-03", freq="M")]]).sort_values(["자치구", "기준월"], kind="stable")
     with pytest.raises(ValueError, match="겹침"):
         ml.compute(dup.reset_index(drop=True))
+
+
+def test_serving_month(parts, got):
+    # 서빙: 질의 달 m 초에는 부동산원 m-2월 · 한국은행 m-1월까지 공표. 그 자료로 m월까지 이은 값 = 전체 자료의 m월 값
+    # (부동산원 달에만 행을 만들면 한국은행 m-1월 값이 버려져 CSI · CCSI가 빈다)
+    m = pd.Period("2026-06", freq="M")
+    cut = {k: v[v["기준월"] <= (m - 1 if k in ("housing_csi", "ccsi") else m - 2)] for k, v in parts.items()}
+    part = ml.compute(ml.base_table(**cut), until=m)
+    part = part[part["기준월"] == m].set_index("자치구")[ml.COLUMNS]
+    full = got[got["기준월"] == m].set_index("자치구")[ml.COLUMNS]
+    assert not part.isna().any().any()
+    pd.testing.assert_frame_equal(part, full)

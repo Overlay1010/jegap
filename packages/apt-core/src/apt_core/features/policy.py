@@ -231,15 +231,20 @@ def _window_median(df, keys):
     return med, cnt
 
 
-def expected_price(trades: pd.DataFrame) -> pd.DataFrame:
+def expected_price(trades: pd.DataFrame, query: pd.DataFrame | None = None) -> pd.DataFrame:
     """거래 전 예상가격(만원) · 출처. 계약일 30일 전까지 공개됐을 참고 거래(직거래 제외)만, 창 [d-395, d-30).
-    우선순위: ① 같은 단지 → ② 같은 법정동 · 면적대 → ③ 같은 구 2개월 전 월 중위."""
+    우선순위: ① 같은 단지 → ② 같은 법정동 · 면적대 → ③ 같은 구 2개월 전 월 중위.
+    query(서빙 질의 행, 평당가 없음)를 주면 trades를 참고 이력으로 같은 계산을 하고 query 순서로 돌려준다 — 질의 행은 참고 거래가 아니다."""
+    if query is not None:
+        cols = ["시군구명", "법정동", "단지일련번호", "계약일자", "전용면적", "거래유형"]
+        both = pd.concat([trades[cols + ["평당가"]], query[cols].assign(평당가=np.nan)], ignore_index=True)
+        return expected_price(both).iloc[len(trades):].set_axis(query.index)
     t = trades[["시군구명", "법정동", "단지일련번호", "계약일자", "전용면적", "평당가", "거래유형"]].reset_index(drop=True).copy()
     t["계약일자"] = pd.to_datetime(t["계약일자"])
     t["평당가"] = t["평당가"].astype(float)
     t["면적대"] = pd.cut(t["전용면적"].astype(float), [0, 60, 85, 135, np.inf], labels=["≤60", "60~85", "85~135", ">135"])
     t["day"] = t["계약일자"].to_numpy().astype("datetime64[D]").astype(np.int64)
-    t["is_ref"] = t["거래유형"].ne("직거래").to_numpy()
+    t["is_ref"] = (t["거래유형"].ne("직거래") & t["평당가"].notna()).to_numpy()
     t["단지_중위평당가"], t["단지_거래수"] = _window_median(t, ["단지일련번호"])
     t["동면적_중위평당가"], t["동면적_거래수"] = _window_median(t, ["시군구명", "법정동", "면적대"])
     gm = (t[t["is_ref"]].groupby(["시군구명", t["계약일자"].dt.to_period("M").rename("month")])["평당가"].median()

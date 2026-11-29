@@ -66,6 +66,18 @@ def test_market_truncation(pool):
     assert bad[1] > 0
 
 
+def test_market_serving_month(pool):
+    # 서빙: 질의 달 m에는 m-2월까지 자료뿐. 표를 m월까지 이어 붙인 값 = 전체 자료의 m월 값, 자료가 m-3월까지면 실패
+    m = pd.Timestamp("2026-06-01")
+    key = ["시군구명", "거래월일자"]
+    full = market.compute(pool).set_index(key).xs(m, level="거래월일자")
+    part = market.compute(pool[pool["거래월일자"] <= m - pd.DateOffset(months=2)], until=m).set_index(key).xs(m, level="거래월일자")
+    assert not part.isna().any().any()
+    pd.testing.assert_frame_equal(part, full)
+    with pytest.raises(ValueError, match="수집 확인"):
+        market.compute(pool[pool["거래월일자"] <= m - pd.DateOffset(months=3)], until=m)
+
+
 @pytest.fixture(scope="module")
 def rate_monthly():
     return rate.monthly_rates(pd.read_csv(EXTERNAL / "한국은행_기준금리.csv"),
@@ -92,3 +104,16 @@ def test_rate_truncation(rate_monthly):
             known.loc[known["거래월일자"] > m - pd.DateOffset(months=lag), col] = np.nan
         part = rate.compute(known).set_index("거래월일자").loc[m, cols]
         assert np.allclose(full.loc[m, cols].to_numpy(float), part.to_numpy(float), equal_nan=True), m
+
+
+def test_rate_serving_month():
+    # 서빙: m월 초에는 기준금리 m-1월 · 대출금리 m-2월까지 공표. 마지막 달 대출금리가 아직 없을 때도
+    # (그 달 기준금리 행이 빠지지 않고) m월 값 = 전체 자료의 m월 값 (inner join이면 기준금리_전월이 비어 실패)
+    base_w = pd.read_csv(EXTERNAL / "한국은행_기준금리.csv")
+    loan_w = pd.read_csv(EXTERNAL / "mortgage_rent_loan_rate_monthly.csv")
+    known = rate.monthly_rates(base_w, loan_w.drop(columns=loan_w.columns[-1]))  # 마지막 달 대출금리 공표 전
+    m = rate.monthly_rates(base_w, loan_w)["거래월일자"].max() + pd.DateOffset(months=1)
+    full = rate.compute(rate.monthly_rates(base_w, loan_w), until=m).set_index("거래월일자").loc[m]
+    part = rate.compute(known, until=m).set_index("거래월일자").loc[m]
+    assert not part.isna().any()
+    assert np.array_equal(full.to_numpy(float), part.to_numpy(float))

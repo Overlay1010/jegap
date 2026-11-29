@@ -26,14 +26,22 @@ def monthly_rates(base_rate_wide: pd.DataFrame, loan_rate_wide: pd.DataFrame) ->
     loan = loan.pivot(index="거래월일자", columns="계정항목", values="금리").reset_index()
     loan.columns = [str(c).strip() for c in loan.columns]
     loan = loan.rename(columns={"주택담보대출": "주담대금리", "전세자금대출": "전세대출금리"})
+    # outer: m월 초에는 m-1월 대출금리가 공표 전(익월 말)이라 inner면 m-1월 기준금리 행까지 빠진다
     out = (base[["거래월일자", "기준금리"]].dropna(subset=["거래월일자"])
-           .merge(loan, on="거래월일자", how="inner").sort_values("거래월일자").reset_index(drop=True))
+           .merge(loan, on="거래월일자", how="outer").sort_values("거래월일자").reset_index(drop=True))
     return out[out["거래월일자"] >= START].reset_index(drop=True)
 
 
-def compute(rate_monthly: pd.DataFrame, lags: dict[str, int] | None = None) -> pd.DataFrame:
-    """반환: 거래월일자 × 금리 Feature 9개."""
+def compute(rate_monthly: pd.DataFrame, lags: dict[str, int] | None = None, until=None) -> pd.DataFrame:
+    """반환: 거래월일자 × 금리 Feature 9개. until = 표를 이어 줄 마지막 달(서빙 질의 달).
+    shift는 빠짐없는 월 달력 위에서 한다 — 빠진 달이 있으면 행 단위 shift가 시차를 조용히 어긋나게 한다.
+    공표 전이라 비는 값은 결측으로 남고, 서빙은 guards.check_required가 실패시킨다 (R11)."""
     lags = RATE_LAG if lags is None else lags
+    first, last = rate_monthly["거래월일자"].min(), rate_monthly["거래월일자"].max()
+    months = pd.date_range(first, last if until is None else max(last, pd.Timestamp(until)), freq="MS", name="거래월일자")
+    if rate_monthly["거래월일자"].duplicated().any():
+        raise ValueError("금리 표에 같은 달이 두 번 있음")
+    rate_monthly = rate_monthly.set_index("거래월일자").reindex(months).reset_index()
     out = rate_monthly[["거래월일자"]].copy()
     for col, lag in lags.items():
         s = rate_monthly[col]
