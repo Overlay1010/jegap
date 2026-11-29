@@ -75,3 +75,9 @@ def test_shorter_lag_is_caught(base, got):
 def test_missing_month_fails(base):
     with pytest.raises(ValueError, match="월이 빠지거나"):
         ml.compute(base[base["기준월"] != pd.Period("2024-03", freq="M")])
+
+
+def test_duplicated_month_fails(base):
+    dup = pd.concat([base, base[base["기준월"] == pd.Period("2024-03", freq="M")]]).sort_values(["자치구", "기준월"], kind="stable")
+    with pytest.raises(ValueError, match="겹침"):
+        ml.compute(dup.reset_index(drop=True))

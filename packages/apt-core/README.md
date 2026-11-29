@@ -24,6 +24,7 @@ pytest packages/apt-core
 | `features/demographics.py` | 05 인구 15개 + 구별 재고 (KOSIS 원본 표 7개부터) | T1 + 데이터월 m-2 이후 제외 · 시차 1이면 실패 |
 | `features/market_leading.py` | 01 시장 선행 16개 (R-ONE 수급 · 가격지수 CSV, 한국은행 CSI · CCSI 엑셀 원본부터) | T1 + 공표 전 값 제외 · 시차 줄이면 실패 · 월이 빠지면 실패 |
 | `features/market.py` | 06 구 · 서울 매매 시장 (확정월, 셀 3 · 5) | T1 + V1 재현(시차 1) · 잘라내기 |
+| `features/rent.py` | 06 전세 · 월세 15개(+ 출처 3개 ablation) · 구 × 월 15열 (국토부 전월세 원본부터, 셀 8 · 9) | T1 + m-2월까지만 남기고 질의 달까지 패널을 이어도 같은 값 · 시차 1이면 실패. V1 재현은 노트북에서만 한다 — V1 방식(전체 기간 패널)이 미래 정보가 섞이는 방식이라 패키지에 넣지 않았고, 노트북 셀 9를 지금 데이터로 다시 돌려 V1 오차 0.0 · 패키지 = 노트북 18열 일치를 확인 (2026-11-29) |
 | `features/rate.py` | 06 금리 (기준금리 m-1 · 대출금리 m-2, 셀 12) | T1 + 잘라내기 |
 | `models/regression.py` | 11 저장 모델 추론 | T4 |
 | `guards.py` | 서빙 행 검사: 학습 최근 12개월 결측 없던 165개 열 (`required_non_null.json`) | R11 |

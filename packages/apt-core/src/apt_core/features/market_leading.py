@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 PUBLICATION_LAG = {"매매가격지수": 2, "전세가격지수": 2, "매매가격지수_전월증감률": 2, "전세가격지수_전월증감률": 2,
@@ -99,8 +100,8 @@ def base_table(sale_supply, jeonse_supply, sale_price, jeonse_price, housing_csi
 
 def _check_months(b):
     for gu, g in b.groupby("자치구"):
-        m = g["기준월"]
-        if not (m.diff().dropna().map(lambda x: x.n) == 1).all():
+        # Period.diff()는 첫 행 NaT에서 overflow 경고를 낸다 → 월 서수로 비교
+        if not (np.diff([p.ordinal for p in g["기준월"]]) == 1).all():
             raise ValueError(f"{gu}: 월이 빠지거나 겹침 — shift 계산이 틀어짐")
 
 

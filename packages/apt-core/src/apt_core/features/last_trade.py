@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 REPORT_DAYS = 30
-INDEX_LAG = pd.Timedelta(days=3)  # 월요일 기준 주 → 목요일 공표
+INDEX_LAG = pd.Timedelta(3, unit="D")  # 월요일 기준 주 → 목요일 공표
 MAX_INDEX_STALE_DAYS = 14  # 학습 데이터 최대 (명절로 한 주 빠진 경우). 넘으면 주간 지수 수집이 멈춘 것
 
 COLUMNS = ["직전거래가_동일면적", "직전3건중위_동일면적", "직전거래_경과일", "직전거래_층", "동일면적_누적거래수",
@@ -33,7 +33,7 @@ def build_reference(trades_raw: pd.DataFrame) -> pd.DataFrame:
     by_unit = ref.groupby(["단지일련번호", "면적키"])
     ref["직전3건중위"] = by_unit["거래금액"].transform(lambda s: s.rolling(3, min_periods=1).median())
     ref["누적거래수"] = by_unit.cumcount() + 1
-    ref["공개일"] = ref["계약일자"] + pd.Timedelta(days=REPORT_DAYS)
+    ref["공개일"] = ref["계약일자"] + pd.Timedelta(REPORT_DAYS, unit="D")
     ref = ref.drop_duplicates(["단지일련번호", "면적키", "공개일"], keep="last")
     return (ref[["단지일련번호", "면적키", "공개일", "계약일자", "거래금액", "층", "직전3건중위", "누적거래수"]]
             .rename(columns={"계약일자": "직전계약일"}).sort_values("공개일"))

@@ -24,3 +24,5 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# 라이브러리가 "곧 오류가 된다"고 알리는 경고 · 계산 overflow는 조용히 넘기지 않는다 (2026-11-29, 경고 18건 정리 후)
+filterwarnings = ["error::DeprecationWarning", "error::RuntimeWarning"]

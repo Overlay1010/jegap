@@ -1331,6 +1331,7 @@ CronJob(`collect-daily` · `index-weekly` · `retrain-monthly`) · Langfuse Clou
 
 **V4 순서:** ① `apt-core` 모듈화 + 노트북 결과 일치 테스트 → ② CronJob 파이프라인(수집 · 추론 · 재학습 · 품질 게이트) → ③ analysis API + frontend →
 ④ **LLM 평가 세트 먼저** → ai-service(리포트 · 상담 · RAG) + LLMOps(12장) → ⑤ k3d에서 전체 실측 → Helm · Argo CD로 VM 배포 → 1차 공개.
+**순서 변경 (2026-11-29):** 범위는 같고, ① 다음에 **로컬 끝단 연결(일괄 예측 → 서빙 테이블 → API → S2 · S3 간단판) → 사용성 테스트 5명 → 수동 배포로 데모 링크**를 먼저 한 뒤 ② → ③ 나머지 → ④ → ⑤로 간다 (v4-design 5-10 "구현 순서").
 
 ## Phase 5 — 코드 모듈화 + 데이터 갱신 파이프라인 (V4, V3 모델 재설계 후, 13장)
 
