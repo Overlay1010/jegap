@@ -239,7 +239,8 @@
   "alpha": 0.08,
   "segments": [
    "단지",
-   "가격대"
+   "가격대",
+   "흐름"
   ],
   "price_band_억": [
    6,
@@ -247,8 +248,13 @@
    15
   ],
   "fallback": "창 전체 분위수",
-  "table": "interval_table.csv",
-  "table_month": "2026-08"
+  "table": "interval_table.csv (11 노트북 단지 × 가격대 표, T6 대조용) — 서빙 표는 apt_core.models.interval.table로 매달 생성",
+  "table_month": "2026-08",
+  "flow": {
+   "value": "단지_최근잔차 = 같은 단지 · 직거래 아닌 거래 중 계약일 [기준일-395일, 기준일-30일]의 OOF 잔차 평균",
+   "bands": "−3% 미만 / ±3% / +3% 초과 / 값 없음",
+   "adopted": "2026-11-13 r11_interval5 (Valid 80.4% · Test 81.3%), 설계 v4-design 1-1"
+  }
  },
  "grade": {
   "rule": "구간 밖 초과분이 해당 방향 반폭 이하 → 다소, 초과 → 고/저평가",
