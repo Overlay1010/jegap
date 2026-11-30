@@ -37,3 +37,39 @@ def test_single_row_equals_batch(booster, sample, model_config):
 def test_missing_feature_raises(booster, sample, model_config):
     with pytest.raises(KeyError):
         regression.predict_log(booster, sample.drop(columns=["층"]), model_config)
+
+
+# ---------------- T5 재학습 재현 (설계 1-5, 기준 결과 전 고정 2026-11-18) ----------------
+import gzip
+import os
+
+
+@pytest.fixture(scope="module")
+def retrained(v2_trade, model_config):
+    # 11 최종 모델 = 학습 기간 전체(v2_trade 234,302행 — T2로 원본 → merge 출력과 완전 일치 확인된 표), 저장 설정 n_jobs=8
+    return regression.train(v2_trade, model_config)
+
+
+def test_t5_retrain_reproduces_saved_model(retrained):
+    # 기준 1: 같은 플랫폼(x64) · 같은 설정이면 트리 텍스트 완전 일치
+    with gzip.open(MODEL_DIR / "lgbm_regression_v2.txt.gz", "rt", encoding="utf-8") as f:
+        saved = f.read()
+    assert regression.model_text(retrained) == saved
+
+
+@pytest.mark.skipif(not os.environ.get("APT_CORE_SLOW"), reason="APT_CORE_SLOW=1일 때만 (재학습 한 번 더, 약 2분)")
+def test_t5_other_thread_count_within_tolerance(retrained, v2_trade, model_config):
+    # 기준 2: 스레드 수만 다르면 트리 텍스트는 달라도 전체 행 예측 최대 |Δlog| ≤ 1e-9 (10억 원 집에서 약 1원).
+    # 시험의 시험: 트리 텍스트가 실제로 달라야 위 완전 일치 검사가 '같은 설정'을 구분한다는 뜻
+    other = regression.train(v2_trade, model_config, n_jobs=2)
+    assert regression.model_text(other) != regression.model_text(retrained)
+    d = np.abs(regression.predict_log(other, v2_trade, model_config) - regression.predict_log(retrained, v2_trade, model_config))
+    assert d.max() <= 1e-9, d.max()
+
+
+def test_t5_changed_setting_is_caught(v2_trade, model_config):
+    # 시험의 시험: 설정 하나(반복 1회 줄임)만 바꿔도 완전 일치 검사가 실패해야 한다. 빠르게 보려고 반복 수를 줄인 두 모델로 확인
+    small = {**model_config, "params": {**model_config["params"], "n_estimators": 20}}
+    a = regression.model_text(regression.train(v2_trade, small))
+    b = regression.model_text(regression.train(v2_trade, {**small, "params": {**small["params"], "n_estimators": 19}}))
+    assert a == regression.model_text(regression.train(v2_trade, small)) and a != b

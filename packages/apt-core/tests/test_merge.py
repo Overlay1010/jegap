@@ -55,6 +55,8 @@ def test_t2_matches_v2_trade(src, cols, registry, v2_trade):
     assert {c: str(got[c].dtype) for c in cols if str(got[c].dtype) != dtype[c]} == {}
     bad = {c: int(_diff_rows(got, v2_trade, [c]).sum()) for c in cols}
     assert {c: n for c, n in bad.items() if n} == {}
+    # 정답(거래금액)도 같다 → 원본 → merge 출력으로 학습한 모델 = v2_trade로 학습한 모델 (T5가 v2_trade로 저장 모델 재현을 확인)
+    assert np.array_equal(src["history"]["거래금액"].to_numpy(float), v2_trade["거래금액"].to_numpy(float))
 
 
 def test_complex_table_takes_majority_gu(src):

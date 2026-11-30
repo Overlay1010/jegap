@@ -29,7 +29,7 @@ pytest packages/apt-core
 | `features/rate.py` | 06 금리 (기준금리 m-1 · 대출금리 m-2, 셀 12) | T1 + 잘라내기 · 마지막 달 대출금리 공표 전에도 질의 달 값이 같음 (outer join + 월 달력, R18) |
 | `merge.py` | 06 병합: 모듈 Feature → 모델 입력 201열 (레지스트리 순서 · dtype), 서빙 질의 행(`query_rows`: 단지 · 면적 · 층 · 기준일 → 중개거래 가상 행, 단지 고정 속성은 다수 표기 `complex_table`), 그날 걸려 있는 판의 기준일(`serving_date`: 이전 마지막 금요일, 1일보다 앞이면 1일) | T2 (234,302행 × 201열 완전 일치) · T3 (Test 중개 37,923건 중 37,922건, 1건은 원본 구 표기 오류 R17) · 시점 검사(그날 공표분 원본만으로 만든 질의 행 = 그날 계약 학습 행, 평소 1개 · `APT_CORE_SLOW=1`이면 5개 날짜 + 한 단계 일찍 자르면 실거래 · 인구는 실패, 나머지는 값이 달라짐) · 서빙 달(2026-08-07) 공표분 = 전체 원본, 필수 165열 · 주간 서빙(Valid 중개 32,193건을 금요일 판으로: 다른 열은 직전 거래 · 지수 8개와 금요일 뒤 시행 정책 · 재건축뿐, '8개만 갱신'이면 정책 열 1,888행 차이 → 전체 재계산, `APT_CORE_SLOW=1`이면 주간 백테스트 MAPE 4.557 · 4.609 · 4.777 재현) |
 | `sources.py` | 원본 파일 → merge 입력 표: `read`(원본 읽기) · `build`(표 만들기) — 시점 검사가 그 사이에서 원본을 자른다 | T2 · T3가 함께 검증 |
-| `models/regression.py` | 11 저장 모델 추론 | T4 |
+| `models/regression.py` | 11 학습(`train`, 최종 학습 셀 그대로) · 저장 모델 추론 | T4 · T5 (다시 학습한 모델 트리 텍스트 = 저장 모델, 스레드만 다르면 예측 차 ≤ 1e-9는 `APT_CORE_SLOW=1`) |
 | `guards.py` | 서빙 행 검사: 학습 최근 12개월 결측 없던 165개 열 (`required_non_null.json`) | R11 |
 
 원본 → 중간 산출물 단계도 옮겼다: 미분양 엑셀(`supply.parse_unsold`) · EDSS(`school.merge_edss` · `edss_school_table`) · 상가정보(`academy.extract_education`). 원본은 gitignore라 CI에서는 건너뛰고, 전체 대조는 `APT_CORE_SLOW=1 pytest packages/apt-core`. 대조가 통과하면 `tests/raw_verified.json`에 코드 지문 · 원본 목록이 기록되고, 원본이나 파싱 코드가 바뀌었는데 다시 안 돌리면 평소 테스트가 실패한다 (기록 파일도 같이 커밋).
