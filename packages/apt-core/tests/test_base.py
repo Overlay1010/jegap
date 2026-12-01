@@ -58,5 +58,7 @@ def test_platform_tolerance_still_catches_changes(monkeypatch):
     monkeypatch.setattr(conftest, "REFERENCE_PLATFORM", False)
     a = np.array([1000.0, 0.5, 1e-17, 0.0])
     assert conftest.float_eq(a, a + 100 * np.spacing(a)).all()
-    assert not conftest.float_eq(a[:3], a[:3] * (1 + 1e-6)).any()
+    assert conftest.float_eq([1000.0, 1e-17], [1000.0, 1e-17 + 1e-10]).all()   # 0 근처: 열 최댓값의 1e-12 이내
+    assert not conftest.float_eq(a[:2], a[:2] * (1 + 1e-6)).any()
+    assert not conftest.float_eq([1000.0, 1e-17], [1000.0, 1e-3])[1]   # 0 근처 값이 열 크기 대비 1e-6만큼 바뀌면 실패
     assert not conftest.float_eq([0.0], [1e-300]).any() and conftest.float_eq([np.nan], [np.nan]).all()

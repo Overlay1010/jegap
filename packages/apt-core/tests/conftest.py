@@ -9,9 +9,11 @@ import pandas as pd
 import pytest
 
 # 기준값(노트북 산출물)은 Windows x64에서 만들었다. Linux는 수학 함수(sin · exp · log · 거리 계산) 결과의 마지막 비트가 다를 수 있어
-# (2026-12-01 첫 CI), Windows는 완전 일치 · 다른 플랫폼은 MAX_ULP 이내로 본다 (설계 1-4 완료 기준: 허용 오차로 덮은 곳은 원인과 함께 기록)
+# (2026-12-01 첫 CI), Windows는 완전 일치 · 다른 플랫폼은 MAX_ULP 이내 또는 열 최댓값의 SCALE_REL 이내로 본다 — 0 근처 값(가까운 두 수의 차)은
+# ULP가 커지므로 열 크기 기준을 함께 쓴다 (전세_4주_% 81.9만 ULP = 2.2e-14). 설계 1-4 완료 기준: 허용 오차로 덮은 곳은 원인과 함께 기록
 REFERENCE_PLATFORM = platform.system() == "Windows"
-MAX_ULP = float(os.environ.get("APT_CORE_MAX_ULP", 1e6))
+MAX_ULP = 1e6
+SCALE_REL = 1e-12
 
 
 def float_eq(a, b, name: str = "") -> np.ndarray:
@@ -22,8 +24,11 @@ def float_eq(a, b, name: str = "") -> np.ndarray:
         return same
     with np.errstate(invalid="ignore", divide="ignore"):
         ulp = np.where(same, 0.0, np.abs(a - b) / np.spacing(np.maximum(np.abs(a), np.abs(b))))
-    print(f"ULP {name}: 다른 값 {int((~same).sum())}개, 최대 {np.nanmax(ulp):.0f} ULP, 최대 차 {np.nanmax(np.where(same, 0, np.abs(a - b))):.3e}")
-    return same | (ulp <= MAX_ULP)
+        gap = np.where(same, 0.0, np.abs(a - b))
+    ok = same | (ulp <= MAX_ULP) | (gap <= SCALE_REL * np.nanmax(np.abs(b)))
+    print(f"ULP {name}: 다른 값 {int((~same).sum())}개 (허용 밖 {int((~ok).sum())}개), 허용한 값 중 최대 {np.nanmax(np.where(ok, ulp, 0)):.0f} ULP · "
+          f"최대 차 {np.nanmax(np.where(ok, gap, 0)):.3e}")
+    return ok
 
 
 def assert_float_equal(a, b, name: str):
