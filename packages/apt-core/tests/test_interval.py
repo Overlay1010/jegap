@@ -6,7 +6,7 @@ import pytest
 
 from apt_core.models import grade as gr
 from apt_core.models import interval as iv
-from conftest import MODEL_DIR, ROOT
+from conftest import MODEL_DIR, ROOT, float_eq
 
 EXP = ROOT / "notebook" / "v2_5year_notebook" / "model" / "regression" / "v2_experiments"
 VALID = pd.period_range("2025-07", "2025-12", freq="M")
@@ -45,7 +45,7 @@ def test_t6_serving_table_matches_interval_table(oof, icfg):
     ref = pd.read_csv(MODEL_DIR / "interval_table.csv", encoding="utf-8-sig", float_precision="round_trip").set_index(OLD)
     q = q.reindex(ref.index)
     assert np.array_equal(q["lo"].to_numpy(), ref["lo"].to_numpy()) and np.array_equal(q["hi"].to_numpy(), ref["hi"].to_numpy())
-    assert np.array_equal(np.exp(q["lo"]).to_numpy(), ref["적정가 하한 배수"].to_numpy())
+    assert float_eq(np.exp(q["lo"]), ref["적정가 하한 배수"], "적정가 하한 배수").all()
 
 
 def test_t6_test_predictions_and_grades(oof, icfg):

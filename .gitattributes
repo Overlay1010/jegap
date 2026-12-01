@@ -1,0 +1,2 @@
+# 원본 데이터는 바이트 그대로 받는다 (Windows core.autocrlf가 CSV를 CRLF로 풀면 원본 대조 기록의 파일 크기가 CI와 달라진다, 2026-12-01 첫 CI)
+data/external/** -text

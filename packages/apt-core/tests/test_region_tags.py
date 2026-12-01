@@ -10,7 +10,7 @@ import pandas as pd
 import pytest
 
 from apt_core import profile, region_flow as rf, similar, sources, tags
-from conftest import EXTERNAL, PROCESSED, ROOT
+from conftest import EXTERNAL, PROCESSED, REFERENCE_PLATFORM, ROOT, float_eq
 
 CLUSTER_DIR = ROOT / "models" / "clustering" / "v2"
 TRAIN_END = pd.Timestamp("2026-01-01")   # 21 학습 구간 (2025-12 거래까지)
@@ -33,7 +33,7 @@ def _same(a: pd.DataFrame, b: pd.DataFrame):
     bad = {}
     for c in a.columns:
         x, y = a[c].reset_index(drop=True), b[c].reset_index(drop=True)
-        eq = (x.astype(str) == y.astype(str)) if x.dtype == object else ((x == y) | (x.isna() & y.isna()))
+        eq = (x.astype(str) == y.astype(str)) if x.dtype == object else float_eq(x, y, c) if x.dtype.kind == "f" else ((x == y) | (x.isna() & y.isna()))
         if not eq.all():
             bad[c] = int((~eq).sum())
     assert bad == {}
@@ -86,10 +86,10 @@ def test_r19_store_latest_rule(built, src):
     stores = src["location"][2]
     now = stores[stores["영업상태명"].eq("영업/정상") & stores["상세영업상태명"].eq("정상영업")]
     d = BallTree(np.radians(now[["위도", "경도"]].to_numpy()), metric="haversine").query(np.radians(built[["위도", "경도"]].to_numpy()), k=1)[0][:, 0] * 6_371_000
-    assert np.array_equal(np.where(d < 1, 0, d), ref["대규모점포거리_m_최신"].to_numpy())
+    assert float_eq(np.where(d < 1, 0, d), ref["대규모점포거리_m_최신"], "대규모점포거리_m_최신(현재 영업 목록)").all()
     act = loc._active_stores(stores, SNAPSHOTS["최신"])
     assert set(now["관리번호"]) < set(act["관리번호"]) and len(set(act["관리번호"]) - set(now["관리번호"])) == 9
-    assert int((built["대규모점포거리_m_최신"].to_numpy() != ref["대규모점포거리_m_최신"].to_numpy()).sum()) == 153
+    assert int((~float_eq(built["대규모점포거리_m_최신"], ref["대규모점포거리_m_최신"], "대규모점포거리_m_최신(날짜 규칙)")).sum()) == 153
 
 
 @pytest.fixture(scope="module")
@@ -113,7 +113,19 @@ def test_rebuild_age_boundaries():
 def test_t9_similar_matches_similar_complexes(complex_table):
     order = pd.read_parquet(PROCESSED / "v2_complex.parquet")["단지일련번호"]
     fit = similar.fit_space(tags.view(complex_table, "학습기준").loc[lambda v: v["학습단지"]])
-    _same(similar.neighbors(fit, tags.view(complex_table, "최신").loc[order]), pd.read_parquet(CLUSTER_DIR / "similar_complexes.parquet"))
+    target = tags.view(complex_table, "최신").loc[order]
+    got, ref = similar.neighbors(fit, target), pd.read_parquet(CLUSTER_DIR / "similar_complexes.parquet")
+    if REFERENCE_PLATFORM:
+        _same(got, ref)
+        return
+    # 다른 플랫폼: 거리 끝자리가 달라 거리가 같은 후보(Feature가 완전히 같은 단지 등)끼리 순서가 바뀔 수 있다 (2026-12-01 Linux x64:
+    # 78,710행 중 378행, 모두 거리 차 ≤ 2.2e-16). 이웃이 다른 행은 저장본 이웃까지의 거리가 고른 이웃과 같아야 한다 = 동률 순서만 다름
+    _same(got.drop(columns="유사단지일련번호"), ref.drop(columns="유사단지일련번호"))
+    swap = got["유사단지일련번호"].to_numpy() != ref["유사단지일련번호"].to_numpy()
+    Z = pd.DataFrame(similar.space(fit, target), index=target.index)
+    d_ref = np.linalg.norm(Z.loc[ref.loc[swap, "유사단지일련번호"]].to_numpy() - Z.loc[ref.loc[swap, "단지일련번호"]].to_numpy(), axis=1)
+    print(f"유사 단지 동률 순서 차이: {int(swap.sum())}행")
+    assert float_eq(d_ref, got.loc[swap, "거리"], "동률 이웃 거리").all()
 
 
 def test_complex_without_trades_fails():

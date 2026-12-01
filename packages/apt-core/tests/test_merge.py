@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from apt_core import merge, sources
-from conftest import MODEL_DIR, ROOT
+from conftest import MODEL_DIR, ROOT, float_eq
 
 SERVING_MONTH = pd.Period("2026-08", freq="M")
 
@@ -24,7 +24,7 @@ def _diff_rows(got, ref, cols):
             bad |= a.fillna("<NA>").astype(str).to_numpy() != b.fillna("<NA>").astype(str).to_numpy()
         else:
             a, b = a.to_numpy(float), b.to_numpy(float)
-            bad |= (np.isnan(a) != np.isnan(b)) | ((a != b) & ~np.isnan(a) & ~np.isnan(b))
+            bad |= ~float_eq(a, b, c)
     return bad
 
 

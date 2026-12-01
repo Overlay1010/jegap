@@ -20,8 +20,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.13.7"
           cache: pip
@@ -29,4 +29,4 @@ jobs:
       - run: pip install -e "packages/apt-core[test]"
       - name: pytest
         working-directory: packages/apt-core
-        run: python -m pytest -q -rsP --durations=10   # -rP: 통과한 테스트의 출력(arm64 T5 예측 차이)도 남긴다
+        run: python -m pytest -q -rfEsP --durations=10   # -rfE: 실패 · 오류 요약, -rP: 통과한 테스트의 출력(arm64 T5 예측 차이)도 남긴다

@@ -15,6 +15,7 @@ dependencies = [
   "scikit-learn==1.9.0",
   "shapely==2.2.0",
   "pyproj==3.7.2",
+  "openpyxl==3.1.5",   # 엑셀 원본(역 목록 · 미분양 · 인구 등) 읽기 — pandas read_excel
 ]
 
 [project.optional-dependencies]

@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from apt_core.features import last_trade
+from conftest import assert_float_equal, float_eq
 
 
 @pytest.fixture(scope="module")
@@ -16,10 +17,7 @@ def computed(v2_trade, trades_raw, weekly_index):
 
 @pytest.mark.parametrize("col", last_trade.COLUMNS)
 def test_matches_notebook_exactly(computed, v2_trade, col):
-    a, b = computed[col].to_numpy(float), v2_trade[col].to_numpy(float)
-    assert np.array_equal(np.isnan(a), np.isnan(b)), f"{col}: 결측 위치 다름"
-    ok = ~np.isnan(a)
-    assert np.array_equal(a[ok], b[ok]), f"{col}: 최대 차 {np.abs(a[ok] - b[ok]).max()}"
+    assert_float_equal(computed[col], v2_trade[col], col)
 
 
 def test_point_in_time_visible_only_after_report_lag(computed):
@@ -44,7 +42,7 @@ def test_query_date_path_matches_rows(v2_trade, trades_raw, weekly_index):
         one = last_trade.compute(r.to_frame().T[["단지일련번호", "전용면적", "시군구명", "계약일자"]], ref, weekly_index)
         for c in last_trade.COLUMNS:
             a, b = float(one[c].iloc[0]), float(r[c])
-            assert (np.isnan(a) and np.isnan(b)) or a == b, (r["transaction_id"], c, a, b)
+            assert float_eq([a], [b], c)[0], (r["transaction_id"], c, a, b)
 
 
 def test_stale_weekly_index_fails(v2_trade, trades_raw, weekly_index):

@@ -57,7 +57,7 @@ def test_t5_retrain_reproduces_saved_model(retrained, booster, v2_trade, model_c
     # force_row_wise: LightGBM은 열/행 병렬 방식을 시간을 재서 자동으로 고른다 → 다른 테스트가 메모리 · CPU를 쓴 뒤에는 다른 방식을 골라
     # 트리가 달라졌다 (2026-12-01 전체 테스트에서 실패). 저장 모델은 행 방식으로 학습됐다(행 고정 = 트리 완전 일치, 열 고정 = 다름) → 설정에 고정.
     # 그래서 텍스트 비교는 그 파라미터 한 줄만 빼고 한다
-    if platform.machine().lower() in ("x86_64", "amd64"):
+    if platform.system() == "Windows" and platform.machine().lower() in ("x86_64", "amd64"):
         with gzip.open(MODEL_DIR / "lgbm_regression_v2.txt.gz", "rt", encoding="utf-8") as f:
             saved = f.read()
         text = regression.model_text(retrained)

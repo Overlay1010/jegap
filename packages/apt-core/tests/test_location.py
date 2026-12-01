@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from apt_core.features import location as loc
-from conftest import EXTERNAL
+from conftest import EXTERNAL, assert_float_equal
 
 
 def _known():
@@ -31,7 +31,8 @@ def got(src, v2_trade):
 def test_matches_v2_trade(got, v2_trade):
     for c in loc.COLUMNS:
         a, b = got[c].to_numpy(float), v2_trade[c].to_numpy(float)
-        assert not np.isnan(a).any() and np.array_equal(a, b), f"{c}: 최대 차 {np.nanmax(np.abs(a - b))}"
+        assert not np.isnan(a).any()
+        assert_float_equal(a, b, c)
 
 
 def _one(lat, lon, day):

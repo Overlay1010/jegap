@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 
 from apt_core.features import base
-from conftest import EXTERNAL, PROCESSED
+from conftest import EXTERNAL, PROCESSED, assert_float_equal
 
 
 @pytest.fixture(scope="module")
@@ -35,10 +35,7 @@ def test_features_match_notebook(computed, v2_trade, col):
     if b.dtype == object:
         assert (a.fillna("<NA>").astype(str).values == b.fillna("<NA>").astype(str).values).all(), col
         return
-    a, b = a.astype(float).to_numpy(), b.astype(float).to_numpy()
-    assert np.array_equal(np.isnan(a), np.isnan(b)), f"{col}: 결측 위치 다름"
-    ok = ~np.isnan(a)
-    assert np.array_equal(a[ok], b[ok]), f"{col}: 최대 차 {np.abs(a[ok] - b[ok]).max()}"
+    assert_float_equal(a, b, col)
 
 
 def test_elapsed_month_is_fixed_to_base(cleaned, computed):
@@ -53,3 +50,13 @@ def test_missing_geocode_fails(cleaned):
     one = cleaned.iloc[[0]]
     with pytest.raises(ValueError, match="지오코딩"):
         base.compute(one, cache[cache["검색주소"] != base.search_address(one).iloc[0]])
+
+
+def test_platform_tolerance_still_catches_changes(monkeypatch):
+    # 시험의 시험: 다른 플랫폼용 ULP 허용(conftest.float_eq)이 끝자리 차이만 넘기고 실제 값 변화(상대 1e-6)는 잡는다
+    import conftest
+    monkeypatch.setattr(conftest, "REFERENCE_PLATFORM", False)
+    a = np.array([1000.0, 0.5, 1e-17, 0.0])
+    assert conftest.float_eq(a, a + 100 * np.spacing(a)).all()
+    assert not conftest.float_eq(a[:3], a[:3] * (1 + 1e-6)).any()
+    assert not conftest.float_eq([0.0], [1e-300]).any() and conftest.float_eq([np.nan], [np.nan]).all()

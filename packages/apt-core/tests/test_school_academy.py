@@ -6,16 +6,12 @@ import pytest
 
 from apt_core.features import academy, school
 import raw_record
-from conftest import PROCESSED
+from conftest import PROCESSED, assert_float_equal
 
 EDSS = PROCESSED / "edss"
 
 
-def _same(a, b, name):
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    assert np.array_equal(np.isnan(a), np.isnan(b)), f"{name}: 결측 위치 다름"
-    ok = ~np.isnan(a)
-    assert np.array_equal(a[ok], b[ok]), f"{name}: 최대 차 {np.abs(a[ok] - b[ok]).max()}"
+_same = assert_float_equal
 
 
 @pytest.fixture(scope="module")
