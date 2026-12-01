@@ -15,8 +15,7 @@ from conftest import EXTERNAL, PROCESSED, ROOT
 CLUSTER_DIR = ROOT / "models" / "clustering" / "v2"
 TRAIN_END = pd.Timestamp("2026-01-01")   # 21 학습 구간 (2025-12 거래까지)
 SNAPSHOTS = {"학습기준": pd.Timestamp("2025-07-01"), "최신": pd.Timestamp("2026-07-01")}   # 06 9장
-HAS_RAW = bool(sorted((EXTERNAL / "official_price").glob("apt_official_price_seoul_*.parquet")))
-needs_raw = pytest.mark.skipif(not HAS_RAW, reason="공시가격 호 단위 원본 없음 (gitignore)")
+
 
 
 def _weekly(name):
@@ -55,8 +54,6 @@ def test_region_flow_fails_on_gap(weekly):
 
 @pytest.fixture(scope="module")
 def src():
-    if not HAS_RAW:
-        pytest.skip("공시가격 호 단위 원본 없음 (gitignore)")
     return sources.load(ROOT, pd.period_range("2021-07", "2026-08", freq="M"))
 
 
@@ -71,7 +68,6 @@ def _trades(src):
     return h.assign(전용면적=h["전용면적"].astype(float), 층=pd.to_numeric(h["층"]))[["단지일련번호", "거래월일자", "전용면적", "층"]]
 
 
-@needs_raw
 def test_r19_profile_matches_v2_complex(built):
     # 원본 → 단지 표 77열이 v2_complex와 같다. 빼는 열: 유치원 · 응급의료기관(어디에도 안 씀). 다른 열은 대규모점포 _최신 하나 (아래)
     ref = pd.read_parquet(PROCESSED / "v2_complex.parquet").sort_values("단지일련번호").reset_index(drop=True)
@@ -81,7 +77,6 @@ def test_r19_profile_matches_v2_complex(built):
     _same(built[cols], ref[cols])
 
 
-@needs_raw
 def test_r19_store_latest_rule(built, src):
     # 06 _최신 대규모점포는 날짜 규칙이 아니라 '현재 영업/정상 · 정상영업' 목록으로 계산했다 → 그 목록이면 완전히 같고,
     # 단지 표는 모델 Feature와 같은 날짜 규칙을 쓴다 (2026-07-01에 날짜상 영업 중인데 지금 상태가 정상이 아닌 점포 9곳 차이)
@@ -103,7 +98,6 @@ def complex_table(src, built):
     return tags.complex_table(built, _trades(src), TRAIN_END)
 
 
-@needs_raw
 def test_t9_tags_match_complex_tags(complex_table):
     year = json.load(open(CLUSTER_DIR / "tag_rules.json", encoding="utf-8"))["snapshot_year"]
     _same(tags.complex_tags(complex_table, year), pd.read_parquet(CLUSTER_DIR / "complex_tags.parquet"))
@@ -116,7 +110,6 @@ def test_rebuild_age_boundaries():
         assert (year - built_year >= tags.rebuild_age_required(built_year, floors)) == expect, (built_year, floors, year)
 
 
-@needs_raw
 def test_t9_similar_matches_similar_complexes(complex_table):
     order = pd.read_parquet(PROCESSED / "v2_complex.parquet")["단지일련번호"]
     fit = similar.fit_space(tags.view(complex_table, "학습기준").loc[lambda v: v["학습단지"]])

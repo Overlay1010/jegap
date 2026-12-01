@@ -42,6 +42,7 @@ def test_missing_feature_raises(booster, sample, model_config):
 # ---------------- T5 재학습 재현 (설계 1-5, 기준 결과 전 고정 2026-11-18) ----------------
 import gzip
 import os
+import platform
 
 
 @pytest.fixture(scope="module")
@@ -50,11 +51,23 @@ def retrained(v2_trade, model_config):
     return regression.train(v2_trade, model_config)
 
 
-def test_t5_retrain_reproduces_saved_model(retrained):
-    # 기준 1: 같은 플랫폼(x64) · 같은 설정이면 트리 텍스트 완전 일치
-    with gzip.open(MODEL_DIR / "lgbm_regression_v2.txt.gz", "rt", encoding="utf-8") as f:
-        saved = f.read()
-    assert regression.model_text(retrained) == saved
+def test_t5_retrain_reproduces_saved_model(retrained, booster, v2_trade, model_config):
+    # 기준 1 (x64): 같은 설정이면 트리 텍스트 완전 일치. 기준 3 (arm64): LightGBM 문서상 시스템이 다르면 같은 결과를 보장하지 않으므로
+    # 저장 모델과 전체 행 예측 최대 |Δlog| ≤ 1e-9 (기준 2와 같음). 넘으면 기준을 늘리지 않고 차이를 기록 (설계 1-5)
+    # force_row_wise: LightGBM은 열/행 병렬 방식을 시간을 재서 자동으로 고른다 → 다른 테스트가 메모리 · CPU를 쓴 뒤에는 다른 방식을 골라
+    # 트리가 달라졌다 (2026-12-01 전체 테스트에서 실패). 저장 모델은 행 방식으로 학습됐다(행 고정 = 트리 완전 일치, 열 고정 = 다름) → 설정에 고정.
+    # 그래서 텍스트 비교는 그 파라미터 한 줄만 빼고 한다
+    if platform.machine().lower() in ("x86_64", "amd64"):
+        with gzip.open(MODEL_DIR / "lgbm_regression_v2.txt.gz", "rt", encoding="utf-8") as f:
+            saved = f.read()
+        text = regression.model_text(retrained)
+        strip = lambda s: [l for l in s.splitlines() if not l.startswith("[force_row_wise:")]  # noqa: E731
+        assert "[force_row_wise: 1]" in text and "[force_row_wise: 0]" in saved
+        assert strip(text) == strip(saved)
+    else:
+        d = np.abs(regression.predict_log(retrained, v2_trade, model_config) - regression.predict_log(booster, v2_trade, model_config))
+        print(f"T5 {platform.machine()}: 저장 모델과 예측 최대 |Δlog| = {d.max():.3e}")
+        assert d.max() <= 1e-9, d.max()
 
 
 @pytest.mark.skipif(not os.environ.get("APT_CORE_SLOW"), reason="APT_CORE_SLOW=1일 때만 (재학습 한 번 더, 약 2분)")

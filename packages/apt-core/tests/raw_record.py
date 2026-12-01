@@ -8,7 +8,7 @@ import inspect
 import json
 from pathlib import Path
 
-from apt_core.features import academy, school, supply
+from apt_core.features import academy, complex as cx, school, supply
 from conftest import EXTERNAL
 
 RECORD = Path(__file__).with_name("raw_verified.json")
@@ -19,6 +19,9 @@ CHECKS = {
     "store": {"code": [academy.extract_education], "consts": [academy.STORE_COLS],
               "raw": lambda: sorted((EXTERNAL / "상가정보").glob("*.csv")),
               "run": "APT_CORE_SLOW=1 pytest packages/apt-core -k store_extract_all_quarters"},
+    "official": {"code": [cx.official_units, cx.official_tables, cx.unit_mix], "consts": [cx.AREA_BINS, cx.AREA_LABELS],
+                 "raw": lambda: sorted((EXTERNAL / "official_price").glob("apt_official_price_seoul_*.parquet")),
+                 "run": "pytest packages/apt-core -k official_tables_and_mix"},
     "edss": {"code": [school._read_edss_csv, school.merge_edss, school._level, school.edss_school_table],
              "consts": [school.EDSS_FILE_GROUPS, school.HIGH_SCHOOL_TYPES, school.BROADCAST_GAP, school.SCHOOL_LOCATION_OVERRIDES],
              "raw": lambda: sorted(EXTERNAL.glob("0[0-9][0-9]*. *(2[1-5]).csv")),

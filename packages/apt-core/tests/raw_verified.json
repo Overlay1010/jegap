@@ -621,5 +621,38 @@
     958611
    ]
   ]
+ },
+ "official": {
+  "code": "5fa9fc8e2d7e1b90",
+  "raw": [
+   [
+    "apt_official_price_seoul_2020.parquet",
+    3997853
+   ],
+   [
+    "apt_official_price_seoul_2021.parquet",
+    4087454
+   ],
+   [
+    "apt_official_price_seoul_2022.parquet",
+    4223546
+   ],
+   [
+    "apt_official_price_seoul_2023.parquet",
+    4269960
+   ],
+   [
+    "apt_official_price_seoul_2024.parquet",
+    21934209
+   ],
+   [
+    "apt_official_price_seoul_2025.parquet",
+    13253487
+   ],
+   [
+    "apt_official_price_seoul_2026.parquet",
+    13560710
+   ]
+  ]
  }
 }

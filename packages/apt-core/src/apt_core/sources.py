@@ -2,6 +2,8 @@
 
 - read(root): 원본 읽기 (파싱까지). build(raw, months): 입력 표 만들기. load = build(read(root))
 - 둘을 나눈 이유: 그날 공표돼 있던 원본만 남겨 다시 만드는 시점 검사(test_merge)가 그 사이에서 원본을 자른다
+- 공시가격 호 단위 원본(gitignore)이 없으면 커밋된 중간 표(필지 × 연도 · 필지 × 연도 × 면적대 · 단지 면적 구성)를 읽는다 (CI).
+  원본이 있으면 원본으로 계산하고, 그 값이 중간 표와 같은지는 test_complex가 확인한다 (원본 대조 기록 R13 "official")
 - 경로는 지금 저장소 구조(data/...)다. ② 파이프라인은 같은 함수를 스냅숏 경로로 부른다 (설계 2장).
   파일 읽기만 하고 쓰기 · 네트워크 · 환경변수는 없다.
 """
@@ -17,10 +19,19 @@ from apt_core.features import (academy, base, complex as cx, demographics as dem
                                market_leading as ml, policy, rate, rent, school, supply)
 
 
-def read(root: Path) -> dict:
+def committed_official(processed: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """커밋된 공시 중간 표 → (price_lot, price_band, mix). 필지 표는 거래마다 지번이 달라 단지 대표 필지만으로는 모자라 전체를 둔다."""
+    return (pd.read_parquet(processed / "official_price_lot_v2.parquet"), pd.read_parquet(processed / "official_price_band_v2.parquet"),
+            pd.read_parquet(processed / "complex_unit_mix_v2.parquet"))
+
+
+def read(root: Path, official_raw: bool | None = None) -> dict:
+    """official_raw: None = 원본이 있으면 원본, 없으면 커밋된 중간 표. True인데 원본이 없으면 실패."""
     processed, external = root / "data" / "v2_5year_seoul" / "processed", root / "data" / "external"
     official = sorted((external / "official_price").glob("apt_official_price_seoul_*.parquet"))
-    if not official:
+    if official_raw is None:
+        official_raw = bool(official)
+    if official_raw and not official:
         raise FileNotFoundError("공시가격 호 단위 원본 없음 (data/external/official_price, gitignore)")
     edss = processed / "edss"
     xl = lambda name: pd.read_excel(external / name, sheet_name=0, header=None)  # noqa: E731
@@ -32,7 +43,8 @@ def read(root: Path) -> dict:
         "weekly_index": pd.read_csv(external / "rone_weekly" / "apt_sale_index_weekly_gu.csv", dtype={"주": str}),
         "base_rate": pd.read_csv(external / "한국은행_기준금리.csv"),
         "loan_rate": pd.read_csv(external / "mortgage_rent_loan_rate_monthly.csv"),
-        "official_units": pd.concat([cx.official_units(pd.read_parquet(p)) for p in official], ignore_index=True),
+        "official_units": pd.concat([cx.official_units(pd.read_parquet(p)) for p in official], ignore_index=True) if official_raw else None,
+        "official_tables": None if official_raw else committed_official(processed),
         "building_title": pd.read_parquet(external / "building_register_apt_seoul_20261022.parquet"),
         "building_recap": pd.read_parquet(external / "building_register_recap_seoul_20261022.parquet"),
         "jeongbi": cx.read_jeongbi(external / "jeongbi" / "seoul_jeongbi_status_202606.xlsx"),
@@ -86,8 +98,14 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
 
     # 단지
     complexes = cx.complexes_of(hist)
-    s["price_lot"], s["price_band"] = cx.official_tables(raw["official_units"])
-    s["mix"] = cx.unit_mix(raw["official_units"], complexes)
+    if raw["official_units"] is not None:
+        s["price_lot"], s["price_band"] = cx.official_tables(raw["official_units"])
+        s["mix"] = cx.unit_mix(raw["official_units"], complexes)
+    else:
+        s["price_lot"], s["price_band"], mix = raw["official_tables"]
+        if (new := ~complexes["단지일련번호"].isin(mix["단지일련번호"])).any():   # 결측으로 조용히 넘어가지 않게
+            raise ValueError(f"커밋된 면적 구성에 없는 단지 {int(new.sum())}곳 — 공시가격 원본으로 다시 계산 필요")
+        s["mix"] = complexes[["단지일련번호"]].merge(mix, on="단지일련번호", how="left", validate="one_to_one")
     s["attrs"] = cx.attributes(complexes, raw["building_title"], raw["building_recap"])
     s["zone_of"] = cx.rebuild_zones(raw["jeongbi"], complexes)
 

@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import raw_record
+from apt_core import sources
 from apt_core.features import base, complex as cx
 from conftest import EXTERNAL, PROCESSED
 
@@ -92,6 +94,13 @@ def test_official_tables_and_mix_match_notebook(units, complexes):
     ref_mix = pd.read_parquet(PROCESSED / "complex_unit_mix_v2.parquet")
     for c in ["면적기준연도"] + cx.MIX_COLUMNS:
         _same(mix[c], ref_mix[c], c)
+    # CI가 원본 대신 읽는 커밋된 중간 표(sources.committed_official)가 원본 계산과 같다 → 같으면 원본 대조 기록 갱신 (R13)
+    lot, band, cmix = sources.committed_official(PROCESSED)
+    _, price_band = cx.official_tables(units)
+    pd.testing.assert_frame_equal(lot, price_lot)
+    pd.testing.assert_frame_equal(band, price_band)
+    pd.testing.assert_frame_equal(cmix, mix)
+    raw_record.save("official")
 
 
 @needs_official

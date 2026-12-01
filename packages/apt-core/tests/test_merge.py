@@ -1,7 +1,7 @@
 """T2 최종 거래 표 · T3 질의 경로: 원본 → sources → merge 201열 ↔ v2_trade.parquet.
 
 표는 2026-08(V2 자료 끝 2026-06 + 시차 2)까지 만든다 — 서빙 질의 달까지 이어 붙여도 과거 행 값이 그대로인지도 T2가 함께 본다.
-공시가격 호 단위 원본(gitignore)이 없으면 건너뛴다 (test_complex와 같음)."""
+공시가격 호 단위 원본(gitignore)이 없으면 커밋된 공시 중간 표로 돈다 (sources.read, CI)."""
 
 import json
 import os
@@ -11,10 +11,8 @@ import pandas as pd
 import pytest
 
 from apt_core import merge, sources
-from conftest import EXTERNAL, MODEL_DIR, ROOT
+from conftest import MODEL_DIR, ROOT
 
-pytestmark = pytest.mark.skipif(not sorted((EXTERNAL / "official_price").glob("apt_official_price_seoul_*.parquet")),
-                                reason="공시가격 호 단위 원본 없음 (gitignore)")
 SERVING_MONTH = pd.Period("2026-08", freq="M")
 
 
