@@ -1,6 +1,7 @@
 """analysis API ↔ 서빙 표 (로컬 끝단 연결). 서빙 DB가 없으면 건너뛴다 (`python -m jegap_pipeline.run --day ...`로 채운 뒤 실행)."""
 
 import math
+import os
 
 import pandas as pd
 import psycopg
@@ -13,6 +14,8 @@ from jegap_pipeline import db
 try:
     psycopg.connect(DB, connect_timeout=2).close()
 except psycopg.OperationalError:
+    if os.environ.get("CI"):   # CI(services.yml)는 DB를 띄우고 채운 뒤 돈다 — 건너뛰어 '통과'로 보이지 않게 실패시킨다
+        raise
     pytest.skip("서빙 DB 없음", allow_module_level=True)
 
 
