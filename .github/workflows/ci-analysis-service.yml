@@ -1,0 +1,62 @@
+# analysis API (설계 3-3). 테스트는 서빙 DB가 있어야 하므로 Postgres를 띄우고 로컬 끝단 연결과 같은 일괄 예측(기준일 2026-08-07)으로
+# 채운 뒤 돈다 (_python.yml은 DB가 없어 따로 둔다). 계산은 apt-core가 x64 · arm64에서 같음을 확인했으므로 x64 하나로 돈다.
+name: ci-analysis-service
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/**"
+      - "packages/apt-core/**"
+      - "data/v2_5year_seoul/processed/**"
+      - "data/external/**"
+      - "models/**"
+      - "uv.lock"
+      - "pyproject.toml"
+      - "ruff.toml"
+      - ".github/workflows/ci-analysis-service.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: analysis-service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:17.12   # 설계 5-1 실측 버전 = infrastructure/compose.yaml
+        env:
+          POSTGRES_DB: jegap
+          POSTGRES_USER: jegap
+          POSTGRES_PASSWORD: ci-only-pipeline
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U jegap -d jegap" --health-interval 2s --health-retries 30
+    env:
+      # 이 작업 안에서만 사는 빈 DB의 임시 비밀번호 — 실제 비밀값이 아니다
+      JEGAP_DB_PASSWORD: ci-only-pipeline
+      JEGAP_API_DB_PASSWORD: ci-only-api
+    defaults:
+      run:
+        working-directory: backend/analysis-service
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # run.py가 실거래 원본의 첫 커밋일을 '처음 본 날짜'로 쓴다 (전체 이력 약 390MB)
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen   # 테스트 도구에 jegap-pipeline 포함
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - name: 일괄 예측 → 서빙 표 (기준일 2026-08-07)
+        working-directory: backend/pipeline
+        run: uv run --no-sync python -m jegap_pipeline.run --day 2026-08-07
+      - run: uv run --no-sync pytest -q -rfEs   # CI에서는 서빙 DB가 없으면 건너뛰지 않고 실패

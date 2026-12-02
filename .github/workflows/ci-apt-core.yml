@@ -1,0 +1,38 @@
+# apt-core 일치 테스트 T1 ~ T9 (설계 v4-design 1-4 · 1-5). 배포 VM이 ARM이라 x64 · arm64 두 러너에서 돈다.
+# 원본(gitignore)이 필요한 테스트는 건너뛰고, 원본 → 중간 산출물 단계는 로컬에서 대조해 기록한다 (raw_verified.json, R13)
+# 매주 월요일 예약 실행: 정책 구간 표 검사(check_zone_links ⑤)는 오늘 날짜로 판단해서, 푸시가 없어도 만료(예: 2026-12-31 토허)를 알린다.
+# 예약 실행은 기본 브랜치(develop)의 이 파일로 돈다
+name: ci-apt-core
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "packages/apt-core/**"
+      - "data/v2_5year_seoul/processed/**"
+      - "data/external/**"
+      - "models/**"
+      - "uv.lock"
+      - "pyproject.toml"
+      - "ruff.toml"
+      - ".github/workflows/ci-apt-core.yml"
+      - ".github/workflows/_python.yml"
+  schedule:
+    - cron: "17 0 * * 1"   # 월 09:17 (KST)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/_python.yml
+    with:
+      package-path: packages/apt-core
+      runners: '["ubuntu-24.04", "ubuntu-24.04-arm"]'
+      timeout-minutes: 90
+      pytest-args: "-q -rfEsP --durations=10"   # -rP: 통과한 테스트 출력(arm64 T5 예측 차이)도 남긴다

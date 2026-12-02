@@ -1,0 +1,43 @@
+# 재사용 workflow: Python 패키지 검사 · 정렬 확인 · 테스트 (SKN34 저장소 _python.yml과 같은 순서)
+# 이미지 빌드 검증은 Dockerfile이 생기는 배포 단계(설계 5-6 단계 1)에서 추가
+name: _python
+
+on:
+  workflow_call:
+    inputs:
+      package-path:
+        required: true
+        type: string
+      runners:
+        description: 러너 목록 (JSON 배열)
+        type: string
+        default: '["ubuntu-24.04"]'
+      timeout-minutes:
+        type: number
+        default: 15
+      pytest-args:
+        type: string
+        default: "-q -rfEs"
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    defaults:
+      run:
+        working-directory: ${{ inputs.package-path }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      # 잠금 파일(uv.lock) 그대로 설치. Python은 저장소 루트 .python-version(3.13.7)
+      - run: uv sync --frozen
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest ${{ inputs.pytest-args }}

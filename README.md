@@ -44,6 +44,124 @@
 
 같은 단지 안 집 차이(향 · 조망 · 수리 상태)는 공개 데이터에 거의 담겨 있지 않습니다. 다음 정보는 서비스에서 사용자가 입력하는 호가입니다 ([V3 노트북](notebook/v2_5year_notebook/eda/v3)).
 
+## V4 서비스 데이터 (진행 중)
+
+### 서빙 DB (Postgres `serving` 스키마)
+
+파이프라인이 미리 계산해 쓰고, analysis API는 읽기만 합니다 (API 계정이 쓸 수 있는 표는 `events_daily` · `judgment_events` 두 개뿐). 원본: [schema.sql](backend/pipeline/jegap_pipeline/schema.sql), 설계: [v4-design.md](docs/v4-design.md) 3-2.
+
+```mermaid
+erDiagram
+    model_version ||--o| serving_current : "현재 공개 판"
+    model_version ||--o{ fair_price : "판 버전"
+    complex ||--o{ fair_price : "단지"
+    complex ||--o{ similar_complex : "기준 단지"
+    complex ||--o{ similar_complex : "비교 단지"
+    complex ||..o{ trade : "단지 (FK 없음)"
+    complex ||..o{ judgment_events : "단지 (FK 없음)"
+
+    model_version {
+        text version PK "YYYY-MM"
+        text confirmed_month "학습 확정월 m-2"
+        int train_rows
+        text model_file
+        timestamptz published_at
+    }
+    serving_current {
+        bool id PK "1행"
+        text version FK
+        date base_date "기준일 금요일 또는 1일"
+    }
+    complex {
+        text complex_id PK "국토부 단지일련번호"
+        text name
+        text gu
+        text dong
+        text address_road
+        float lat
+        float lon
+        int households
+        int top_floor
+        int built_year
+        text tags "규칙 태그"
+        text rebuild_stage
+    }
+    similar_complex {
+        text complex_id PK,FK
+        text scope PK "same_gu 또는 seoul"
+        int rank PK
+        text similar_id FK
+        float distance
+    }
+    fair_price {
+        text version PK,FK
+        date base_date PK
+        text complex_id PK,FK
+        numeric area_m2 PK
+        int floor PK
+        int fair_price "만원"
+        int range_low "80% 범위"
+        int range_high
+        bool judgeable
+        text reference_reason "참고용 사유"
+        float last_price "설명 근거"
+    }
+    trade {
+        text trade_key PK "해시 + 순번"
+        text complex_id
+        numeric area_m2
+        int floor
+        date contract_date
+        int price "만원"
+        bool cancelled
+        date first_seen "처음 본 날짜"
+    }
+    region_flow_weekly {
+        date week PK
+        text gu PK
+        float sale_4w_pct
+        int rank_4w
+        float sale_supply_demand
+    }
+    policy_event {
+        text event_id PK
+        date announce_date
+        date effective_date
+        text name
+        text target_gu
+        text source_url
+    }
+    events_daily {
+        date day PK
+        text kind PK
+        text complex_id PK
+        int count
+    }
+    judgment_events {
+        bigint id PK
+        timestamptz hour "시 단위"
+        text session_id "탭 단위 무작위, 쿠키 아님"
+        text complex_id
+        int asking_price "호가, 12개월 보관"
+        text judgment
+        text version
+    }
+```
+
+- `fair_price`는 판(버전 × 기준일)마다 단지 × 전용면적 × 층 약 36만 행입니다. 화면이 보는 판은 `serving_current` 한 줄이 정하고, 새 판은 한 트랜잭션으로 쓴 뒤 마지막에 이 줄만 바꿉니다.
+- 아직 없는 표 (설계에 있음): `pipeline_runs`(실행 기록) · `monitoring_monthly`(포함률 · MAPE 감시)는 ② 파이프라인 자동화, `llm_daily`(AI 비용 · 품질)는 AI 상담 단계에서 추가합니다.
+- `judgment_events`에는 IP · 대화 내용 · 기기 정보를 넣지 않습니다.
+
+### 데이터를 어디에 두나
+
+| 데이터 | 지금 (개발) | 서버 운영 | 백업 |
+|---|---|---|---|
+| 코드 · 정책 CSV · 노트북 산출물(`data/`의 커밋분) · 모델 | GitHub | 같은 저장소에서 받음 | Git |
+| 서빙 DB (적정가 · 거래 · 판정 기록) | PC의 Docker Postgres | 서버 Postgres (볼륨 10Gi) | 매일 `pg_dump` → 객체 저장소 (AWS 단계 S3, Oracle 단계 OCI Object Storage) |
+| 날짜별 수집 원본 · 학습한 모델 파일 | PC | 서버 작업 볼륨 (20Gi) | 매달 객체 저장소로 복사 |
+| 월 스냅숏 (학구도 · 대규모점포 등 최신판만 받을 수 있는 자료) | PC (`data/snapshots`, gitignore) | 서버 `snapshot-monthly` 작업 | 매달 객체 저장소로 복사 |
+| 공시가격 호 단위 원본 (gitignore) | PC | 두지 않음 — 커밋된 중간 표를 씀 | — |
+
 ## 폴더 구조
 
 ```text
@@ -60,6 +178,12 @@ data/
 ├─ v2_5year_seoul/raw · processed  실거래 원본, Feature 테이블 (v2_trade · v2_complex · v2_region_month)
 └─ external/                       외부 데이터 (대용량 원본은 .gitignore, 추출 결과만 커밋)
 models/{clustering,regression,classification}/v1 · v2   모델 산출물
+packages/apt-core/                 V4: 노트북 계산을 옮긴 학습 · 서빙 공용 패키지 (노트북 일치 테스트 T1~T9)
+backend/pipeline/                  V4: 일괄 예측 → 서빙 표 쓰기
+backend/analysis-service/          V4: analysis API (FastAPI, 서빙 표 읽기만)
+frontend/web/                      V4: 웹 화면 (React + Vite)
+infrastructure/                    V4: 로컬 서빙 DB(compose) · 실행 안내
+docs/                              V4 설계서 · 서비스 기획서
 ```
 
 ## 실행 방법

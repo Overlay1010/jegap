@@ -10,8 +10,9 @@ requires-python = ">=3.13"
 # apt-core는 판정 규칙(models/grade.py, numpy만 씀)만 쓴다. 배포 이미지는 apt-core를 --no-deps로 넣어 LightGBM을 싣지 않는다 (3-1)
 dependencies = ["apt-core", "fastapi==0.165.0", "uvicorn==0.55.0", "psycopg[binary]==3.3.9", "psycopg-pool==3.3.3", "python-dotenv==1.2.3"]
 
-[project.optional-dependencies]
-test = ["pytest>=8", "httpx==0.29.0", "jegap-pipeline"]   # 테스트 뒷정리에 파이프라인 계정 접속 정보
+[dependency-groups]
+# httpx2: starlette TestClient가 권하는 클라이언트 (httpx는 사용 중단 예고 경고). jegap-pipeline: 테스트 뒷정리에 파이프라인 계정 접속 정보
+dev = ["pytest>=8", "ruff>=0.17.6", "httpx2==2.12.0", "jegap-pipeline"]
 
 [tool.setuptools]
 packages = ["app"]

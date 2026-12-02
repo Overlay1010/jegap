@@ -147,7 +147,7 @@ LightGBM 공식 문서: `deterministic=true`는 같은 데이터 · 같은 설�
 
 ### 1-7. 패키지 · 의존성 · 순서 · 완료 기준
 
-- **위치:** `packages/apt-core/` (`pyproject.toml`, `pip install -e`), 노트북 · `data/` · `models/`는 옮기지 않음 (3장)
+- **위치:** `packages/apt-core/` (`pyproject.toml`; 2026-12-03부터 저장소 루트 uv 작업공간의 구성원, 잠금 파일 `uv.lock`), 노트북 · `data/` · `models/`는 옮기지 않음 (3장)
 - **버전:** 노트북을 돌린 환경 그대로 고정 — Python 3.13.7, pandas 2.2.3 · numpy 2.5.2 · pyarrow 25.0.1 · scikit-learn 1.9.0 · lightgbm 4.7.0 (`requirements.txt`). lightgbm 4.7.0은 PyPI에 `manylinux2014_aarch64` 휠이 있어 ARM 이미지에서 소스 빌드가 필요 없다 (PyPI 파일 목록, 2026-11-18 조회)
 - **옮기는 순서 (의존 순):** `config` · 레지스트리 · `point_in_time` → `base` · `market` · `rate` (06 확정월) → `last_trade` → `complex` → `school` · `academy` → `policy` (토허 정규식 → 구역 · 단지 · 기간 표) → `supply` · `demographics` → `location` → `merge`(T2 · T3) → `regression`(T4 · T5) → `interval` · `grade`(T6) → `region_flow` · `tags`
 - **완료 기준 (① 단계 닫기):** T1~T9 모두 x64 · arm64 CI 통과, 실패를 허용 오차로 덮은 곳은 원인과 함께 이 절에 기록. 그다음 로컬 끝단 연결로 간다 (5-10 구현 순서, 2026-11-29 변경)
@@ -449,11 +449,13 @@ m월 1일 실행 (예: 2026-12-01 → 확정월 2026-10):
 ### 5-0. 운영 환경 결정 (사용자 결정 2026-11-19)
 
 **결정: AWS 신규 크레딧으로 EC2에서 시작 → 크레딧이 끝나기 전에 Oracle 무료 VM으로 이전. 서버는 Terraform 코드로 만든다. EKS는 짧은 검증만.**
+**변경 (사용자 결정 2026-12-03): AWS 1단계 서버를 t4g.large → `m7i-flex.large`(x86, 8GiB)로, 계정은 무료 플랜 그대로.** t4g.large는 무료 플랜에서 막혀 유료 플랜으로 바꿔야 하고 그러면 크레딧을 넘는 순간 카드로 청구되는데, m7i-flex.large는 무료 플랜 대상이라 크레딧이 끝나면 청구 없이 계정이 닫힌다 → 현금 지출 위험 0 (아래 "무료 플랜 확인")
 사용자 원칙은 "비용은 제일 싸게"이고, 크레딧 기간에는 AWS로 포트폴리오 근거를 남기고 그 뒤 운영비는 ₩0으로 둔다.
 
 | 후보 (메모리 8GB 이상, 5-1 최대 약 5.6GiB 기준) | 아키텍처 | 월 비용 | 크레딧 $100 / $200이면 | 근거 |
 |---|---|---|---|---|
-| **AWS EC2 t4g.large (8GiB) — 1단계** | ARM | 약 $67 (서버 $60.7 + 공인 IPv4 $3.65 + 디스크 약 $2.4 추정) | 약 1.5개월 / **약 3개월** | AWS 공식 가격 데이터, 서울 온디맨드 (2026-11-17 게시분), [VPC 가격](https://aws.amazon.com/vpc/pricing/) |
+| **AWS EC2 m7i-flex.large (8GiB) — 1단계 (2026-12-03 변경)** | x86 | **약 $92** (서버 $85.93 = 시간당 $0.11771 + 공인 IPv4 $3.65 + 디스크 약 $2.4 추정) | **약 1개월 / 약 2개월** | AWS 공식 가격 데이터 서울 온디맨드 (2026-12-03 조회), **무료 플랜 대상** |
+| AWS EC2 t4g.large (8GiB) — 처음 1단계 안 | ARM | 약 $67 (서버 $60.7 + 공인 IPv4 $3.65 + 디스크 약 $2.4 추정) | 약 1.5개월 / **약 3개월** | AWS 공식 가격 데이터, 서울 온디맨드 (2026-11-17 게시분), [VPC 가격](https://aws.amazon.com/vpc/pricing/) |
 | **Oracle Always Free A1 (2 OCPU · 12GB) — 2단계 (이후 계속)** | ARM | **₩0** | — | [OCI Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) |
 | AWS EC2 t3.large (8GiB) | x64 | 약 $82 | 약 1.2개월 / 약 2.4개월 | 같음. ARM 작업은 없지만 크레딧이 더 빨리 끝나고 Oracle 이전 때 아키텍처가 바뀐다 |
 | AWS EKS + 노드 t3.large 1대 | x64 | 약 $155 이상 (컨트롤 플레인 $0.10/시간 = $73 + 노드 + 부대 비용) | 약 3주 / 약 1.3개월 | [EKS 가격](https://aws.amazon.com/eks/pricing/). 운영용으로는 너무 짧아 **검증용으로만** |
@@ -467,19 +469,27 @@ m월 1일 실행 (예: 2026-12-01 → 확정월 2026-10):
 - 한계: **한국 채용 공고 통계는 찾지 못했다**(위 공고 수치는 미국). EKS만 따로 센 수치, MLflow · Langfuse 같은 MLOps · LLMOps 도구의 공고 수치도 없다
 
 **크레딧 조건** ([AWS Free Tier FAQ](https://aws.amazon.com/free/free-tier-faqs/), 2026-11-19 조회):
-- 가입 시 $100 확정, 나머지 $100은 AWS 체험 활동을 해야 받는다 → **계획은 $100 기준(약 1.5개월)으로 세우고**, $200을 받으면 약 3개월로 늘린다
+- 가입 시 $100 확정, 나머지 $100은 AWS 체험 활동을 해야 받는다 → **계획은 $100 기준으로 세우고** $200을 받으면 늘린다 (m7i-flex.large 기준 약 1개월 / 약 2개월, 처음 t4g.large 안은 약 1.5 / 3개월)
 - 크레딧은 **계정 생성일부터 6개월 뒤 만료** (유료 플랜 전환 시 12개월이라는 답변도 있어 FAQ 안에서 서로 맞지 않음)
 - 무료 플랜이 끝나거나 크레딧을 다 쓰면 계정이 정지되고 서비스가 멈춘다. 데이터는 90일 보관 후 삭제. 무료 플랜에서는 요금이 청구되지 않는다
-- 무료 플랜은 일부 서비스를 막는다. **t4g.large · EKS를 쓸 수 있는지는 FAQ에 없다** → 계정 생성 때 확인. 안 되면 유료 플랜으로 바꿔 크레딧을 쓰되, 크레딧을 넘는 청구를 막기 위해 **AWS Budgets 알림 + 금액 도달 시 인스턴스 중지**를 먼저 건다
+- 무료 플랜은 일부 서비스를 막는다. ~~t4g.large · EKS를 쓸 수 있는지는 FAQ에 없다 → 계정 생성 때 확인.~~ → 2026-12-03 확인 (아래 "무료 플랜 확인"). 처음 계획은: 안 되면 유료 플랜으로 바꿔 크레딧을 쓰되, 크레딧을 넘는 청구를 막기 위해 **AWS Budgets 알림 + 금액 도달 시 인스턴스 중지**를 먼저 건다
+
+**무료 플랜 확인 (2026-12-03):**
+- 무료 플랜 EC2 대상: t3 · t4g micro / small, t8i · t9g micro / small, `c7i-flex.large`(4GiB), **`m7i-flex.large`(8GiB)** — t4g.large는 없다 ([EC2 문서](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-free-tier-usage.html)). 8GiB(5-1 최대 약 6.5GiB) 중 무료 플랜 대상은 m7i-flex.large뿐
+- 대상이 아닌 종류는 실제로 막힌다: 무료 플랜 계정에서 `InvalidParameterCombination - The specified instance type is not eligible for Free Tier` (EKS 노드 그룹 t3.medium, [공개 저장소 PR, 2026-11-25](https://github.com/vadim123-dev/vet-app/pull/48))
+- **EKS 클러스터는 무료 플랜에서도 만들어진다**(같은 PR — 클러스터는 두고 노드 그룹만 교체). 노드는 무료 대상 종류(m7i-flex.large), 비용(컨트롤 플레인 시간당 $0.10 · 노드)은 크레딧에서 나간다 ([re:Post](https://repost.aws/questions/QUqI3E3GWqTnCuFE7nBGNb_g/not-able-to-provision-eks-cluster-with-node-group-with-free-100-credits))
+- 무료 플랜은 청구하지 않는다: 6개월 또는 크레딧 소진 중 먼저 오는 때 계정이 닫히고 데이터는 90일 보관 ([Billing 문서](https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/free-tier-plans.html)) → Budgets 자동 중지가 지출을 막는 장치가 아니라 **크레딧 소진 시점을 미리 알리는 장치**로 바뀐다 (이전 시작 신호)
+- 위험: 새 계정에서 로드밸런서 생성이 막혔다는 보고가 있다 ([re:Post](https://www.repost.aws/questions/QUgSZ4dT0NT4qUOEBO1jGtXg/cannot-create-load-balancer-due-to-account-restriction), 지원팀 문의로 해결). EC2 + k3s는 AWS 로드밸런서를 쓰지 않아(Traefik이 노드에서 80 · 443) 영향 없음, EKS 검증은 막히면 `kubectl port-forward`로 확인
+- 확인 못 한 것: 서울 리전 Oracle A1 생성 가능 여부(계정 필요 — 5-8대로 AWS 운영 중 미리 확인)
 
 **단계:**
 1. **⑤ 공개 직전에 AWS 계정을 만든다** — 크레딧 6개월이 계정 생성일부터 줄어든다
-2. **Terraform으로 AWS 구성**: EC2 t4g.large · 보안 그룹(80 · 443 · 내 IP 22) · S3 백업 버킷 · **IAM 역할**(EC2가 키 없이 S3에 씀 → 5-3 "백업 저장소 키"가 AWS 단계에서는 필요 없음) → 그 위에 k3s + Helm + Argo CD (5-6)
+2. **Terraform으로 AWS 구성**: EC2 m7i-flex.large(무료 플랜) · 보안 그룹(80 · 443 · 내 IP 22) · S3 백업 버킷 · **IAM 역할**(EC2가 키 없이 S3에 씀 → 5-3 "백업 저장소 키"가 AWS 단계에서는 필요 없음) → 그 위에 k3s + Helm + Argo CD (5-6)
 3. **EKS 짧은 검증**: 같은 Terraform · Helm 차트로 EKS를 몇 시간 띄워 접속 · k6 간단 부하 시험 · 화면 기록 후 `terraform destroy`. 비용 약 $1 (**추정**: 컨트롤 플레인 $0.10/시간 + 노드 $0.104/시간 + 부대 비용) → "같은 차트가 k3s와 EKS에서 그대로 돈다"는 이식성 근거
-4. **크레딧 소진 · 만료 2주 전에 Oracle A1으로 이전**: Terraform(OCI) + 5-6 구축 절차 + 백업 복원 → DNS 전환. 같은 ARM이라 이미지를 그대로 쓴다. **중단 시간을 실측해 기록**한다 (5-4 복구 시험을 실제 이전으로 한 번 더 증명)
-- **ARM(t4g · A1)을 택해 지는 부담** (이미 설계에 있음): 이미지를 amd64 · arm64 두 가지로 빌드(5-6, 로컬 PC가 x64), `apt-core` 테스트 · 재학습 재현(T5)을 arm64 CI에서도 확인(1-4, 1-5)
+4. **크레딧 소진 · 만료 2주 전에 Oracle A1으로 이전**: Terraform(OCI) + 5-6 구축 절차 + 백업 복원 → DNS 전환. 이미지는 amd64 · arm64를 함께 빌드해 두므로 같은 태그를 그대로 쓴다(x86 → ARM). AWS 단계가 약 1개월이라 이전 준비(OCI Terraform · A1 생성 확인)는 AWS 배포 직후부터 한다. **중단 시간을 실측해 기록**한다 (5-4 복구 시험을 실제 이전으로 한 번 더 증명)
+- **아키텍처**: AWS 단계는 x86(m7i-flex), Oracle 단계는 ARM(A1) → 이미지를 amd64 · arm64 두 가지로 빌드(5-6)하고, `apt-core` 테스트 · 재학습 재현(T5)을 x64 · arm64 CI에서 모두 확인한다(1-4, 1-5, `ci-apt-core`). 그래서 이전할 때 같은 이미지 태그를 그대로 쓴다
 - Oracle A1을 만들 수 없거나 회수되면 그때 대체 후보 가격을 다시 확인하고 가장 싼 것으로 옮긴다 (현재 기준 Lightsail 8GB)
-- 쿠버네티스(k3s)는 두 단계 모두 같은 구성이다. 메모리는 8GiB(t4g.large)에서도 최대 약 5.6GiB로 들어간다 (5-1)
+- 쿠버네티스(k3s)는 두 단계 모두 같은 구성이다. 메모리는 8GiB(m7i-flex.large)에서도 최대 약 5.6GiB로 들어간다 (5-1)
 - 크레딧 기간 뒤 고정비로 남는 것은 **도메인뿐**이다 (5-5, 5-8)
 
 **Terraform**: 서버 · 디스크 · 방화벽 · 저장소 · 권한을 코드 파일로 적어 두고 `terraform plan`(미리 보기) → `apply`(만들기) → `destroy`(지우기)로 다루는 도구. 앱(k3s 위의 파드)은 지금처럼 Helm · Argo CD가 맡고, Terraform은 그 아래 서버 층만 맡는다
@@ -518,7 +528,7 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
 | **최대 합계** | **상시 3.2 + 재학습 2.4 또는 예측 3.3 ≈ 6.5GiB** | 재학습과 예측을 같은 Job에서 함께 돌릴 때의 최대는 **확인 안 함** (② `monthly` 구현 때 측정) |
 
 - → **Oracle A1 12GB는 충분, Lightsail 8GB도 가능, 4GB는 재학습 때 부족**하다
-- → **서버의 예측 작업은 공시 호 단위 원본을 읽지 않는다** (2026-12-02): 원본까지 읽으면 상시 3.2 + 5.3 = 8.5GiB로 t4g.large 8GiB를 넘는다. 공시 원본은 연 1회 수동 작업(2-2)에서 중간 표로 바꾸고, 예측 · 재학습은 중간 표를 읽는다 — 두 경로의 Feature가 같음을 확인(36만 행 201열 일치, 원본 대조 기록 R13 "official")
+- → **서버의 예측 작업은 공시 호 단위 원본을 읽지 않는다** (2026-12-02): 원본까지 읽으면 상시 3.2 + 5.3 = 8.5GiB로 AWS 단계 서버 8GiB를 넘는다. 공시 원본은 연 1회 수동 작업(2-2)에서 중간 표로 바꾸고, 예측 · 재학습은 중간 표를 읽는다 — 두 경로의 Feature가 같음을 확인(36만 행 201열 일치, 원본 대조 기록 R13 "official")
 - `monthly` Job의 메모리 상한(limit)은 재학습 측정값의 약 1.7배인 **4GiB**로 시작하고, ① Feature 계산 측정 후 고친다 → 예측만으로 3.3GiB라 4GiB는 여유가 0.7GiB뿐이다. 재학습 + 예측을 함께 잰 뒤(② 구현 때) 정한다. 다른 파드의 요청(request)은 ⑤ 측정값으로 정한다
 - A1은 **ARM 2 OCPU**다. 재학습 시간은 x64에서만 쟀으므로(2스레드 109초), ① 단계 CI의 arm64 러너(4 CPU)에서 T5를 돌릴 때 시간도 함께 잰다
 - **Oracle 무료 VM 회수 기준과 메모리** ([OCI Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm), 2026-11-18 조회): 7일 동안 다음이 참이면 회수될 수 있다 — CPU 95번째 백분위 20% 미만, 네트워크 20% 미만, **메모리 20% 미만(A1만)**
@@ -598,7 +608,7 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
 
 | 단계 | 내용 |
 |---|---|
-| 1. CI (GitHub Actions, develop push) | `apt-core` 테스트 T1~T9 (x64 · arm64, 1-4) → 서비스별 이미지를 buildx로 **amd64 · arm64 함께** 빌드 → GHCR에 `:git SHA`와 `:앱 버전` 태그로 올림. 같은 버전 태그가 이미 있으면 덮어쓰지 않고 실패 |
+| 1. CI (GitHub Actions, develop push) | 서비스별 `ci-*.yml`(공통 `_python.yml` · `_web.yml`: `uv sync --frozen` → `ruff check` → `ruff format --check` → 테스트) + 모든 push 비밀 정보 스캔(`ci-secrets.yml`, gitleaks) — **구현 2026-12-03** (아래 5-10 순서 2-1). `apt-core` 테스트 T1~T9 (x64 · arm64, 1-4, 매주 월요일 예약 실행 — 정책 구간 만료 검사가 오늘 날짜 기준) → **(배포 때 추가)** 서비스별 이미지를 buildx로 **amd64 · arm64 함께** 빌드 → GHCR에 `:git SHA`와 `:앱 버전` 태그로 올림. 같은 버전 태그가 이미 있으면 덮어쓰지 않고 실패 |
 | 2. 배포 결정 | 단계 결과 커밋에서 Helm `values-prod.yaml`의 이미지 버전을 올린다 → 사람의 커밋이 곧 배포 기록 (봇 커밋을 만들지 않아 커밋 규칙과 충돌 없음) |
 | 3. Argo CD | develop의 `infrastructure/helm/`을 보고 자동 동기화(`selfHeal` · `prune`). 앱 Deployment는 `RollingUpdate`, `maxUnavailable: 0` → 이미지 빌드가 끝나기 전에 동기화돼도 새 파드가 뜰 때까지 옛 파드가 계속 서비스한다 |
 | 4. DB 변경 | Alembic 마이그레이션을 Argo CD PreSync Job으로 실행. 옛 · 새 파드가 잠시 함께 돌므로 **추가 → 전환 → 삭제** 순서로 나눠 하위 호환 유지 |
@@ -636,7 +646,7 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
 
 - 단일 노드라 VM이 멈추면 서비스도 멈춘다 (Phase 4-4: 고가용성 아님). 복구는 5-6 절차로 사람이 한다
 - Oracle이 A1을 회수하거나 용량 부족으로 다시 만들지 못하면 유료 VM으로 옮겨야 한다 (현재 기준 가장 싼 후보 Lightsail 8GB $44/월, 5-0)
-- AWS 크레딧이 $100만 나오면 AWS 단계는 약 1.5개월이다. 무료 플랜에서 t4g.large를 막으면 유료 플랜 전환이 필요하고, 그때부터는 크레딧을 넘는 청구 위험이 생긴다 (5-0 Budgets 알림 · 자동 중지로 대비)
+- AWS 크레딧이 $100만 나오면 AWS 단계는 약 1개월이다(m7i-flex.large 월 약 $92, 5-0). 무료 플랜이라 청구 위험은 없지만, 크레딧이 끝나면 계정이 닫히므로 **그 전에 Oracle로 옮겨야** 한다 (Budgets 알림 = 이전 시작 신호)
 - 5-1 측정은 빈 상태 · x64 · Docker 안이다. ARM VM · 실제 데이터 · 부하 상태 값은 ⑤에서 다시 잰다
 
 ### 5-10. 1차 구현 범위 (결정 2026-11-25)
@@ -675,6 +685,7 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
          - 31 `display_config.json`의 '4주 흐름 순위 연도별 적중률 함께 표시'는 아직 화면에 없다 (③에서)
        - 간단판에서 뺀 것 (③에서): 학구도 배정 초 · 중학교(S2 ①), `ETag`(3-4), 많이 본 단지(S1), IP별 요청 한도(Ingress, 배포 때), 범위 정확도 경보 안내(7-3 감시가 ②에 생긴 뒤). 단지 표 · 유사 단지의 시점은 21 고정값(학습기준 2025-07-01 · 최신 2026-07-01) — ② `monthly`에서 매달 옮기는 규칙을 정한다. OOF는 계약일 기준 입력 그대로(2-1에서 ②로 미룬 '서빙한 입력 기준 잔차')
   2-1. **최신 판 수동 1회 (2026-12-03, 사용자 결정 — 데모 기준일 2026-08-07이 너무 옛날):** ②의 수집(실거래 매매 · 전월세, 주간 지수, 월간 출처)과 `monthly` 계산(OOF 추가 → 범위표 → 재학습 → 일괄 예측 → 서빙 표)을 **②에서 그대로 부를 코드로** 만들어 개발 PC에서 손으로 실행한다. 목표 기준일 = 2026-12-04(금) 판: 모델은 10월 거래까지(m-2 규칙, 11월 거래는 신고 기한이 12-31), 직전 거래는 기준일 30일 전 계약까지, 주간 지수는 12-03 공표분. 새 원본은 별도 경로에 날짜별로 보관한다 — `data/` 원본(2026-06까지)은 apt-core 일치 테스트가 노트북 결과와 비교하는 입력이라 덮어쓰지 않는다. 그 전에 새 테스트(파이프라인 · API · 화면)를 CI에 넣는다
+     - **CI 보강 결과 (2026-12-03, 사용자 결정 "SKN34 저장소처럼"):** 서비스별 `ci-apt-core` · `ci-pipeline` · `ci-analysis-service`(Postgres + 일괄 예측으로 서빙 표를 채운 뒤 API 테스트, DB가 없으면 실패) · `ci-web` + 공통 `_python.yml` · `_web.yml`, 비밀 정보 스캔 `ci-secrets`(gitleaks 8.30.1, SHA256 고정, 모든 push), 같은 브랜치 이전 실행 취소. Python 의존성은 **uv 작업공간 + `uv.lock`**(pip은 간접 의존성 버전이 고정되지 않았음), 검사 · 정렬은 **ruff**(규칙 E · F · I · B는 SKN34와 같게, 줄 길이는 이 저장소 코드에 맞춰 160) — 처음 켤 때 63건을 고치고 61개 파일을 정렬(계산 변화 없음은 apt-core 전체 테스트로 확인). `zip()` 12곳 중 11곳은 `strict=True`(길이가 다르면 실패), 한 칸 어긋나게 짝짓는 1곳은 `itertools.pairwise`. API 테스트 경고는 개발 PC에만 `httpx2`가 깔려 있어 생긴 차이 → 테스트 도구를 `httpx2`로. **기본 브랜치를 develop으로 변경**(예약 실행은 기본 브랜치에서만 돈다 — 작업 방식 develop → 버전 끝에 main은 그대로, SKN34도 같은 구성). 뒤로 미룬 것: 이미지 빌드 검증(배포 때 Dockerfile과 함께), 브라우저 화면 테스트(웹 화면 단계), DB 마이그레이션 검사(Alembic을 쓸 때)
      - **자동 실행은 배포 뒤 (사용자 결정 2026-12-03):** 배포 전 자동화 후보 — PC 작업 스케줄러(PC가 켜져 있어야 함) · GitHub Actions(로컬 DB에 닿지 않아 결과를 옮겨야 하고 배포 뒤 버림) · 서버 앞당김(AWS는 5-0 '계정은 공개 직전' · 크레딧 6개월과 충돌, Oracle은 5-0 순서 변경 · 회수 위험) — 를 비교한 뒤, 게이트 · 알림 · CronJob은 5의 ② 때 서버에서 붙이기로 함. 그 전까지는 필요할 때 손으로 다시 돌린다
   3. **웹 화면 완성 S1 ~ S4 (변경 2026-12-02, 사용자 결정):** ③ 나머지 화면(디자인 · 넓은 화면 · S1 · 간단판에서 뺀 항목)과 ④ AI 상담 · LLMOps(S4, `ai-service`, 답변 전 검사, 평가 세트)를 ②보다 먼저 한다. 데이터는 2의 한 시점(2026-08-07)으로 고정 — AI 도구도 같은 analysis API를 쓰므로 ② 없이 된다. '많이 본 단지' · 범위 정확도 경보처럼 쌓인 기록 · ② 감시가 있어야 하는 항목만 ② 뒤로
   4. **수동 배포 1회:** Terraform(EC2) + k3s + `helm upgrade` 스크립트로 데모 링크를 연다. 데이터는 2의 한 시점으로 고정 — 화면의 기준일 안내(6-4)로 밝힌다

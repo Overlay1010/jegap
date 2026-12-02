@@ -18,8 +18,8 @@ dependencies = [
   "openpyxl==3.1.5",   # 엑셀 원본(역 목록 · 미분양 · 인구 등) 읽기 — pandas read_excel
 ]
 
-[project.optional-dependencies]
-test = ["pytest>=8"]
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.17.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

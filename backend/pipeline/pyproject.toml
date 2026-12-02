@@ -9,8 +9,8 @@ description = "JeGap 파이프라인 — 일괄 예측 · 서빙 표 쓰기 (설
 requires-python = ">=3.13"
 dependencies = ["apt-core", "psycopg[binary]==3.3.9", "python-dotenv==1.2.3"]
 
-[project.optional-dependencies]
-test = ["pytest>=8"]
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.17.6"]
 
 [tool.setuptools]
 packages = ["jegap_pipeline"]

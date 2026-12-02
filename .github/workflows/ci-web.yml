@@ -1,0 +1,23 @@
+name: ci-web
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "frontend/web/**"
+      - ".github/workflows/ci-web.yml"
+      - ".github/workflows/_web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: ./.github/workflows/_web.yml
+    with:
+      app-path: frontend/web

@@ -57,3 +57,7 @@ data/snapshots/
 # Python 빌드 · 캐시 부산물
 __pycache__/
 *.egg-info/
+
+# uv 작업공간 가상환경 · ruff 캐시
+.venv/
+.ruff_cache/

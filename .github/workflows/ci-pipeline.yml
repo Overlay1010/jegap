@@ -1,0 +1,28 @@
+# 파이프라인 단위 테스트 (일괄 예측 격자 · 거래 행 키). 서빙 DB를 채우는 끝단 확인은 ci-analysis-service
+name: ci-pipeline
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/pipeline/**"
+      - "packages/apt-core/**"
+      - "uv.lock"
+      - "pyproject.toml"
+      - "ruff.toml"
+      - ".github/workflows/ci-pipeline.yml"
+      - ".github/workflows/_python.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/_python.yml
+    with:
+      package-path: backend/pipeline

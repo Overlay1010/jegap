@@ -7,8 +7,8 @@ V2 노트북에서 검증한 계산을 그대로 옮긴 패키지 (설계: [docs
 - **일치 테스트:** 기준값은 커밋된 노트북 산출물(`data/v2_5year_seoul/processed/`, `models/regression/v2/`)
 
 ```bash
-pip install -e packages/apt-core[test]
-pytest packages/apt-core
+uv sync --all-packages      # 저장소 루트에서, 잠금 파일(uv.lock) 그대로
+cd packages/apt-core && uv run pytest
 ```
 
 | 모듈 | 노트북 출처 | 테스트 |

@@ -1,0 +1,9 @@
+# uv 작업공간 (CI 보강 2026-12-03, SKN34 저장소와 같은 `uv sync --frozen` 방식): apt-core · 파이프라인 · analysis API를
+# 잠금 파일(uv.lock) 하나로 고정해 개발 PC와 CI가 같은 버전을 쓴다. 노트북 환경(requirements.txt)과는 별개다.
+#   uv sync --all-packages     # 세 패키지 + 테스트 도구를 저장소 루트 .venv에 설치
+[tool.uv.workspace]
+members = ["packages/apt-core", "backend/pipeline", "backend/analysis-service"]
+
+[tool.uv.sources]
+apt-core = { workspace = true }
+jegap-pipeline = { workspace = true }
