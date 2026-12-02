@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import last_trade
 from conftest import assert_float_equal, float_eq
 

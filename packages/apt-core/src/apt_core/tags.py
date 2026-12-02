@@ -9,9 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-MAIN_MIN_HOUSEHOLDS = 150   # 공동주택관리법 제2조제1항제2호 (의무관리 대상 최소 규모)
-FALLBACK = {"전용_중위": "전용면적", "소형60이하_비중": "거래_소형비중", "대형85초과_비중": "거래_대형비중",
-            "평균층": "층_최대", "최고층": "층_최대"}
+MAIN_MIN_HOUSEHOLDS = 150  # 공동주택관리법 제2조제1항제2호 (의무관리 대상 최소 규모)
+FALLBACK = {"전용_중위": "전용면적", "소형60이하_비중": "거래_소형비중", "대형85초과_비중": "거래_대형비중", "평균층": "층_최대", "최고층": "층_최대"}
 TAG_COLS = ["규모", "연식", "재건축", "평형", "교통", "교육_초등", "교육_학원가"]
 REBUILD_STAGE_NAMES = {1: "구역지정", 2: "추진위원회", 3: "조합설립", 4: "사업시행인가", 5: "관리처분인가", 6: "이주", 7: "착공"}
 
@@ -34,7 +33,7 @@ def complex_table(cx: pd.DataFrame, trades: pd.DataFrame, train_end: pd.Timestam
     if out["전용면적"].isna().any():
         raise ValueError(f"거래 기록이 없는 단지 {int(out['전용면적'].isna().sum())}곳 — 결측 보정 불가")
     out["학습단지"] = out["첫거래월"] < train_end
-    out["기준연식"] = (2025 - out["건축년도"]).clip(lower=0)   # 21 정의 그대로 (분석용 군집 · 유사도 Feature, 시점과 무관하게 2025)
+    out["기준연식"] = (2025 - out["건축년도"]).clip(lower=0)  # 21 정의 그대로 (분석용 군집 · 유사도 Feature, 시점과 무관하게 2025)
     out["주택특성_보정"] = out[list(FALLBACK) + ["세대수"]].isna().any(axis=1)
     for col, src in FALLBACK.items():
         out[col] = out[col].fillna(out[src])
@@ -61,7 +60,7 @@ def rebuild_age_required(built_year, floors) -> int:
 
 def rule_tags(v: pd.DataFrame, year: int) -> pd.DataFrame:
     age = year - v["건축년도"]
-    need = [rebuild_age_required(b, f) for b, f in zip(v["건축년도"], v["최고층"].fillna(5))]
+    need = [rebuild_age_required(b, f) for b, f in zip(v["건축년도"], v["최고층"].fillna(5), strict=True)]
     hh = v["세대수"]
     t = pd.DataFrame(index=v.index)
     t["규모"] = np.select([hh < 150, hh >= 1000], ["소규모 단지", "대단지"], default="")

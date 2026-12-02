@@ -5,9 +5,8 @@ import os
 import numpy as np
 import pandas as pd
 import pytest
-
-from apt_core.features import supply
 import raw_record
+from apt_core.features import supply
 from conftest import EXTERNAL, PROCESSED
 
 

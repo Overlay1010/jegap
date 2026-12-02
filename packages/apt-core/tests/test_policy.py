@@ -6,7 +6,6 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import base, policy
 from conftest import EXTERNAL, PROCESSED
 
@@ -20,9 +19,11 @@ def _same(a, b, name):
 
 @pytest.fixture(scope="module")
 def inputs():
-    return {"events": policy.read_events(EXTERNAL / "housing_policy_events_v2.csv"),
-            "zone_gu": policy.read_zones(EXTERNAL / "policy_zone_status_by_gu_v2.csv"),
-            "zone_dong": policy.read_zones(EXTERNAL / "policy_zone_status_by_dong_v2.csv")}
+    return {
+        "events": policy.read_events(EXTERNAL / "housing_policy_events_v2.csv"),
+        "zone_gu": policy.read_zones(EXTERNAL / "policy_zone_status_by_gu_v2.csv"),
+        "zone_dong": policy.read_zones(EXTERNAL / "policy_zone_status_by_dong_v2.csv"),
+    }
 
 
 @pytest.fixture(scope="module")
@@ -127,6 +128,7 @@ def test_rule_event_names_are_checked(tmp_path):
 def test_zone_links_are_complete_today(inputs):
     # 일부러 오늘 날짜로 검사한다: 지정이 만료됐는데 연장 · 해제를 반영하지 않으면 그날부터 CI가 실패해 알려 준다
     import datetime
+
     assert policy.check_zone_links(inputs["events"], inputs["zone_gu"], inputs["zone_dong"], as_of=datetime.date.today()) == []
 
 

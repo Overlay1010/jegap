@@ -1,6 +1,6 @@
 {
  "edss": {
-  "code": "4033f87d7da05b64",
+  "code": "851098bca620dbf0",
   "raw": [
    [
     "0001. 공통_학교속성(21).csv",
@@ -145,7 +145,7 @@
   ]
  },
  "store": {
-  "code": "0e6e68c8fa947b07",
+  "code": "b1893f6a3f166daa",
   "raw": [
    [
     "소상공인시장진흥공단_상가(상권)정보_서울_202003.csv",
@@ -250,7 +250,7 @@
   ]
  },
  "unsold": {
-  "code": "fed01af30d36a694",
+  "code": "40ad160578df0743",
   "raw": [
    [
     "unsold_201901.xlsx",
@@ -623,7 +623,7 @@
   ]
  },
  "official": {
-  "code": "5fa9fc8e2d7e1b90",
+  "code": "50862fd3ae618a35",
   "raw": [
    [
     "apt_official_price_seoul_2020.parquet",

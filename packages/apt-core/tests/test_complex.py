@@ -5,10 +5,10 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 import raw_record
 from apt_core import sources
-from apt_core.features import base, complex as cx
+from apt_core.features import base
+from apt_core.features import complex as cx
 from conftest import EXTERNAL, PROCESSED
 
 OFFICIAL_RAW = sorted((EXTERNAL / "official_price").glob("apt_official_price_seoul_*.parquet"))
@@ -35,8 +35,11 @@ def complexes(trades):
 
 @pytest.fixture(scope="module")
 def attrs(complexes):
-    return cx.attributes(complexes, pd.read_parquet(EXTERNAL / "building_register_apt_seoul_20261022.parquet"),
-                         pd.read_parquet(EXTERNAL / "building_register_recap_seoul_20261022.parquet"))
+    return cx.attributes(
+        complexes,
+        pd.read_parquet(EXTERNAL / "building_register_apt_seoul_20261022.parquet"),
+        pd.read_parquet(EXTERNAL / "building_register_recap_seoul_20261022.parquet"),
+    )
 
 
 @pytest.fixture(scope="module")

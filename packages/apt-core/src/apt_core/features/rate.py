@@ -16,8 +16,7 @@ def monthly_rates(base_rate_wide: pd.DataFrame, loan_rate_wide: pd.DataFrame) ->
     """한국은행_기준금리.csv(열 = 연월) + mortgage_rent_loan_rate_monthly.csv(계정항목 × 연월) → 월별 표."""
     base = base_rate_wide.melt(var_name="연월", value_name="기준금리")
     base = base[base["연월"].astype(str).str.match(r"\d{4}[./-]\d{2}")].copy()
-    base["거래월일자"] = pd.to_datetime(base["연월"].astype(str).str.replace(".", "-", regex=False)
-                                   .str.replace("/", "-", regex=False) + "-01", errors="coerce")
+    base["거래월일자"] = pd.to_datetime(base["연월"].astype(str).str.replace(".", "-", regex=False).str.replace("/", "-", regex=False) + "-01", errors="coerce")
     base["기준금리"] = pd.to_numeric(base["기준금리"], errors="coerce")
     month_cols = [c for c in loan_rate_wide.columns if str(c)[:4].isdigit()]
     loan = loan_rate_wide[["계정항목"] + month_cols].melt(id_vars="계정항목", var_name="연월", value_name="금리")
@@ -27,8 +26,13 @@ def monthly_rates(base_rate_wide: pd.DataFrame, loan_rate_wide: pd.DataFrame) ->
     loan.columns = [str(c).strip() for c in loan.columns]
     loan = loan.rename(columns={"주택담보대출": "주담대금리", "전세자금대출": "전세대출금리"})
     # outer: m월 초에는 m-1월 대출금리가 공표 전(익월 말)이라 inner면 m-1월 기준금리 행까지 빠진다
-    out = (base[["거래월일자", "기준금리"]].dropna(subset=["거래월일자"])
-           .merge(loan, on="거래월일자", how="outer").sort_values("거래월일자").reset_index(drop=True))
+    out = (
+        base[["거래월일자", "기준금리"]]
+        .dropna(subset=["거래월일자"])
+        .merge(loan, on="거래월일자", how="outer")
+        .sort_values("거래월일자")
+        .reset_index(drop=True)
+    )
     return out[out["거래월일자"] >= START].reset_index(drop=True)
 
 

@@ -4,7 +4,6 @@ import json
 
 import numpy as np
 import pytest
-
 from apt_core import guards
 from conftest import MODEL_DIR
 

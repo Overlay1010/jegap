@@ -11,9 +11,23 @@ import pandas as pd
 
 PUBLISH_LAG = 2
 CENSUS_RELEASE_MONTH = 8
-COLUMNS = ["인구_3m증감률", "인구_12m증감률", "세대_12m증감률", "세대원수_12m변화", "비중_30_44세_12m변화", "비중_65세이상_12m변화",
-           "순이동률_3m", "순이동률_6m", "순이동률_12m", "타구전입_비중_3m", "외지인매입_비중_3m", "서울외매입_비중_3m", "30대매입_비중_3m",
-           "서울_순이동률_12m", "서울_외지인매입_비중_3m"]
+COLUMNS = [
+    "인구_3m증감률",
+    "인구_12m증감률",
+    "세대_12m증감률",
+    "세대원수_12m변화",
+    "비중_30_44세_12m변화",
+    "비중_65세이상_12m변화",
+    "순이동률_3m",
+    "순이동률_6m",
+    "순이동률_12m",
+    "타구전입_비중_3m",
+    "외지인매입_비중_3m",
+    "서울외매입_비중_3m",
+    "30대매입_비중_3m",
+    "서울_순이동률_12m",
+    "서울_외지인매입_비중_3m",
+]
 LEVEL_COLUMNS = ["인구", "세대", "세대원수", "비중_30_44세", "비중_65세이상"]
 MIGRATION_ITEMS = {"T10": "총전입", "T20": "총전출", "T25": "순이동", "T31": "타구전입", "T32": "타구전출"}
 
@@ -22,8 +36,9 @@ def _monthly(d, value_name, **filters):
     x = d.copy()
     for col, val in filters.items():
         x = x[x[col].eq(val)]
-    x = x.assign(지역=x["C1_NM"].replace({"서울특별시": "서울"}), data_month=pd.PeriodIndex(x["PRD_DE"], freq="M"),
-                 value=pd.to_numeric(x["DT"], errors="coerce"))
+    x = x.assign(
+        지역=x["C1_NM"].replace({"서울특별시": "서울"}), data_month=pd.PeriodIndex(x["PRD_DE"], freq="M"), value=pd.to_numeric(x["DT"], errors="coerce")
+    )
     return x.groupby(["지역", "data_month"])["value"].sum().rename(value_name)
 
 
@@ -37,14 +52,34 @@ def base_table(raw: dict) -> pd.DataFrame:
     res = res[res["ITM_NM"].eq("호수")]
     ba = raw["DT_408_2006_S0077"]
     ba = ba[ba["ITM_NM"].eq("호수")]
-    buyer = pd.concat([_monthly(res, "매입_계", C2_NM="매입자거주지"), _monthly(res, "매입_구내", C2_NM="관할 시군구내"),
-                       _monthly(res, "매입_서울타구", C2_NM="관할 시도내"), _monthly(res, "매입_서울외", C2_NM="관할 시도외 기타")], axis=1)
-    buyer = buyer.join(pd.concat([_monthly(ba, "매입_연령계", C2_NM="매입자연령대"), _monthly(ba, "매입_30대", C2_NM="30대"),
-                                  _monthly(ba, "매입_40대", C2_NM="40대")], axis=1), how="left")
+    buyer = pd.concat(
+        [
+            _monthly(res, "매입_계", C2_NM="매입자거주지"),
+            _monthly(res, "매입_구내", C2_NM="관할 시군구내"),
+            _monthly(res, "매입_서울타구", C2_NM="관할 시도내"),
+            _monthly(res, "매입_서울외", C2_NM="관할 시도외 기타"),
+        ],
+        axis=1,
+    )
+    buyer = buyer.join(
+        pd.concat(
+            [_monthly(ba, "매입_연령계", C2_NM="매입자연령대"), _monthly(ba, "매입_30대", C2_NM="30대"), _monthly(ba, "매입_40대", C2_NM="40대")], axis=1
+        ),
+        how="left",
+    )
     migration = pd.concat([_monthly(mig, n, ITM_ID=c) for c, n in MIGRATION_ITEMS.items()], axis=1)
-    return pd.concat([_monthly(raw["DT_1B040A3"], "인구", ITM_ID="T20"), _monthly(raw["DT_1B040B3"], "세대", ITM_ID="T1"),
-                      _monthly(age, "연령합계"), _monthly(age[age["나이"].between(30, 44)], "인구_30_44"),
-                      _monthly(age[age["나이"] >= 65], "인구_65이상"), migration, buyer], axis=1).sort_index()
+    return pd.concat(
+        [
+            _monthly(raw["DT_1B040A3"], "인구", ITM_ID="T20"),
+            _monthly(raw["DT_1B040B3"], "세대", ITM_ID="T1"),
+            _monthly(age, "연령합계"),
+            _monthly(age[age["나이"].between(30, 44)], "인구_30_44"),
+            _monthly(age[age["나이"] >= 65], "인구_65이상"),
+            migration,
+            buyer,
+        ],
+        axis=1,
+    ).sort_index()
 
 
 def _features(base):

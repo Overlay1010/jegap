@@ -1,11 +1,9 @@
 """T1 학교 23 · 학원 6 Feature: apt-core ↔ school_environment_v2 · v2_trade (질의일 = 계약일)."""
 
-import numpy as np
 import pandas as pd
 import pytest
-
-from apt_core.features import academy, school
 import raw_record
+from apt_core.features import academy, school
 from conftest import PROCESSED, assert_float_equal
 
 EDSS = PROCESSED / "edss"
@@ -31,7 +29,8 @@ def schools():
         pd.read_parquet(PROCESSED / "school" / "edss_school_environment_2021_2025.parquet"),
         pd.read_parquet(EDSS / "student_movement_2021_2025.parquet"),
         pd.read_parquet(EDSS / "school_overview_2021_2025.parquet"),
-        pd.read_parquet(EDSS / "building_status_2021_2025.parquet"))
+        pd.read_parquet(EDSS / "building_status_2021_2025.parquet"),
+    )
 
 
 @pytest.fixture(scope="module")
@@ -89,8 +88,15 @@ def test_stale_inputs_fail(trades, schools, store_edu):
 from conftest import EXTERNAL  # noqa: E402
 
 EDSS_RAW = sorted(EXTERNAL.glob("0[0-9][0-9]*. *(2[1-5]).csv"))
-EDSS_NAMES = {"학교속성": "school_attribute", "학교개황": "school_overview", "학급현황": "class_status", "교원현황": "teacher_status",
-              "도서관운영현황": "library_status", "건물현황": "building_status", "학생변동현황": "student_movement"}
+EDSS_NAMES = {
+    "학교속성": "school_attribute",
+    "학교개황": "school_overview",
+    "학급현황": "class_status",
+    "교원현황": "teacher_status",
+    "도서관운영현황": "library_status",
+    "건물현황": "building_status",
+    "학생변동현황": "student_movement",
+}
 
 
 @pytest.mark.skipif(len(EDSS_RAW) < 35, reason="EDSS 원본 CSV 없음")
@@ -100,11 +106,14 @@ def test_edss_raw_to_school_table():
         want = pd.read_parquet(EDSS / f"{name}_2021_2025.parquet")
         pd.testing.assert_frame_equal(merged[group].reset_index(drop=True), want, check_dtype=False, obj=group)
     got = school.edss_school_table(
-        merged["학교속성"], merged["학교개황"], merged["학급현황"],
+        merged["학교속성"],
+        merged["학교개황"],
+        merged["학급현황"],
         pd.read_parquet(PROCESSED / "school" / "school_crosswalk_2021_2025.parquet"),
         pd.read_parquet(PROCESSED / "school_environment_2024_2026.parquet"),
         pd.read_parquet(PROCESSED / "school_code_map_v2.parquet"),
-        pd.read_csv(EXTERNAL / "school_location_patch.csv", encoding="utf-8-sig"))
+        pd.read_csv(EXTERNAL / "school_location_patch.csv", encoding="utf-8-sig"),
+    )
     want = pd.read_parquet(PROCESSED / "school" / "edss_school_environment_2021_2025.parquet")
     pd.testing.assert_frame_equal(got, want, check_dtype=False)
     assert got["학생수_보정여부"].groupby(got["개방ID"]).any().sum() == 6  # 방송통신 부설학교 6곳

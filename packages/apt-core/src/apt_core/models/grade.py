@@ -10,17 +10,19 @@ NO_GRADE = "등급 없음(참고용)"
 
 def grade(r, lo, hi, kind) -> np.ndarray:
     r, lo, hi, kind = (np.asarray(x) for x in (r, lo, hi, kind))
-    if (bad := (kind != "신규") & np.isnan(r.astype(float))).any():   # 11 함수는 r 결측을 '저평가'로 돌려준다 → 조용히 틀리지 않게 실패
+    if (bad := (kind != "신규") & np.isnan(r.astype(float))).any():  # 11 함수는 r 결측을 '저평가'로 돌려준다 → 조용히 틀리지 않게 실패
         raise ValueError(f"등급 계산에 가격 비율(r) 결측 {int(bad.sum())}건")
     return np.select(
         [kind == "신규", (lo <= r) & (r <= hi), (r > hi) & (r - hi <= hi), r > hi, lo - r <= -lo],
-        [NO_GRADE, "적정", "다소 고평가", "고평가", "다소 저평가"], "저평가")
+        [NO_GRADE, "적정", "다소 고평가", "고평가", "다소 저평가"],
+        "저평가",
+    )
 
 
 # 참고용 사유 (설계 3-5 · 6-4 문구 그대로). fair_price.판정가능 · 참고용사유를 파이프라인이 이 함수로 채운다 → 화면 · 판정 API · AI가 같은 규칙
 REASON_NEW = "거래 이력이 적은 새 단지라 판정하지 않습니다"
 REASON_STALE = "이 면적의 최근 거래가 없어 정확도가 낮습니다"
-STALE_DAYS = 365   # 같은 면적 직전 거래 1년 넘음 · 없음 → 채택 범위 규칙에서도 Test 포함률 67.4% (설계 6-6 ①)
+STALE_DAYS = 365  # 같은 면적 직전 거래 1년 넘음 · 없음 → 채택 범위 규칙에서도 Test 포함률 67.4% (설계 6-6 ①)
 
 
 def reference_reason(kind, last_trade_days) -> np.ndarray:

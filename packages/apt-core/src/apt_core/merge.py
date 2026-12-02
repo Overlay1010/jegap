@@ -10,28 +10,47 @@ from __future__ import annotations
 import pandas as pd
 
 from apt_core import guards
-from apt_core.features import (academy, base, complex as cx, demographics as demo, last_trade, location as loc, market,
-                               market_leading as ml, policy, rent, school, supply)
+from apt_core.features import academy, base, last_trade, market, policy, rent, school, supply
+from apt_core.features import complex as cx
+from apt_core.features import demographics as demo
+from apt_core.features import location as loc
+from apt_core.features import market_leading as ml
 
 # 질의 행에 단지 이력에서 가져오는 고정 속성 (base.clean 형식 열)
-STATIC = ["단지명", "시군구명", "법정동시군구코드", "법정동", "법정동읍면동코드", "법정동본번코드", "법정동부번코드", "지번",
-          "건축년도", "토지임대부아파트여부"]
+STATIC = [
+    "단지명",
+    "시군구명",
+    "법정동시군구코드",
+    "법정동",
+    "법정동읍면동코드",
+    "법정동본번코드",
+    "법정동부번코드",
+    "지번",
+    "건축년도",
+    "토지임대부아파트여부",
+]
 SERVICE_TRADE_TYPE = "중개거래"
 
 
 def complex_table(history: pd.DataFrame) -> pd.DataFrame:
     """단지마다 가장 많이 기록된 고정 속성 조합 (같으면 최근 계약). 국토부 원본은 같은 단지를 다른 구 코드로 적은 거래가
     섞여 있다 (V2 이력 5개 단지, 모두 다수 쪽이 실제 구 · 단지일련번호 앞자리와 같음). 원본 행 순서는 구별 수집 순서라 날짜순이 아니다."""
-    g = (history.groupby(["단지일련번호"] + STATIC, dropna=False)
-         .agg(n=("계약일자", "size"), last=("계약일자", "max")).reset_index()
-         .sort_values(["n", "last"], kind="stable"))
+    g = (
+        history.groupby(["단지일련번호"] + STATIC, dropna=False)
+        .agg(n=("계약일자", "size"), last=("계약일자", "max"))
+        .reset_index()
+        .sort_values(["n", "last"], kind="stable")
+    )
     return g.drop_duplicates("단지일련번호", keep="last")[["단지일련번호"] + STATIC].reset_index(drop=True)
 
 
 def query_rows(queries: pd.DataFrame, complexes: pd.DataFrame) -> pd.DataFrame:
     """queries: 단지일련번호 · 전용면적 · 층 · 기준일 → base.clean 형식의 가상 거래 행 (중개거래, 계약일자 = 기준일)."""
-    q = queries[["단지일련번호", "전용면적", "층", "기준일"]].astype({"단지일련번호": str}).merge(
-        complexes, on="단지일련번호", how="left", validate="many_to_one")
+    q = (
+        queries[["단지일련번호", "전용면적", "층", "기준일"]]
+        .astype({"단지일련번호": str})
+        .merge(complexes, on="단지일련번호", how="left", validate="many_to_one")
+    )
     if (miss := q["시군구명"].isna()).any():
         raise ValueError(f"이력에 없는 단지 {int(miss.sum())}건: {q.loc[miss, '단지일련번호'].unique()[:5].tolist()}")
     day = pd.to_datetime(q.pop("기준일")).dt.normalize().astype("datetime64[ns]")

@@ -8,11 +8,10 @@ shortcut: 시점이 21 고정값이다 — ② `monthly`에서 매달 시점을 
 from __future__ import annotations
 
 import pandas as pd
-
 from apt_core import profile, similar, tags
 
 SNAPSHOTS = {"학습기준": pd.Timestamp("2025-07-01"), "최신": pd.Timestamp("2026-07-01")}
-SNAPSHOT_YEAR = {"학습기준": 2025, "최신": 2026}   # tag_rules.json snapshot_year
+SNAPSHOT_YEAR = {"학습기준": 2025, "최신": 2026}  # tag_rules.json snapshot_year
 TRAIN_END = pd.Timestamp("2026-01-01")
 
 
@@ -33,10 +32,24 @@ def build(src: dict, raw_trades: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFra
     table = tags.complex_table(built, trades, TRAIN_END)
     tg = tags.complex_tags(table, SNAPSHOT_YEAR).set_index("단지일련번호")
     t = table.set_index("단지일련번호")
-    cx = pd.DataFrame({"name": t["단지명"].astype(str), "gu": t["시군구명"], "dong": t["법정동"], "lat": t["위도"], "lon": t["경도"],
-                       "households": t["세대수"].astype("Int64"), "top_floor": t["최고층"].astype("Int64"), "built_year": t["건축년도"].astype("Int64"),
-                       "tags": tg["태그_최신"], "rebuild_stage": tg["재건축_단계명_최신"], "main_complex": tg["주요단지"],
-                       "station_exit_m": t["역출입구거리_m_최신"], "elementary_school": t["최근접초_학교명"], "elementary_m": t["최근접초_거리_m"]})
+    cx = pd.DataFrame(
+        {
+            "name": t["단지명"].astype(str),
+            "gu": t["시군구명"],
+            "dong": t["법정동"],
+            "lat": t["위도"],
+            "lon": t["경도"],
+            "households": t["세대수"].astype("Int64"),
+            "top_floor": t["최고층"].astype("Int64"),
+            "built_year": t["건축년도"].astype("Int64"),
+            "tags": tg["태그_최신"],
+            "rebuild_stage": tg["재건축_단계명_최신"],
+            "main_complex": tg["주요단지"],
+            "station_exit_m": t["역출입구거리_m_최신"],
+            "elementary_school": t["최근접초_학교명"],
+            "elementary_m": t["최근접초_거리_m"],
+        }
+    )
     cx = cx.join(_address(raw_trades))
     cx.index.name = "complex_id"
     fit = similar.fit_space(tags.view(table, "학습기준").loc[lambda v: v["학습단지"]])

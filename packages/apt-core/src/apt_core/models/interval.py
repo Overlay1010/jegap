@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import numpy as np
 import pandas as pd
 
@@ -23,7 +25,7 @@ def complex_kind(complex_ids: pd.Series, trained_ids) -> np.ndarray:
 def price_band(pred_log: np.ndarray | pd.Series, edges_eok: list[float]) -> np.ndarray:
     """예측가(만원, exp(p)) 기준 가격대. edges = model_config interval.price_band_억 (6 · 9 · 15)."""
     e = list(edges_eok)
-    labels = [f"{e[0]:g}억 미만"] + [f"{a:g}~{b:g}억" for a, b in zip(e, e[1:])] + [f"{e[-1]:g}억 이상"]
+    labels = [f"{e[0]:g}억 미만"] + [f"{a:g}~{b:g}억" for a, b in pairwise(e)] + [f"{e[-1]:g}억 이상"]
     return np.asarray(pd.cut(np.exp(np.asarray(pred_log, float)) / 1e4, [0, *e, np.inf], labels=labels, right=False).astype(str))
 
 
@@ -38,7 +40,7 @@ def recent_residual(rows: pd.DataFrame, ref: pd.DataFrame) -> pd.DataFrame:
         if cx not in groups:
             continue
         rd, cs = groups[cx]
-        hi = np.searchsorted(rd, g["d"].to_numpy() - FLOW_LAG, side="right")    # 계약일 ≤ d - 30
+        hi = np.searchsorted(rd, g["d"].to_numpy() - FLOW_LAG, side="right")  # 계약일 ≤ d - 30
         lo = np.searchsorted(rd, g["d"].to_numpy() - FLOW_WINDOW, side="left")  # 계약일 ≥ d - 395
         n, idx = hi - lo, g["i"].to_numpy()
         ok = n > 0
@@ -64,5 +66,4 @@ def table(oof: pd.DataFrame, month: pd.Period, segments: list[str], alpha: float
 
 def attach(rows: pd.DataFrame, q: pd.DataFrame, q_all: tuple, segments: list[str]) -> pd.DataFrame:
     key = pd.MultiIndex.from_frame(rows[segments]) if len(segments) > 1 else pd.Index(rows[segments[0]])
-    return pd.DataFrame({"lo": q["lo"].reindex(key).fillna(q_all[0]).to_numpy(),
-                         "hi": q["hi"].reindex(key).fillna(q_all[1]).to_numpy()}, index=rows.index)
+    return pd.DataFrame({"lo": q["lo"].reindex(key).fillna(q_all[0]).to_numpy(), "hi": q["hi"].reindex(key).fillna(q_all[1]).to_numpy()}, index=rows.index)

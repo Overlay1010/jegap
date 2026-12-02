@@ -20,22 +20,71 @@ import pandas as pd
 
 ZONE_DATES = ["start_date", "end_date", "start_announce_date", "end_announce_date"]
 RULE_EVENTS = {
-    "P034": "DSR 1단계", "P043": "DSR 2단계", "P044": "DSR 3단계",
-    "P098": "스트레스 DSR 1단계", "P114": "스트레스 DSR 2단계", "P128": "스트레스 DSR 3단계",
-    "P011": "15억 초과", "P065": "15억 초과", "P064": "LTV 50%", "P141": "LTV 50%→40%", "P130": "6억",
-    "P150": "15억 초과~25억", "P151": "25억 초과",
-    "P051": "중과 한시 배제", "P069": "연장(1차)", "P101": "연장(2차)", "P119": "연장(3차", "P168": "유예 종료",
+    "P034": "DSR 1단계",
+    "P043": "DSR 2단계",
+    "P044": "DSR 3단계",
+    "P098": "스트레스 DSR 1단계",
+    "P114": "스트레스 DSR 2단계",
+    "P128": "스트레스 DSR 3단계",
+    "P011": "15억 초과",
+    "P065": "15억 초과",
+    "P064": "LTV 50%",
+    "P141": "LTV 50%→40%",
+    "P130": "6억",
+    "P150": "15억 초과~25억",
+    "P151": "25억 초과",
+    "P051": "중과 한시 배제",
+    "P069": "연장(1차)",
+    "P101": "연장(2차)",
+    "P119": "연장(3차",
+    "P168": "유예 종료",
 }
 GRACE_END = pd.Timestamp("2026-05-09")  # P119 종료일, P168로 재연장 없음 확정
-STATE_FEATURES = ["투기과열지구", "조정대상지역", "투기지역", "분양가상한제", "분양가상한제_일부동", "토허_구전역", "토허_일부동",
-                  "DSR단계", "스트레스DSR단계", "LTV_무주택", "고가주택_주담대금지", "주담대_6억상한", "주담대_가격차등", "양도세중과_적용"]
-EVENT_FEATURES = ["정책_강화수_3m", "정책_완화수_3m", "정책_순강도_3m", "정책_강화수_6m", "정책_완화수_6m", "정책_순강도_6m",
-                  "대출_순강도_6m", "지역지정_순강도_6m", "세제_순강도_6m", "공급_강도합_6m", "경과개월_최근강화", "경과개월_최근완화"]
+STATE_FEATURES = [
+    "투기과열지구",
+    "조정대상지역",
+    "투기지역",
+    "분양가상한제",
+    "분양가상한제_일부동",
+    "토허_구전역",
+    "토허_일부동",
+    "DSR단계",
+    "스트레스DSR단계",
+    "LTV_무주택",
+    "고가주택_주담대금지",
+    "주담대_6억상한",
+    "주담대_가격차등",
+    "양도세중과_적용",
+]
+EVENT_FEATURES = [
+    "정책_강화수_3m",
+    "정책_완화수_3m",
+    "정책_순강도_3m",
+    "정책_강화수_6m",
+    "정책_완화수_6m",
+    "정책_순강도_6m",
+    "대출_순강도_6m",
+    "지역지정_순강도_6m",
+    "세제_순강도_6m",
+    "공급_강도합_6m",
+    "경과개월_최근강화",
+    "경과개월_최근완화",
+]
 PENDING_FEATURES = ["시행대기_강화수", "시행대기_완화수", "시행대기_순강도"]
 EXPOSURE_FEATURES = ["평균_한도비율", "상한구속_비중", "고가15억초과_비중"]
 REGION_FEATURES = STATE_FEATURES + EVENT_FEATURES + PENDING_FEATURES + EXPOSURE_FEATURES
-TRADE_FEATURES = ["투기과열지구_계약일", "조정대상지역_계약일", "토허_구전역_계약일", "양도세중과_계약일", "토허_동노출", "토허_단지지정",
-                  "주담대_LTV_적용", "고가주택_주담대금지_해당", "주담대_최대한도_만원", "주담대_한도비율"]
+TRADE_FEATURES = [
+    "투기과열지구_계약일",
+    "조정대상지역_계약일",
+    "토허_구전역_계약일",
+    "양도세중과_계약일",
+    "토허_동노출",
+    "토허_단지지정",
+    "주담대_LTV_적용",
+    "고가주택_주담대금지_해당",
+    "주담대_최대한도_만원",
+    "주담대_한도비율",
+]
 PYEONG, LAG_DAYS, WINDOW_DAYS = 3.3058, 30, 365
 SEONGSU_TOKEN = "{성수 전략정비구역}"
 
@@ -73,18 +122,30 @@ def known_zones(zone_table, known_ids=None):
 def zone_flags(keys, gu_col, date_col, zone_gu, known_ids=None):
     columns = sorted(zone_gu["designation"].unique())
     m = keys[[gu_col, date_col]].reset_index().merge(known_zones(zone_gu, known_ids), left_on=gu_col, right_on="자치구", how="inner")
-    active = ((m["start_announce_date"] < m[date_col]) & (m["start_date"] <= m[date_col])
-              & (m["end_date"].isna() | (m["end_date"] >= m[date_col])))
-    return (m[active].assign(v=1).pivot_table(index="index", columns="designation", values="v", aggfunc="max")
-            .reindex(index=keys.index, columns=columns).fillna(0).astype(int))
+    active = (m["start_announce_date"] < m[date_col]) & (m["start_date"] <= m[date_col]) & (m["end_date"].isna() | (m["end_date"] >= m[date_col]))
+    return (
+        m[active]
+        .assign(v=1)
+        .pivot_table(index="index", columns="designation", values="v", aggfunc="max")
+        .reindex(index=keys.index, columns=columns)
+        .fillna(0)
+        .astype(int)
+    )
 
 
 def policy_state(keys, gu_col, date_col, events, zone_gu, known_ids=None):
     z = zone_flags(keys, gu_col, date_col, zone_gu, known_ids)
     d, ev_idx = keys[date_col], events.set_index("event_id")
     out = pd.DataFrame(index=keys.index)
-    for col, src in [("투기과열지구", "투기과열지구"), ("조정대상지역", "조정대상지역"), ("투기지역", "투기지역"), ("분양가상한제", "분양가상한제"),
-                     ("분양가상한제_일부동", "분양가상한제_일부동"), ("토허_구전역", "토허구역_구전역"), ("토허_일부동", "토허구역_일부동")]:
+    for col, src in [
+        ("투기과열지구", "투기과열지구"),
+        ("조정대상지역", "조정대상지역"),
+        ("투기지역", "투기지역"),
+        ("분양가상한제", "분양가상한제"),
+        ("분양가상한제_일부동", "분양가상한제_일부동"),
+        ("토허_구전역", "토허구역_구전역"),
+        ("토허_일부동", "토허구역_일부동"),
+    ]:
         out[col] = z[src]
     act = lambda eid: _rule_active(ev_idx, eid, d, known_ids)  # noqa: E731
     out["DSR단계"] = act("P034").astype(int) + act("P043") + act("P044")
@@ -129,8 +190,11 @@ def explode_events(ev, all_gu):
 def _dedupe(ev_gu, extra_keys=()):
     # 같은 날 같은 영역 · 같은 방향 발표(한 대책을 여러 행으로 나눈 경우)는 강도가 가장 큰 1건만
     key = ["자치구", "known_date", "policy_group", "is_supply", "sign", *extra_keys]
-    return (ev_gu.assign(known_date=ev_gu["announce_date"].fillna(ev_gu["effective_date"]))
-            .sort_values(["intensity", "event_id"], ascending=[False, True]).drop_duplicates(key))
+    return (
+        ev_gu.assign(known_date=ev_gu["announce_date"].fillna(ev_gu["effective_date"]))
+        .sort_values(["intensity", "event_id"], ascending=[False, True])
+        .drop_duplicates(key)
+    )
 
 
 def event_aggregates(ev_gu, months_needed, all_gu):
@@ -142,24 +206,34 @@ def event_aggregates(ev_gu, months_needed, all_gu):
     def monthly(df, value):
         return df.groupby(["자치구", "known_month"])[value].sum().rename_axis(["자치구", "month"]).reindex(panel, fill_value=0)
 
-    base = pd.DataFrame({
-        "강화수": monthly(reg.assign(v=reg["sign"].eq(1).astype(int)), "v"),
-        "완화수": monthly(reg.assign(v=reg["sign"].eq(-1).astype(int)), "v"),
-        "순강도": monthly(reg, "signed"),
-        "대출": monthly(reg[reg["policy_group"].eq("대출")], "signed"),
-        "지역지정": monthly(reg[reg["policy_group"].eq("지역지정")], "signed"),
-        "세제": monthly(reg[reg["policy_group"].eq("세제")], "signed"),
-        "공급": monthly(sup, "intensity"),
-        "강화_major": monthly(reg.assign(v=(reg["sign"].eq(1) & reg["intensity"].ge(2)).astype(int)), "v"),
-        "완화_major": monthly(reg.assign(v=(reg["sign"].eq(-1) & reg["intensity"].ge(2)).astype(int)), "v"),
-    })
+    base = pd.DataFrame(
+        {
+            "강화수": monthly(reg.assign(v=reg["sign"].eq(1).astype(int)), "v"),
+            "완화수": monthly(reg.assign(v=reg["sign"].eq(-1).astype(int)), "v"),
+            "순강도": monthly(reg, "signed"),
+            "대출": monthly(reg[reg["policy_group"].eq("대출")], "signed"),
+            "지역지정": monthly(reg[reg["policy_group"].eq("지역지정")], "signed"),
+            "세제": monthly(reg[reg["policy_group"].eq("세제")], "signed"),
+            "공급": monthly(sup, "intensity"),
+            "강화_major": monthly(reg.assign(v=(reg["sign"].eq(1) & reg["intensity"].ge(2)).astype(int)), "v"),
+            "완화_major": monthly(reg.assign(v=(reg["sign"].eq(-1) & reg["intensity"].ge(2)).astype(int)), "v"),
+        }
+    )
     g = base.groupby(level="자치구", group_keys=False)
     past = lambda col, w: g[col].apply(lambda s: s.rolling(w, min_periods=1).sum().shift(1))  # noqa: E731  m월 = m-w ~ m-1월 발표
     out = pd.DataFrame(index=base.index)
-    for name, col, w in [("정책_강화수_3m", "강화수", 3), ("정책_완화수_3m", "완화수", 3), ("정책_순강도_3m", "순강도", 3),
-                         ("정책_강화수_6m", "강화수", 6), ("정책_완화수_6m", "완화수", 6), ("정책_순강도_6m", "순강도", 6),
-                         ("대출_순강도_6m", "대출", 6), ("지역지정_순강도_6m", "지역지정", 6), ("세제_순강도_6m", "세제", 6),
-                         ("공급_강도합_6m", "공급", 6)]:
+    for name, col, w in [
+        ("정책_강화수_3m", "강화수", 3),
+        ("정책_완화수_3m", "완화수", 3),
+        ("정책_순강도_3m", "순강도", 3),
+        ("정책_강화수_6m", "강화수", 6),
+        ("정책_완화수_6m", "완화수", 6),
+        ("정책_순강도_6m", "순강도", 6),
+        ("대출_순강도_6m", "대출", 6),
+        ("지역지정_순강도_6m", "지역지정", 6),
+        ("세제_순강도_6m", "세제", 6),
+        ("공급_강도합_6m", "공급", 6),
+    ]:
         out[name] = past(col, w)
     month_no = pd.Series([p.ordinal for p in base.index.get_level_values("month")], index=base.index)
     for col, name in [("강화_major", "경과개월_최근강화"), ("완화_major", "경과개월_최근완화")]:
@@ -185,8 +259,13 @@ def _pending(ev, g, all_gu):
 def reference_trades(trades: pd.DataFrame) -> pd.DataFrame:
     """노출도용 참고 거래: 직거래 제외 (가족 간 · 일괄 매각이 섞여 구 중위보다 약 9% 낮음, 2021-11 이전은 미기록이라 포함)."""
     t = trades[trades["거래유형"].ne("직거래")]
-    return pd.DataFrame({"자치구": t["시군구명"].to_numpy(), "ref_month": pd.to_datetime(t["계약일자"]).dt.to_period("M").to_numpy(),
-                         "price": t["거래금액"].astype(float).to_numpy()})
+    return pd.DataFrame(
+        {
+            "자치구": t["시군구명"].to_numpy(),
+            "ref_month": pd.to_datetime(t["계약일자"]).dt.to_period("M").to_numpy(),
+            "price": t["거래금액"].astype(float).to_numpy(),
+        }
+    )
 
 
 def _exposure(g, state, ref):
@@ -198,8 +277,7 @@ def _exposure(g, state, ref):
     price = m["price"].to_numpy()
     limit = mortgage_limit(m, price).to_numpy()
     m["한도비율"], m["상한구속"], m["고가"] = limit / price, (limit < ltv_limit(m, price) - 1).astype(float), (price > 150000).astype(float)
-    return (m.groupby("index").agg(평균_한도비율=("한도비율", "mean"), 상한구속_비중=("상한구속", "mean"), 고가15억초과_비중=("고가", "mean"))
-            .reindex(g.index))
+    return m.groupby("index").agg(평균_한도비율=("한도비율", "mean"), 상한구속_비중=("상한구속", "mean"), 고가15억초과_비중=("고가", "mean")).reindex(g.index)
 
 
 def region_month(events, grid, zone_gu, ref, known_ids=None):
@@ -226,7 +304,7 @@ def _window_median(df, keys):
         lo = np.searchsorted(rd, qd - (WINDOW_DAYS + LAG_DAYS), side="left")
         hi = np.searchsorted(rd, qd - LAG_DAYS, side="left")
         for j in np.flatnonzero(hi > lo):
-            med[idx[j]] = np.median(rv[lo[j]:hi[j]])
+            med[idx[j]] = np.median(rv[lo[j] : hi[j]])
             cnt[idx[j]] = hi[j] - lo[j]
     return med, cnt
 
@@ -238,7 +316,7 @@ def expected_price(trades: pd.DataFrame, query: pd.DataFrame | None = None) -> p
     if query is not None:
         cols = ["시군구명", "법정동", "단지일련번호", "계약일자", "전용면적", "거래유형"]
         both = pd.concat([trades[cols + ["평당가"]], query[cols].assign(평당가=np.nan)], ignore_index=True)
-        return expected_price(both).iloc[len(trades):].set_axis(query.index)
+        return expected_price(both).iloc[len(trades) :].set_axis(query.index)
     t = trades[["시군구명", "법정동", "단지일련번호", "계약일자", "전용면적", "평당가", "거래유형"]].reset_index(drop=True).copy()
     t["계약일자"] = pd.to_datetime(t["계약일자"])
     t["평당가"] = t["평당가"].astype(float)
@@ -247,14 +325,14 @@ def expected_price(trades: pd.DataFrame, query: pd.DataFrame | None = None) -> p
     t["is_ref"] = (t["거래유형"].ne("직거래") & t["평당가"].notna()).to_numpy()
     t["단지_중위평당가"], t["단지_거래수"] = _window_median(t, ["단지일련번호"])
     t["동면적_중위평당가"], t["동면적_거래수"] = _window_median(t, ["시군구명", "법정동", "면적대"])
-    gm = (t[t["is_ref"]].groupby(["시군구명", t["계약일자"].dt.to_period("M").rename("month")])["평당가"].median()
-          .rename("구_2개월전_중위평당가").reset_index())
+    gm = t[t["is_ref"]].groupby(["시군구명", t["계약일자"].dt.to_period("M").rename("month")])["평당가"].median().rename("구_2개월전_중위평당가").reset_index()
     gm["month"] = gm["month"] + 2  # m-2월 값은 m-1월 말까지 모두 신고 → m월 계약 시점에 공개
     t["month"] = t["계약일자"].dt.to_period("M")
     t = t.merge(gm, on=["시군구명", "month"], how="left")
     source = np.select([t["단지_거래수"] > 0, t["동면적_거래수"] > 0, t["구_2개월전_중위평당가"].notna()], ["단지", "동·면적대", "구"], default="없음")
-    ppy = np.select([source == "단지", source == "동·면적대", source == "구"],
-                    [t["단지_중위평당가"], t["동면적_중위평당가"], t["구_2개월전_중위평당가"]], default=np.nan)
+    ppy = np.select(
+        [source == "단지", source == "동·면적대", source == "구"], [t["단지_중위평당가"], t["동면적_중위평당가"], t["구_2개월전_중위평당가"]], default=np.nan
+    )
     out = pd.DataFrame({"예상가격_만원": ppy * t["전용면적"].astype(float) / PYEONG, "예상가격_출처": source})
     out["예상가격_단지만"] = out["예상가격_만원"].where(out["예상가격_출처"].eq("단지"))  # 대체값은 신축을 크게 틀려 모델에는 단지 이력만
     out.index = trades.index
@@ -268,11 +346,12 @@ def permit_rules(rules: pd.DataFrame, apt_dong: pd.DataFrame, complexes_xy: pd.D
     if rules["pattern"].eq(SEONGSU_TOKEN).any():
         from shapely.geometry import Point, shape
         from shapely.ops import unary_union
+
         xy = complexes_xy[complexes_xy["법정동"].isin(["성수동1가", "성수동2가"])]
         inside = {}
         for version in ["2021-05-27", "2026-09-11"]:
             area = unary_union([shape(f["geometry"]) for f in seongsu_geojson["features"] if f["properties"]["버전"] == version])
-            inside[version] = set(xy.loc[[area.contains(Point(x, y)) for x, y in zip(xy["경도"], xy["위도"])], "단지일련번호"])
+            inside[version] = set(xy.loc[[area.contains(Point(x, y)) for x, y in zip(xy["경도"], xy["위도"], strict=True)], "단지일련번호"])
         if inside["2021-05-27"] != inside["2026-09-11"]:
             raise ValueError("성수 전략정비구역 판정이 경계 버전마다 다름")
         if xy.duplicated(["법정동", "단지명"]).any():
@@ -295,13 +374,16 @@ def apartment_permit_zones(zone_dong: pd.DataFrame) -> pd.DataFrame:
 
 
 def permit_zone_flags(tr, apt_dong, date_col="계약일자", known_ids=None):
-    m = (tr[["시군구명", "법정동", "단지명", date_col]].reset_index()
-         .merge(known_zones(apt_dong, known_ids), left_on=["시군구명", "법정동"], right_on=["자치구", "법정동"], how="inner"))
-    m = m[(m["start_announce_date"] < m[date_col]) & (m["start_date"] <= m[date_col])
-          & (m["end_date"].isna() | (m["end_date"] >= m[date_col]))].copy()
+    m = (
+        tr[["시군구명", "법정동", "단지명", date_col]]
+        .reset_index()
+        .merge(known_zones(apt_dong, known_ids), left_on=["시군구명", "법정동"], right_on=["자치구", "법정동"], how="inner")
+    )
+    m = m[(m["start_announce_date"] < m[date_col]) & (m["start_date"] <= m[date_col]) & (m["end_date"].isna() | (m["end_date"] >= m[date_col]))].copy()
     whole = m["coverage"].isin(["동전역", "아파트만"])
-    by_name = m["pattern"].notna() & m.apply(lambda r: isinstance(r["pattern"], str) and isinstance(r["단지명"], str)
-                                             and re.match(r["pattern"], r["단지명"]) is not None, axis=1)
+    by_name = m["pattern"].notna() & m.apply(
+        lambda r: isinstance(r["pattern"], str) and isinstance(r["단지명"], str) and re.match(r["pattern"], r["단지명"]) is not None, axis=1
+    )
     m["단지적용"] = whole | by_name
     m["근거"] = np.where(whole, "동 " + m["coverage"], m["근거"])
     reason = m[m["단지적용"]].groupby("index")["근거"].agg(lambda s: " / ".join(sorted(set(s.dropna()))))
@@ -344,8 +426,13 @@ ZONE_TABLE_VALUES = {
     "규칙": "지역 지정이 아니라 거래 · 실거주 · 매수자 규칙 (실거주 유예 · 외국인 토허 · 전매제한). 구간 표 대상 아님",
     "대체:": "모델 기간 전에 다른 지정으로 대체됨. '대체:P012'처럼 대체한 이벤트를 적는다 (그 이벤트는 '반영'이어야 함)",
 }
-CATEGORY_DESIGNATION = {"조정대상지역": ["조정대상지역"], "투기과열지구": ["투기과열지구"], "투기지역": ["투기지역"],
-                        "분양가상한제": ["분양가상한제", "분양가상한제_일부동"], "토지거래허가구역": ["토허구역_구전역", "토허구역_일부동"]}
+CATEGORY_DESIGNATION = {
+    "조정대상지역": ["조정대상지역"],
+    "투기과열지구": ["투기과열지구"],
+    "투기지역": ["투기지역"],
+    "분양가상한제": ["분양가상한제", "분양가상한제_일부동"],
+    "토지거래허가구역": ["토허구역_구전역", "토허구역_일부동"],
+}
 _NON_APT = "비아파트|저층주거지"
 
 
@@ -420,17 +507,28 @@ def check_zone_links(events: pd.DataFrame, zone_gu: pd.DataFrame, zone_dong: pd.
         for kind, table in [("구", zone_gu), ("동", apt_dong)]:
             for _, z in table[table["end_date"].isna() & table["start_date"].le(as_of)].iterrows():
                 # 이 구간을 이어 주는 이벤트(시작 + 같은 지역 · 같은 지정의 연장)의 종료일 중 가장 늦은 것. 하나라도 종료일이 없으면 무기한
-                cat = "토지거래허가구역" if str(z["designation"]).startswith("토") else ("분양가상한제" if str(z["designation"]).startswith("분양") else z["designation"])
+                cat = (
+                    "토지거래허가구역"
+                    if str(z["designation"]).startswith("토")
+                    else ("분양가상한제" if str(z["designation"]).startswith("분양") else z["designation"])
+                )
                 dong_level = kind == "동" or str(z["designation"]).endswith("일부동")
-                cands = [z["start_event_id"]] + [e for e in cover if ev.loc[e, "policy_category"] == cat
-                                                 and ev.loc[e, "direction"] != "완화"
-                                                 and (ev.loc[e, "target_scope"] == "특정동") == dong_level
-                                                 and z["자치구"] in _targets(ev.loc[e, "target_gu"], all_gu)
-                                                 and (kind == "구" or z["법정동"] in _targets(ev.loc[e, "target_dong"], all_gu))]
+                cands = [z["start_event_id"]] + [
+                    e
+                    for e in cover
+                    if ev.loc[e, "policy_category"] == cat
+                    and ev.loc[e, "direction"] != "완화"
+                    and (ev.loc[e, "target_scope"] == "특정동") == dong_level
+                    and z["자치구"] in _targets(ev.loc[e, "target_gu"], all_gu)
+                    and (kind == "구" or z["법정동"] in _targets(ev.loc[e, "target_dong"], all_gu))
+                ]
                 ends = [ev.loc[e, "end_date"] for e in cands if pd.notna(e) and e in ev.index]
                 if ends and all(pd.notna(x) for x in ends) and max(ends) < as_of:
                     where = z["자치구"] + ("" if kind == "구" else " " + z["법정동"])
-                    problems.append(f"{where} {z['designation']}({z['start_event_id']}): 마지막 근거 이벤트가 {max(ends).date()}에 끝났는데 구간이 열려 있음 — 연장 이벤트를 넣거나 해제를 반영해야 함")
+                    problems.append(
+                        f"{where} {z['designation']}({z['start_event_id']}): 마지막 근거 이벤트가 {max(ends).date()}에 끝났는데 구간이 열려 있음"
+                        " — 연장 이벤트를 넣거나 해제를 반영해야 함"
+                    )
     return problems
 
 
@@ -438,8 +536,7 @@ def check_zone_links(events: pd.DataFrame, zone_gu: pd.DataFrame, zone_dong: pd.
 # 판정이 단지 '이름' 정규식이라 국토부 표기가 바뀌면 그 단지가 조용히 빠진다 → 규칙이 잡는 단지를 단지일련번호로 고정해 두고
 # 각 단지의 최근 거래 이름으로 다시 판정해 달라지면 실패한다 (빠짐 = 이름 변경 의심, 새로 잡힘 = 새 단지 · 목록 검토).
 def permit_rule_matches(trades: pd.DataFrame, apt_dong: pd.DataFrame) -> pd.DataFrame:
-    latest = (trades.sort_values("계약일자", kind="stable")
-              .drop_duplicates("단지일련번호", keep="last")[["단지일련번호", "시군구명", "법정동", "단지명"]])
+    latest = trades.sort_values("계약일자", kind="stable").drop_duplicates("단지일련번호", keep="last")[["단지일련번호", "시군구명", "법정동", "단지명"]]
     rules = apt_dong[apt_dong["pattern"].notna()][["자치구", "법정동", "start_date", "pattern", "근거"]]
     m = rules.merge(latest, left_on=["자치구", "법정동"], right_on=["시군구명", "법정동"])
     hit = m.apply(lambda r: isinstance(r["단지명"], str) and re.match(r["pattern"], r["단지명"]) is not None, axis=1)
@@ -452,6 +549,7 @@ def check_permit_rules(matches: pd.DataFrame, saved: pd.DataFrame) -> list[str]:
     key = ["자치구", "법정동", "start_date", "단지일련번호"]
     a = set(map(tuple, matches[key].astype(str).to_numpy()))
     b = set(map(tuple, saved[key].astype(str).to_numpy()))
-    names = dict(zip(map(tuple, saved[key].astype(str).to_numpy()), saved["단지명"]))
-    return ([f"빠짐 {k} (저장 이름 '{names[k]}') — 단지명 표기가 바뀌었는지 확인하고 규칙을 고칠 것" for k in sorted(b - a)]
-            + [f"새로 잡힘 {k} — 지정 대상이 맞는지 원문 확인 후 policy_permit_complex_ids.csv에 추가" for k in sorted(a - b)])
+    names = dict(zip(map(tuple, saved[key].astype(str).to_numpy()), saved["단지명"], strict=True))
+    return [f"빠짐 {k} (저장 이름 '{names[k]}') — 단지명 표기가 바뀌었는지 확인하고 규칙을 고칠 것" for k in sorted(b - a)] + [
+        f"새로 잡힘 {k} — 지정 대상이 맞는지 원문 확인 후 policy_permit_complex_ids.csv에 추가" for k in sorted(a - b)
+    ]

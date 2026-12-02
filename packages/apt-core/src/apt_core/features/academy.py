@@ -19,15 +19,22 @@ GAP_RATIO, RELEASE_LAG_MONTHS = 0.7, 3
 MAX_SNAPSHOT_AGE = 26  # 학습 데이터 최대 경과개월 (결손 분기 때문). 넘으면 상가정보 분기 갱신이 밀린 것
 SEOUL_LAT, SEOUL_LON = (37.41, 37.72), (126.76, 127.19)
 CLUSTER_SNAPSHOT, CLUSTER_EPS_M, CLUSTER_MIN_SAMPLES, MAJOR_CLUSTER_SIZE = "202012", 250, 80, 250
-RADIUS_RULES = [("입시교과", 500, "반경500m_입시교과학원수"), ("입시교과", 1000, "반경1km_입시교과학원수"),
-                ("예체능", 1000, "반경1km_예체능학원수"), ("외국어", 1000, "반경1km_외국어학원수")]
+RADIUS_RULES = [
+    ("입시교과", 500, "반경500m_입시교과학원수"),
+    ("입시교과", 1000, "반경1km_입시교과학원수"),
+    ("예체능", 1000, "반경1km_예체능학원수"),
+    ("외국어", 1000, "반경1km_외국어학원수"),
+]
 COLUMNS = [n for _, _, n in RADIUS_RULES] + ["최근접학원가_거리_m", "최근접3대학원가_거리_m"]
 DISPLAY = ["최근접학원가명", "최근접3대학원가명"]
 
 
 def normal_snapshots(store_edu: pd.DataFrame) -> list[str]:
-    s = store_edu.assign(입시교과=store_edu["상권업종소분류코드"].isin(ACADEMY_GROUPS["입시교과"])).groupby("기준월").agg(
-        입시교과=("입시교과", "sum"), 위도_중앙값=("위도", "median"), 경도_중앙값=("경도", "median"))
+    s = (
+        store_edu.assign(입시교과=store_edu["상권업종소분류코드"].isin(ACADEMY_GROUPS["입시교과"]))
+        .groupby("기준월")
+        .agg(입시교과=("입시교과", "sum"), 위도_중앙값=("위도", "median"), 경도_중앙값=("경도", "median"))
+    )
     ok = (s["입시교과"] >= s["입시교과"].median() * GAP_RATIO) & s["위도_중앙값"].between(*SEOUL_LAT) & s["경도_중앙값"].between(*SEOUL_LON)
     return s.index[ok].tolist()
 
@@ -42,18 +49,30 @@ def snapshot_for(month_yyyymm: pd.Series, snapshots: list[str]) -> pd.DataFrame:
     snap = pd.DataFrame({"기준월": snapshots, "기준월_idx": _month_idx(snapshots)})
     snap["사용가능_idx"] = snap["기준월_idx"] + RELEASE_LAG_MONTHS
     q = pd.DataFrame({"_pos": np.arange(len(month_yyyymm)), "거래월_idx": _month_idx(month_yyyymm)})
-    m = pd.merge_asof(q.sort_values("거래월_idx"), snap.sort_values("사용가능_idx"), left_on="거래월_idx",
-                      right_on="사용가능_idx", direction="backward").sort_values("_pos")
+    m = pd.merge_asof(
+        q.sort_values("거래월_idx"), snap.sort_values("사용가능_idx"), left_on="거래월_idx", right_on="사용가능_idx", direction="backward"
+    ).sort_values("_pos")
     return pd.DataFrame({"기준월": m["기준월"].to_numpy(), "학원스냅샷_경과개월": (m["거래월_idx"] - m["기준월_idx"]).to_numpy()})
 
 
 def clusters(store_edu: pd.DataFrame) -> pd.DataFrame:
     base = store_edu[(store_edu["기준월"] == CLUSTER_SNAPSHOT) & store_edu["상권업종소분류코드"].isin(ACADEMY_GROUPS["입시교과"])].copy()
-    base["군집"] = DBSCAN(eps=CLUSTER_EPS_M / EARTH_RADIUS_M, min_samples=CLUSTER_MIN_SAMPLES, metric="haversine",
-                        algorithm="ball_tree").fit_predict(np.radians(base[["위도", "경도"]].to_numpy()))
-    c = (base[base["군집"] >= 0].groupby("군집").agg(학원수=("군집", "size"), 위도=("위도", "mean"), 경도=("경도", "mean"),
-                                                   자치구=("시군구명", lambda s: s.mode()[0]), 행정동=("행정동명", lambda s: s.mode()[0]))
-         .sort_values("학원수", ascending=False).reset_index(drop=True))
+    base["군집"] = DBSCAN(eps=CLUSTER_EPS_M / EARTH_RADIUS_M, min_samples=CLUSTER_MIN_SAMPLES, metric="haversine", algorithm="ball_tree").fit_predict(
+        np.radians(base[["위도", "경도"]].to_numpy())
+    )
+    c = (
+        base[base["군집"] >= 0]
+        .groupby("군집")
+        .agg(
+            학원수=("군집", "size"),
+            위도=("위도", "mean"),
+            경도=("경도", "mean"),
+            자치구=("시군구명", lambda s: s.mode()[0]),
+            행정동=("행정동명", lambda s: s.mode()[0]),
+        )
+        .sort_values("학원수", ascending=False)
+        .reset_index(drop=True)
+    )
     c["학원가명"] = c["자치구"] + " " + c["행정동"]
     c["3대학원가"] = c["학원수"] >= MAJOR_CLUSTER_SIZE
     return c
@@ -86,20 +105,34 @@ def compute(query: pd.DataFrame, store_edu: pd.DataFrame, academy_clusters: pd.D
         dist, idx = _tree(c).query(rad, k=1)
         static[f"최근접{label}_거리_m"] = dist[:, 0] * EARTH_RADIUS_M
         static[f"최근접{label}명"] = c["학원가명"].to_numpy()[idx[:, 0]]
-    out = (q.merge(pd.concat(parts, ignore_index=True), on=["위도", "경도", "기준월"], how="left", validate="many_to_one")
-           .merge(static, on=["위도", "경도"], how="left", validate="many_to_one").rename(columns={"기준월": "학원스냅샷기준월"}))
+    out = (
+        q.merge(pd.concat(parts, ignore_index=True), on=["위도", "경도", "기준월"], how="left", validate="many_to_one")
+        .merge(static, on=["위도", "경도"], how="left", validate="many_to_one")
+        .rename(columns={"기준월": "학원스냅샷기준월"})
+    )
     out.index = query.index
     return out[COLUMNS + ["학원스냅샷기준월", "학원스냅샷_경과개월"] + DISPLAY]
 
 
 # ---------------- 상가정보 원본 → 교육 업종 추출 (02c 셀 2 이식, 설계 1-4b R10) ----------------
-STORE_COLS = ["상가업소번호", "상호명", "상권업종대분류코드", "상권업종중분류코드", "상권업종소분류코드", "상권업종소분류명",
-              "시군구명", "행정동명", "경도", "위도"]
+STORE_COLS = [
+    "상가업소번호",
+    "상호명",
+    "상권업종대분류코드",
+    "상권업종중분류코드",
+    "상권업종소분류코드",
+    "상권업종소분류명",
+    "시군구명",
+    "행정동명",
+    "경도",
+    "위도",
+]
 
 
 def extract_education(paths) -> pd.DataFrame:
     """소상공인 상가(상권)정보 서울 분기 CSV(파일명 끝 YYYYMM = 기준월) → 교육 업종(P1)만 + 기준월 · 그 분기 전체업소수."""
     from pathlib import Path
+
     frames = []
     for p in sorted(map(Path, paths)):
         snap = pd.read_csv(p, encoding="utf-8-sig", usecols=STORE_COLS, dtype=str)

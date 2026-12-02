@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.models import grade as gr
 from apt_core.models import interval as iv
 from conftest import MODEL_DIR, ROOT, float_eq
@@ -11,7 +10,7 @@ from conftest import MODEL_DIR, ROOT, float_eq
 EXP = ROOT / "notebook" / "v2_5year_notebook" / "model" / "regression" / "v2_experiments"
 VALID = pd.period_range("2025-07", "2025-12", freq="M")
 TEST = pd.period_range("2026-01", "2026-06", freq="M")
-OLD = ["단지", "가격대"]   # 11 노트북 규칙 (interval_table.csv)
+OLD = ["단지", "가격대"]  # 11 노트북 규칙 (interval_table.csv)
 
 
 @pytest.fixture(scope="module")
@@ -65,8 +64,7 @@ def test_grade_boundaries():
     # 반폭 경계: hi = 0.1이면 r = 0.2까지 다소 고평가, 넘으면 고평가 / lo = -0.1이면 r = -0.2까지 다소 저평가. 신규는 참고용
     r = [0.0, 0.1, 0.2, 0.2001, -0.1, -0.2, -0.2001, 0.5]
     kind = ["기존"] * 7 + ["신규"]
-    assert gr.grade(r, [-0.1] * 8, [0.1] * 8, kind).tolist() == [
-        "적정", "적정", "다소 고평가", "고평가", "적정", "다소 저평가", "저평가", gr.NO_GRADE]
+    assert gr.grade(r, [-0.1] * 8, [0.1] * 8, kind).tolist() == ["적정", "적정", "다소 고평가", "고평가", "적정", "다소 저평가", "저평가", gr.NO_GRADE]
     with pytest.raises(ValueError, match="결측"):
         gr.grade([np.nan], [-0.1], [0.1], ["기존"])
 

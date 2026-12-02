@@ -11,19 +11,39 @@ from __future__ import annotations
 
 import pandas as pd
 
-from apt_core.features import academy, complex as cx, location as loc, school
+from apt_core.features import academy, school
+from apt_core.features import complex as cx
+from apt_core.features import location as loc
 
-TIMED = ["역세권거리_m", "역출입구거리_m", "주요일자리거리_m", "대규모점포거리_m", "반경500m_입시교과학원수", "반경1km_입시교과학원수",
-         "반경1km_예체능학원수", "반경1km_외국어학원수", "공시_m2당", "공시_전년대비", "재건축_단계"]
+TIMED = [
+    "역세권거리_m",
+    "역출입구거리_m",
+    "주요일자리거리_m",
+    "대규모점포거리_m",
+    "반경500m_입시교과학원수",
+    "반경1km_입시교과학원수",
+    "반경1km_예체능학원수",
+    "반경1km_외국어학원수",
+    "공시_m2당",
+    "공시_전년대비",
+    "재건축_단계",
+]
 STATIC_ACADEMY = ["최근접학원가_거리_m", "최근접3대학원가_거리_m", "최근접학원가명", "최근접3대학원가명"]
 
 
 def base_table(history: pd.DataFrame, train_end: pd.Timestamp) -> pd.DataFrame:
     g = history.groupby("단지일련번호")
-    return g.agg(단지명=("단지명", "first"), 시군구명=("시군구명", "first"), 법정동=("법정동", "first"), 건축년도=("건축년도", "min"),
-                 위도=("위도", lambda s: s.mode().iloc[0]), 경도=("경도", lambda s: s.mode().iloc[0]),
-                 거래건수_학습기간=("거래월일자", lambda s: int((s < train_end).sum())),
-                 첫거래월=("거래월일자", "min"), 마지막거래월=("거래월일자", "max")).reset_index()
+    return g.agg(
+        단지명=("단지명", "first"),
+        시군구명=("시군구명", "first"),
+        법정동=("법정동", "first"),
+        건축년도=("건축년도", "min"),
+        위도=("위도", lambda s: s.mode().iloc[0]),
+        경도=("경도", lambda s: s.mode().iloc[0]),
+        거래건수_학습기간=("거래월일자", lambda s: int((s < train_end).sum())),
+        첫거래월=("거래월일자", "min"),
+        마지막거래월=("거래월일자", "max"),
+    ).reset_index()
 
 
 def timed(src: dict, base: pd.DataFrame, day: pd.Timestamp, official_year: int | None = None) -> pd.DataFrame:
@@ -48,7 +68,9 @@ def timed(src: dict, base: pd.DataFrame, day: pd.Timestamp, official_year: int |
 def snapshots(src: dict, days: dict[str, pd.Timestamp], train_end: pd.Timestamp, official_year: dict | None = None) -> pd.DataFrame:
     """v2_complex 형식: 고정 열 + 시점마다 `{열}_{시점}`. 학교 · 학원가 고정 열은 마지막 시점 값."""
     base = base_table(src["history"], train_end)
-    base = base.merge(src["attrs"], on="단지일련번호", how="left", validate="one_to_one").merge(src["mix"], on="단지일련번호", how="left", validate="one_to_one")
+    base = base.merge(src["attrs"], on="단지일련번호", how="left", validate="one_to_one").merge(
+        src["mix"], on="단지일련번호", how="left", validate="one_to_one"
+    )
     last = None
     for tag, day in days.items():
         t = timed(src, base, pd.Timestamp(day), (official_year or {}).get(tag))
@@ -57,5 +79,5 @@ def snapshots(src: dict, days: dict[str, pd.Timestamp], train_end: pd.Timestamp,
         last = t
     for c in [c for c in last.columns if c not in TIMED]:
         base[c] = last[c].to_numpy()
-    base["단지명"] = base["단지명"].astype("string")   # 06 저장 dtype
+    base["단지명"] = base["단지명"].astype("string")  # 06 저장 dtype
     return base.drop(columns=["lot"], errors="ignore").sort_values("단지일련번호").reset_index(drop=True)

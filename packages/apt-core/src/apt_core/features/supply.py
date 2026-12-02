@@ -1,4 +1,5 @@
-"""공급 모델 Feature 20개 = 서울 · 구 공급 14개 + 재고 대비 6개 (구 공급 원수치 6개는 비율 계산용, 모델 입력 아님) (04_housing_supply 셀 7 · 14 · 17 · 26, 06 셀 18 이식, 레지스트리 source = 04_supply · 06_supply_ratio).
+"""공급 모델 Feature 20개 = 서울 · 구 공급 14개 + 재고 대비 6개 (구 공급 원수치 6개는 비율 계산용, 모델 입력 아님).
+04_housing_supply 셀 7 · 14 · 17 · 26, 06 셀 18 이식, 레지스트리 source = 04_supply · 06_supply_ratio.
 
 | 묶음 | 원천 | 시점 규칙 |
 |---|---|---|
@@ -12,14 +13,22 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 
 PUBLISH_LAG = 2
 OFFICIAL_COLUMNS = ["인허가아파트_서울_6m", "인허가아파트_서울_12m", "준공아파트_서울_3m", "준공아파트_서울_6m", "준공아파트_서울_12m"]
 UNSOLD_COLUMNS = ["미분양_구", "준공후미분양_구", "미분양_있음", "미분양_서울", "준공후미분양_서울", "미분양_서울_3m변화"]
-ANNOUNCE_COLUMNS = ["분양공고세대_3m", "분양공고세대_6m", "분양공고세대_12m", "입주예정_공고기준_24m",
-                    "분양공고세대_3m_서울", "분양공고세대_6m_서울", "분양공고세대_12m_서울", "입주예정_공고기준_24m_서울", "공공분양세대_12m_서울"]
+ANNOUNCE_COLUMNS = [
+    "분양공고세대_3m",
+    "분양공고세대_6m",
+    "분양공고세대_12m",
+    "입주예정_공고기준_24m",
+    "분양공고세대_3m_서울",
+    "분양공고세대_6m_서울",
+    "분양공고세대_12m_서울",
+    "입주예정_공고기준_24m_서울",
+    "공공분양세대_12m_서울",
+]
 COLUMNS = OFFICIAL_COLUMNS + UNSOLD_COLUMNS + ANNOUNCE_COLUMNS
 GU_COUNTS = ["분양공고세대_3m", "분양공고세대_6m", "분양공고세대_12m", "입주예정_공고기준_24m", "미분양_구", "준공후미분양_구"]
 RATIO_COLUMNS = [f"{c}_재고천호당" for c in GU_COUNTS]
@@ -94,17 +103,21 @@ def announcement_features(ann: pd.DataFrame, months: pd.PeriodIndex, all_gu) -> 
     return pd.DataFrame(out)
 
 
-def compute(grid: pd.DataFrame, official: pd.DataFrame, unsold: pd.DataFrame, announcements: pd.DataFrame,
-            housing_stock: pd.DataFrame, lag: int = PUBLISH_LAG) -> pd.DataFrame:
+def compute(
+    grid: pd.DataFrame, official: pd.DataFrame, unsold: pd.DataFrame, announcements: pd.DataFrame, housing_stock: pd.DataFrame, lag: int = PUBLISH_LAG
+) -> pd.DataFrame:
     """grid: 기준월('YYYY-MM') · 자치구. 반환: grid 순서의 공급 20개 + 재고 대비 6개."""
     all_gu = sorted(grid["자치구"].unique())
     months = pd.PeriodIndex(grid["기준월"].unique(), freq="M")
     g = grid[["기준월", "자치구"]].copy()
     g["month"] = pd.PeriodIndex(g["기준월"], freq="M")
     gu_u, se_u = unsold_features(unsold, lag)
-    f = (g.merge(gu_u, on=["자치구", "month"], how="left").merge(se_u, on="month", how="left")
-         .merge(official_features(official, months, lag), on="month", how="left")
-         .merge(announcement_features(announcements, months, all_gu), on=["자치구", "month"], how="left"))
+    f = (
+        g.merge(gu_u, on=["자치구", "month"], how="left")
+        .merge(se_u, on="month", how="left")
+        .merge(official_features(official, months, lag), on="month", how="left")
+        .merge(announcement_features(announcements, months, all_gu), on=["자치구", "month"], how="left")
+    )
     f["미분양_있음"] = (f["미분양_구"] > 0).astype(int)
     f = f.merge(housing_stock[["기준월", "자치구", "아파트재고"]], on=["기준월", "자치구"], how="left", validate="one_to_one")
     for c in GU_COUNTS:
@@ -145,13 +158,15 @@ def parse_unsold_month(ref: pd.Period, files: dict) -> pd.DataFrame:
         source = "다음 달 파일"
     done = _seoul_rows(pd.read_excel(book, "공사완료후★", header=None))
     return pd.DataFrame({"ref_month": str(ref), "구": gu, "미분양": values, "미분양_출처": source}).merge(
-        pd.DataFrame({"구": done["구"].to_numpy(), "준공후미분양": _to_number(done[2]).to_numpy()}), on="구", how="outer")
+        pd.DataFrame({"구": done["구"].to_numpy(), "준공후미분양": _to_number(done[2]).to_numpy()}), on="구", how="outer"
+    )
 
 
 def parse_unsold(paths) -> pd.DataFrame:
     """국토부 미분양 월별 엑셀(unsold_YYYYMM.xlsx) 목록 → 구 × 월 (+ '계' = 서울 합)."""
     import re
     from pathlib import Path
+
     files = {pd.Period(re.search(r"unsold_(\d{6})", Path(p).name).group(1), freq="M"): p for p in paths}
     out = pd.concat([parse_unsold_month(ref, files) for ref in sorted(files)], ignore_index=True)
     se = out[out["구"].eq("계")].set_index("ref_month")["미분양"]

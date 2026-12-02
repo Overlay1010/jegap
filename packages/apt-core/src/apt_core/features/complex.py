@@ -24,26 +24,60 @@ MIX_COLUMNS = ["전용_중위", "전용_IQR", "소형60이하_비중", "대형85
 OFFICIAL_COLUMNS = ["공시_m2당_단지", "공시_m2당_면적대", "공시기반_추정가", "공시_전년대비"]
 STAGE_COLUMNS = ["재건축_단계", "재건축_구역", "재건축_조합설립이후"]
 COLUMNS = OFFICIAL_COLUMNS + STAGE_COLUMNS + ATTR_COLUMNS + MIX_COLUMNS
-STAGES = [("구역지정_최초", 1), ("추진위원회", 2), ("조합설립", 3), ("사업시행_최초", 4),
-          ("관리처분_최초", 5), ("이주시작", 6), ("착공", 7)]
-JEONGBI_COLS = ["CODE", "순번", "자치구", "구역명", "위치1", "위치2", "공공민간", "일반재촉", "사업유형", "사업추진단계",
-                "기존가구수", "구역지정_최초", "구역지정_변경", "추진위원회", "조합설립", "건축심의", "사업시행_최초", "사업시행_변경",
-                "관리처분_최초", "관리처분_변경", "이주시작", "이주종료", "착공", "건립세대_계", "분양", "임대"]
+STAGES = [("구역지정_최초", 1), ("추진위원회", 2), ("조합설립", 3), ("사업시행_최초", 4), ("관리처분_최초", 5), ("이주시작", 6), ("착공", 7)]
+JEONGBI_COLS = [
+    "CODE",
+    "순번",
+    "자치구",
+    "구역명",
+    "위치1",
+    "위치2",
+    "공공민간",
+    "일반재촉",
+    "사업유형",
+    "사업추진단계",
+    "기존가구수",
+    "구역지정_최초",
+    "구역지정_변경",
+    "추진위원회",
+    "조합설립",
+    "건축심의",
+    "사업시행_최초",
+    "사업시행_변경",
+    "관리처분_최초",
+    "관리처분_변경",
+    "이주시작",
+    "이주종료",
+    "착공",
+    "건립세대_계",
+    "분양",
+    "임대",
+]
 _PARK = ["indrAutoUtcnt", "oudrAutoUtcnt", "indrMechUtcnt", "oudrMechUtcnt"]
 
 
 def lot_of(trades: pd.DataFrame) -> pd.Series:
-    return (trades["법정동시군구코드"].astype(str).str.zfill(5) + trades["법정동읍면동코드"].astype(str).str.zfill(5)
-            + trades["법정동본번코드"].astype(str).str.zfill(4) + trades["법정동부번코드"].astype(str).str.zfill(4))
+    return (
+        trades["법정동시군구코드"].astype(str).str.zfill(5)
+        + trades["법정동읍면동코드"].astype(str).str.zfill(5)
+        + trades["법정동본번코드"].astype(str).str.zfill(4)
+        + trades["법정동부번코드"].astype(str).str.zfill(4)
+    )
 
 
 def complexes_of(trades: pd.DataFrame) -> pd.DataFrame:
     """거래 표(base.clean 출력) → 단지 표. 단지마다 거래 순서상 첫 행 (05b 셀 1)."""
     t = trades.assign(lot=lot_of(trades))
     first = t.drop_duplicates("단지일련번호")
-    return first[["단지일련번호", "시군구명", "lot"]].assign(
-        법정동=first["법정동"].astype(str).str.strip(),  # V1 셀 42와 같이 공백 제거
-        본번=first["법정동본번코드"].astype(int), 부번=first["법정동부번코드"].astype(int)).reset_index(drop=True)
+    return (
+        first[["단지일련번호", "시군구명", "lot"]]
+        .assign(
+            법정동=first["법정동"].astype(str).str.strip(),  # V1 셀 42와 같이 공백 제거
+            본번=first["법정동본번코드"].astype(int),
+            부번=first["법정동부번코드"].astype(int),
+        )
+        .reset_index(drop=True)
+    )
 
 
 # ---------- 물리 속성 (건축물대장) ----------
@@ -63,19 +97,31 @@ def attributes(complexes: pd.DataFrame, title: pd.DataFrame, recap: pd.DataFrame
     title["lot"] = _lot_key(title)
     title["사용승인연도"] = pd.to_numeric(title["useAprDay"].astype(str).str[:4], errors="coerce")
     title["주차"] = title[_PARK].sum(axis=1)
-    by_lot = title[title["hhldCnt"] > 0].groupby("lot").agg(
-        동수=("hhldCnt", "size"), 대장세대수=("hhldCnt", "sum"), 최고층=("grndFlrCnt", "max"), 평균층=("grndFlrCnt", "mean"),
-        지하층=("ugrndFlrCnt", "max"), 승강기=("rideUseElvtCnt", "sum"),
-        표제_용적률=("vlRat", lambda s: s[s > 0].max() if (s > 0).any() else np.nan),
-        표제_건폐율=("bcRat", lambda s: s[s > 0].max() if (s > 0).any() else np.nan),
-        표제_주차=("주차", "sum"), 사용승인연도=("사용승인연도", "min"))
+    by_lot = (
+        title[title["hhldCnt"] > 0]
+        .groupby("lot")
+        .agg(
+            동수=("hhldCnt", "size"),
+            대장세대수=("hhldCnt", "sum"),
+            최고층=("grndFlrCnt", "max"),
+            평균층=("grndFlrCnt", "mean"),
+            지하층=("ugrndFlrCnt", "max"),
+            승강기=("rideUseElvtCnt", "sum"),
+            표제_용적률=("vlRat", lambda s: s[s > 0].max() if (s > 0).any() else np.nan),
+            표제_건폐율=("bcRat", lambda s: s[s > 0].max() if (s > 0).any() else np.nan),
+            표제_주차=("주차", "sum"),
+            사용승인연도=("사용승인연도", "min"),
+        )
+    )
     recap = _num(recap.copy(), ["hhldCnt", "totPkngCnt", "vlRat", "bcRat", "mainBldCnt"] + _PARK)
     recap["lot"] = _lot_key(recap)
     recap["주차"] = recap["totPkngCnt"].where(recap["totPkngCnt"] > 0, recap[_PARK].sum(axis=1))
-    by_recap = recap.groupby("lot").agg(총괄_주차=("주차", "max"), 총괄_세대수=("hhldCnt", "max"),
-                                         총괄_용적률=("vlRat", "max"), 총괄_건폐율=("bcRat", "max"))
-    a = complexes[["단지일련번호", "lot"]].merge(by_lot, left_on="lot", right_index=True, how="left") \
+    by_recap = recap.groupby("lot").agg(총괄_주차=("주차", "max"), 총괄_세대수=("hhldCnt", "max"), 총괄_용적률=("vlRat", "max"), 총괄_건폐율=("bcRat", "max"))
+    a = (
+        complexes[["단지일련번호", "lot"]]
+        .merge(by_lot, left_on="lot", right_index=True, how="left")
         .merge(by_recap, left_on="lot", right_index=True, how="left")
+    )
     # 단지 대표값: 총괄표제부 우선, 없으면 동별 표제부
     a["세대수"] = a["총괄_세대수"].where(a["총괄_세대수"] > 0, a["대장세대수"])
     a["주차대수"] = a["총괄_주차"].where(a["총괄_주차"] > 0, a["표제_주차"])
@@ -114,11 +160,18 @@ def unit_mix(units: pd.DataFrame, complexes: pd.DataFrame) -> pd.DataFrame:
     """단지 면적 구성: 공시가격에 잡힌 전체 호(필지별 가장 최근 공시연도) 기준."""
     u = units[units["lot"].isin(complexes["lot"])][["기준연도", "lot", "전용면적"]].dropna().astype({"기준연도": int})
     u = u[u["기준연도"].eq(u.groupby("lot")["기준연도"].transform("max"))]
-    mix = u.groupby("lot").agg(
-        면적기준연도=("기준연도", "first"), 전용_중위=("전용면적", "median"),
-        전용_IQR=("전용면적", lambda s: s.quantile(0.75) - s.quantile(0.25)),
-        소형60이하_비중=("전용면적", lambda s: (s <= 60).mean()), 대형85초과_비중=("전용면적", lambda s: (s > 85).mean()),
-        공시_호수_최근=("전용면적", "size")).reset_index()
+    mix = (
+        u.groupby("lot")
+        .agg(
+            면적기준연도=("기준연도", "first"),
+            전용_중위=("전용면적", "median"),
+            전용_IQR=("전용면적", lambda s: s.quantile(0.75) - s.quantile(0.25)),
+            소형60이하_비중=("전용면적", lambda s: (s <= 60).mean()),
+            대형85초과_비중=("전용면적", lambda s: (s > 85).mean()),
+            공시_호수_최근=("전용면적", "size"),
+        )
+        .reset_index()
+    )
     return complexes[["단지일련번호", "lot"]].merge(mix, on="lot", how="left").drop(columns="lot")
 
 
@@ -133,14 +186,18 @@ def official_features(query: pd.DataFrame, price_lot: pd.DataFrame, price_band: 
     t["면적대"] = pd.cut(t["전용면적"].astype(float), AREA_BINS, labels=AREA_LABELS)
     t = t.merge(price_lot, left_on=["lot", "공시연도"], right_on=["lot", "기준연도"], how="left").drop(columns="기준연도")
     prev = price_lot.assign(기준연도=price_lot["기준연도"] + 1).rename(columns={"공시_m2당_단지": "공시_m2당_전년"})
-    t = t.merge(prev[["lot", "기준연도", "공시_m2당_전년"]], left_on=["lot", "공시연도"],
-                right_on=["lot", "기준연도"], how="left").drop(columns="기준연도")
-    t = t.merge(price_band, left_on=["lot", "공시연도", "면적대"], right_on=["lot", "기준연도", "면적대"],
-                how="left").drop(columns="기준연도")
+    t = t.merge(prev[["lot", "기준연도", "공시_m2당_전년"]], left_on=["lot", "공시연도"], right_on=["lot", "기준연도"], how="left").drop(columns="기준연도")
+    t = t.merge(price_band, left_on=["lot", "공시연도", "면적대"], right_on=["lot", "기준연도", "면적대"], how="left").drop(columns="기준연도")
     band = t["공시_m2당_면적대"].fillna(t["공시_m2당_단지"])
-    out = pd.DataFrame({"공시연도": t["공시연도"], "공시_m2당_단지": t["공시_m2당_단지"], "공시_m2당_면적대": band,
-                        "공시기반_추정가": band * t["전용면적"].astype(float),
-                        "공시_전년대비": (t["공시_m2당_단지"] / t["공시_m2당_전년"] - 1) * 100})
+    out = pd.DataFrame(
+        {
+            "공시연도": t["공시연도"],
+            "공시_m2당_단지": t["공시_m2당_단지"],
+            "공시_m2당_면적대": band,
+            "공시기반_추정가": band * t["전용면적"].astype(float),
+            "공시_전년대비": (t["공시_m2당_단지"] / t["공시_m2당_전년"] - 1) * 100,
+        }
+    )
     return out.astype({c: "float64" for c in OFFICIAL_COLUMNS})  # 레지스트리 dtype (06 병합이 nullable Float64를 float64로 저장)
 
 
@@ -157,8 +214,8 @@ def _parse_lot(text, gu):
     m = re.match(r"^(.+?[동가로])(\d+)(?:-(\d+))?", s)
     if not m:
         return None
-    dong = re.sub(r"\d+동$", "동", m.group(1))   # 중곡4동 → 중곡동 (행정동 → 법정동 근사)
-    dong = re.sub(r"본동$", "동", dong)           # 망우본동 → 망우동
+    dong = re.sub(r"\d+동$", "동", m.group(1))  # 중곡4동 → 중곡동 (행정동 → 법정동 근사)
+    dong = re.sub(r"본동$", "동", dong)  # 망우본동 → 망우동
     return dong, int(m.group(2)), int(m.group(3) or 0)
 
 
@@ -172,8 +229,12 @@ def rebuild_zones(jeongbi: pd.DataFrame, complexes: pd.DataFrame) -> pd.DataFram
     rb["법정동"] = parsed.map(lambda x: x[0] if x else None)
     rb["본번"] = parsed.map(lambda x: x[1] if x else None)
     rb["부번"] = parsed.map(lambda x: x[2] if x else None)
-    link = rb.merge(complexes[["단지일련번호", "시군구명", "법정동", "본번", "부번"]],
-                    left_on=["자치구", "법정동", "본번", "부번"], right_on=["시군구명", "법정동", "본번", "부번"], how="left")
+    link = rb.merge(
+        complexes[["단지일련번호", "시군구명", "법정동", "본번", "부번"]],
+        left_on=["자치구", "법정동", "본번", "부번"],
+        right_on=["시군구명", "법정동", "본번", "부번"],
+        how="left",
+    )
     matched = link.dropna(subset=["단지일련번호"])
     return matched[["단지일련번호", "CODE"] + [c for c, _ in STAGES]].drop_duplicates("단지일련번호").reset_index(drop=True)
 
@@ -192,8 +253,11 @@ def compute(query: pd.DataFrame, price_lot, price_band, zone_of, attrs, mix) -> 
     """query: 단지일련번호 · lot · 계약일자 · 전용면적. 반환: query와 같은 인덱스의 21개 열."""
     q = query.reset_index(drop=True)
     out = pd.concat([official_features(q, price_lot, price_band)[OFFICIAL_COLUMNS], stage_features(q, zone_of)], axis=1)
-    static = (q[["단지일련번호"]].merge(attrs[["단지일련번호"] + ATTR_COLUMNS], on="단지일련번호", how="left")
-              .merge(mix[["단지일련번호"] + MIX_COLUMNS], on="단지일련번호", how="left"))
+    static = (
+        q[["단지일련번호"]]
+        .merge(attrs[["단지일련번호"] + ATTR_COLUMNS], on="단지일련번호", how="left")
+        .merge(mix[["단지일련번호"] + MIX_COLUMNS], on="단지일련번호", how="left")
+    )
     out = pd.concat([out, static[ATTR_COLUMNS + MIX_COLUMNS]], axis=1)
     out.index = query.index
     return out[COLUMNS]

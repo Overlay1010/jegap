@@ -15,14 +15,20 @@ from pathlib import Path
 
 import pandas as pd
 
-from apt_core.features import (academy, base, complex as cx, demographics as demo, last_trade, location as loc, market,
-                               market_leading as ml, policy, rate, rent, school, supply)
+from apt_core.features import academy, base, last_trade, market, policy, rate, rent, school, supply
+from apt_core.features import complex as cx
+from apt_core.features import demographics as demo
+from apt_core.features import location as loc
+from apt_core.features import market_leading as ml
 
 
 def committed_official(processed: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """커밋된 공시 중간 표 → (price_lot, price_band, mix). 필지 표는 거래마다 지번이 달라 단지 대표 필지만으로는 모자라 전체를 둔다."""
-    return (pd.read_parquet(processed / "official_price_lot_v2.parquet"), pd.read_parquet(processed / "official_price_band_v2.parquet"),
-            pd.read_parquet(processed / "complex_unit_mix_v2.parquet"))
+    return (
+        pd.read_parquet(processed / "official_price_lot_v2.parquet"),
+        pd.read_parquet(processed / "official_price_band_v2.parquet"),
+        pd.read_parquet(processed / "complex_unit_mix_v2.parquet"),
+    )
 
 
 def read(root: Path, official_raw: bool | None = None) -> dict:
@@ -48,10 +54,12 @@ def read(root: Path, official_raw: bool | None = None) -> dict:
         "building_title": pd.read_parquet(external / "building_register_apt_seoul_20261022.parquet"),
         "building_recap": pd.read_parquet(external / "building_register_recap_seoul_20261022.parquet"),
         "jeongbi": cx.read_jeongbi(external / "jeongbi" / "seoul_jeongbi_status_202606.xlsx"),
-        "school": (pd.read_parquet(processed / "school" / "edss_school_environment_2021_2025.parquet"),
-                   pd.read_parquet(edss / "student_movement_2021_2025.parquet"),
-                   pd.read_parquet(edss / "school_overview_2021_2025.parquet"),
-                   pd.read_parquet(edss / "building_status_2021_2025.parquet")),
+        "school": (
+            pd.read_parquet(processed / "school" / "edss_school_environment_2021_2025.parquet"),
+            pd.read_parquet(edss / "student_movement_2021_2025.parquet"),
+            pd.read_parquet(edss / "school_overview_2021_2025.parquet"),
+            pd.read_parquet(edss / "building_status_2021_2025.parquet"),
+        ),
         "store_edu": pd.read_parquet(processed / "academy" / "store_education_2020_2026.parquet"),
         "events": policy.read_events(external / "housing_policy_events_v2.csv"),
         "zone_gu": policy.read_zones(external / "policy_zone_status_by_gu_v2.csv"),
@@ -68,7 +76,8 @@ def read(root: Path, official_raw: bool | None = None) -> dict:
             "sale_price": ml.clean_price(ml.read_rone_csv(external / "(월) 매매가격지수_주택종합.csv"), "매매"),
             "jeonse_price": ml.clean_price(ml.read_rone_csv(external / "(월) 전세가격지수_주택종합.csv"), "전세"),
             "housing_csi": ml.clean_bok(xl("주택가격전망CSI와 미분양주택.xlsx"), "주택가격전망CSI"),
-            "ccsi": ml.clean_bok(xl("소비자심리지수(CCSI).xlsx"), "CCSI")},
+            "ccsi": ml.clean_bok(xl("소비자심리지수(CCSI).xlsx"), "CCSI"),
+        },
         "stations": pd.read_excel(external / "subway_stations.xlsx"),
         "entrances": pd.read_csv(external / "subway_entrances.csv", dtype={"지하철역ID": str, "출입구번호": str}),
         "station_ids": pd.read_csv(external / "subway_station_ids_v2.csv", dtype=str)["지하철역ID"],
@@ -103,7 +112,7 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
         s["mix"] = cx.unit_mix(raw["official_units"], complexes)
     else:
         s["price_lot"], s["price_band"], mix = raw["official_tables"]
-        if (new := ~complexes["단지일련번호"].isin(mix["단지일련번호"])).any():   # 결측으로 조용히 넘어가지 않게
+        if (new := ~complexes["단지일련번호"].isin(mix["단지일련번호"])).any():  # 결측으로 조용히 넘어가지 않게
             raise ValueError(f"커밋된 면적 구성에 없는 단지 {int(new.sum())}곳 — 공시가격 원본으로 다시 계산 필요")
         s["mix"] = complexes[["단지일련번호"]].merge(mix, on="단지일련번호", how="left", validate="one_to_one")
     s["attrs"] = cx.attributes(complexes, raw["building_title"], raw["building_recap"])
@@ -126,8 +135,9 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
     kosis = raw["kosis"]
     s["demographics"] = demo.compute(demo.base_table(kosis), months).assign(기준월=lambda d: d["month"].astype(str))
     stock = demo.housing_stock(kosis["DT_1JU1501"], all_gu, months).assign(기준월=lambda d: d["month"].astype(str))
-    s["supply"] = supply.compute(grid, supply.official_monthly(raw["supply_official"]), raw["unsold"],
-                                 supply.prepare_announcements(raw["announcements"], all_gu), stock)
+    s["supply"] = supply.compute(
+        grid, supply.official_monthly(raw["supply_official"]), raw["unsold"], supply.prepare_announcements(raw["announcements"], all_gu), stock
+    )
 
     # 시장 선행 · 전월세
     s["market_leading"] = ml.compute(ml.base_table(**raw["market_leading"]), until=months.max()).assign(기준월=lambda d: d["기준월"].astype(str))
@@ -136,8 +146,12 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
 
     # 위치
     st = loc.stations(raw["stations"])
-    s["location"] = (st, loc.entry_points(raw["entrances"], st, raw["station_ids"]), loc.stores(raw["stores"], raw["store_coords"]),
-                     loc.job_quarters(raw["workplace"], raw["admin_area"]))
+    s["location"] = (
+        st,
+        loc.entry_points(raw["entrances"], st, raw["station_ids"]),
+        loc.stores(raw["stores"], raw["store_coords"]),
+        loc.job_quarters(raw["workplace"], raw["admin_area"]),
+    )
     return s
 
 

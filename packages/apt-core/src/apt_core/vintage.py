@@ -20,15 +20,18 @@ def compare(old: pd.DataFrame, new: pd.DataFrame, keys: list[str], cols: list[st
     for c in cols:
         x, y = a[c].to_numpy(float), b[c].to_numpy(float)
         changed = ~((np.isnan(x) & np.isnan(y)) | (np.abs(x - y) <= tol))
-        for k, v0, v1 in zip(both[changed], x[changed], y[changed]):
-            rows.append({**dict(zip(keys, k if isinstance(k, tuple) else (k,))), "열": c, "이전": v0, "새": v1})
+        for k, v0, v1 in zip(both[changed], x[changed], y[changed], strict=True):
+            rows.append({**dict(zip(keys, k if isinstance(k, tuple) else (k,), strict=True)), "열": c, "이전": v0, "새": v1})
     for k in o.index.difference(n.index):
-        rows.append({**dict(zip(keys, k if isinstance(k, tuple) else (k,))), "열": "<행 삭제>", "이전": np.nan, "새": np.nan})
+        rows.append({**dict(zip(keys, k if isinstance(k, tuple) else (k,), strict=True)), "열": "<행 삭제>", "이전": np.nan, "새": np.nan})
     return pd.DataFrame(rows, columns=keys + ["열", "이전", "새"])
 
 
 def summary(changes: pd.DataFrame) -> dict:
     """pipeline_runs 기록용: 바뀐 칸 수 · 열별 최대 절대 차이."""
     v = changes[changes["열"] != "<행 삭제>"]
-    return {"바뀐_칸": int(len(v)), "삭제_행": int((changes["열"] == "<행 삭제>").sum()),
-            "열별_최대차": {c: float(g["새"].sub(g["이전"]).abs().max()) for c, g in v.groupby("열")}}
+    return {
+        "바뀐_칸": int(len(v)),
+        "삭제_행": int((changes["열"] == "<행 삭제>").sum()),
+        "열별_최대차": {c: float(g["새"].sub(g["이전"]).abs().max()) for c, g in v.groupby("열")},
+    }

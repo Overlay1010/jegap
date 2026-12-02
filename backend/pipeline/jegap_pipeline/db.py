@@ -5,7 +5,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")   # 이미 있는 환경 변수는 덮지 않는다 (배포에서는 Secret이 넣는다)
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")  # 이미 있는 환경 변수는 덮지 않는다 (배포에서는 Secret이 넣는다)
 
 
 def conninfo(user: str = "jegap", password_env: str = "JEGAP_DB_PASSWORD") -> str:

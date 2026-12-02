@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import market, rate
 from conftest import EXTERNAL, PROCESSED
 
@@ -16,8 +15,8 @@ def v1_final():
 @pytest.fixture(scope="module")
 def pool():
     from apt_core.features import base
-    return market.trade_pool(base.clean(pd.read_parquet(PROCESSED / "apt_trade_raw.parquet")),
-                             pd.read_parquet(PROCESSED / "apt_trade_warmup_raw.parquet"))
+
+    return market.trade_pool(base.clean(pd.read_parquet(PROCESSED / "apt_trade_raw.parquet")), pd.read_parquet(PROCESSED / "apt_trade_warmup_raw.parquet"))
 
 
 def _assert_same(a, b, name):
@@ -54,8 +53,7 @@ def test_market_truncation(pool):
     bad = {2: 0, 1: 0}
     for m in pd.date_range("2022-01-01", "2026-06-01", freq="10MS")[:6]:
         known = pool[pool["거래월일자"] <= m - pd.DateOffset(months=2)]
-        fake = (pool[pool["거래월일자"].isin([m - pd.DateOffset(months=1), m])]
-                .drop_duplicates(["시군구명", "거래월일자"]).assign(거래금액=1.0, 평당가=1.0))
+        fake = pool[pool["거래월일자"].isin([m - pd.DateOffset(months=1), m])].drop_duplicates(["시군구명", "거래월일자"]).assign(거래금액=1.0, 평당가=1.0)
         for lag in (2, 1):
             cols = [market.lag_label(c, lag) for c in market.V1_COLUMNS]
             part = market.compute(pd.concat([known, fake]), lag).set_index(["시군구명", "거래월일자"])
@@ -80,8 +78,7 @@ def test_market_serving_month(pool):
 
 @pytest.fixture(scope="module")
 def rate_monthly():
-    return rate.monthly_rates(pd.read_csv(EXTERNAL / "한국은행_기준금리.csv"),
-                              pd.read_csv(EXTERNAL / "mortgage_rent_loan_rate_monthly.csv"))
+    return rate.monthly_rates(pd.read_csv(EXTERNAL / "한국은행_기준금리.csv"), pd.read_csv(EXTERNAL / "mortgage_rent_loan_rate_monthly.csv"))
 
 
 def test_rate_matches_v2_trade(rate_monthly, v2_trade):

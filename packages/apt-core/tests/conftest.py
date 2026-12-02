@@ -1,6 +1,5 @@
 """일치 테스트 공용: 기준값 = 커밋된 노트북 산출물."""
 
-import os
 import platform
 from pathlib import Path
 
@@ -26,8 +25,10 @@ def float_eq(a, b, name: str = "") -> np.ndarray:
         ulp = np.where(same, 0.0, np.abs(a - b) / np.spacing(np.maximum(np.abs(a), np.abs(b))))
         gap = np.where(same, 0.0, np.abs(a - b))
     ok = same | (ulp <= MAX_ULP) | (gap <= SCALE_REL * np.nanmax(np.abs(b)))
-    print(f"ULP {name}: 다른 값 {int((~same).sum())}개 (허용 밖 {int((~ok).sum())}개), 허용한 값 중 최대 {np.nanmax(np.where(ok, ulp, 0)):.0f} ULP · "
-          f"최대 차 {np.nanmax(np.where(ok, gap, 0)):.3e}")
+    print(
+        f"ULP {name}: 다른 값 {int((~same).sum())}개 (허용 밖 {int((~ok).sum())}개), 허용한 값 중 최대 {np.nanmax(np.where(ok, ulp, 0)):.0f} ULP · "
+        f"최대 차 {np.nanmax(np.where(ok, gap, 0)):.3e}"
+    )
     return ok
 
 
@@ -61,19 +62,20 @@ def v2_trade() -> pd.DataFrame:
 @pytest.fixture(scope="session")
 def registry() -> pd.DataFrame:
     from apt_core import registry as reg
+
     return reg.load(PROCESSED / "v2_feature_registry.csv")
 
 
 @pytest.fixture(scope="session")
 def model_config() -> dict:
     from apt_core.models import regression
+
     return regression.load_config(MODEL_DIR / "model_config.json")
 
 
 @pytest.fixture(scope="session")
 def trades_raw() -> pd.DataFrame:
-    return pd.concat([pd.read_parquet(PROCESSED / "apt_trade_warmup_raw.parquet"),
-                      pd.read_parquet(PROCESSED / "apt_trade_raw.parquet")], ignore_index=True)
+    return pd.concat([pd.read_parquet(PROCESSED / "apt_trade_warmup_raw.parquet"), pd.read_parquet(PROCESSED / "apt_trade_raw.parquet")], ignore_index=True)
 
 
 @pytest.fixture(scope="session")

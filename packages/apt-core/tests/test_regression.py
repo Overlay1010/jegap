@@ -1,8 +1,11 @@
 """T4 추론: apt-core 예측 ↔ 노트북 방식 예측(저장 모델에 범주형만 바꿔 넣기), 1행 질의 ↔ 배치."""
 
+import gzip
+import os
+import platform
+
 import numpy as np
 import pytest
-
 from apt_core.models import regression
 from conftest import MODEL_DIR
 
@@ -40,9 +43,6 @@ def test_missing_feature_raises(booster, sample, model_config):
 
 
 # ---------------- T5 재학습 재현 (설계 1-5, 기준 결과 전 고정 2026-11-18) ----------------
-import gzip
-import os
-import platform
 
 
 @pytest.fixture(scope="module")
@@ -61,7 +61,7 @@ def test_t5_retrain_reproduces_saved_model(retrained, booster, v2_trade, model_c
         with gzip.open(MODEL_DIR / "lgbm_regression_v2.txt.gz", "rt", encoding="utf-8") as f:
             saved = f.read()
         text = regression.model_text(retrained)
-        strip = lambda s: [l for l in s.splitlines() if not l.startswith("[force_row_wise:")]  # noqa: E731
+        strip = lambda s: [ln for ln in s.splitlines() if not ln.startswith("[force_row_wise:")]  # noqa: E731
         assert "[force_row_wise: 1]" in text and "[force_row_wise: 0]" in saved
         assert strip(text) == strip(saved)
     else:

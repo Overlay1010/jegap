@@ -16,12 +16,22 @@ EARTH_RADIUS_M = 6_371_000
 SCHOOL_RELEASE_MONTH = 6
 MAX_SCHOOL_LAG_YEARS = 1  # 학습 데이터 최대 (2026 상반기 거래가 2025 자료). 넘으면 학교 통계 갱신이 밀린 것
 NEAREST_LEVELS = {"초등학교": "최근접초", "중학교": "최근접중"}
-NEAREST_VALUE_COLS = ["학생수", "학급당학생수", "교원1인당학생수", "학생수증감률", "학생순전입률",
-                      "학생1인당_교수학습공간", "학생1인당_체육장면적", "교사동_평균경과년수"]
-RADIUS_COUNT_RULES = [("초등학교", 500, "반경500m_초등학교수"), ("중학교", 1000, "반경1km_중학교수"),
-                      ("고등학교", 1000, "반경1km_고등학교수")]
-COLUMNS = ([f"{p}_{c}" for p in NEAREST_LEVELS.values() for c in ["거리_m"] + NEAREST_VALUE_COLS]
-           + [n for _, _, n in RADIUS_COUNT_RULES] + ["반경1km_초등학생수", "반경1km_초등순전입률"])
+NEAREST_VALUE_COLS = [
+    "학생수",
+    "학급당학생수",
+    "교원1인당학생수",
+    "학생수증감률",
+    "학생순전입률",
+    "학생1인당_교수학습공간",
+    "학생1인당_체육장면적",
+    "교사동_평균경과년수",
+]
+RADIUS_COUNT_RULES = [("초등학교", 500, "반경500m_초등학교수"), ("중학교", 1000, "반경1km_중학교수"), ("고등학교", 1000, "반경1km_고등학교수")]
+COLUMNS = (
+    [f"{p}_{c}" for p in NEAREST_LEVELS.values() for c in ["거리_m"] + NEAREST_VALUE_COLS]
+    + [n for _, _, n in RADIUS_COUNT_RULES]
+    + ["반경1km_초등학생수", "반경1km_초등순전입률"]
+)
 DISPLAY = [f"{p}_학교명" for p in NEAREST_LEVELS.values()]
 _MOVE = ["조사년도3월학생수", "입학증가수", "도내전입증가수", "도외전입증가수", "도내전출감소수", "도외전출감소수"]
 _AREA = {"유초중등학교개황_교수학습공간면적": "교수학습공간면적", "유초중등학교개황_학교용지체육장면적": "체육장면적"}
@@ -53,9 +63,11 @@ def school_table(school_env: pd.DataFrame, movement: pd.DataFrame, overview: pd.
     age = b.groupby(["기준연도", "개방ID"])[["가중경과년수", "건물연면적"]].sum().reset_index()
     age["교사동_평균경과년수"] = age["가중경과년수"] / age["건물연면적"]
 
-    s = (s.merge(m[["기준연도", "개방ID", "학년도시작학생수", "순전입학생수", "학생순전입률"]], on=["기준연도", "개방ID"], how="left", validate="one_to_one")
-         .merge(f[["기준연도", "개방ID"] + area], on=["기준연도", "개방ID"], how="left", validate="one_to_one")
-         .merge(age[["기준연도", "개방ID", "교사동_평균경과년수"]], on=["기준연도", "개방ID"], how="left", validate="one_to_one"))
+    s = (
+        s.merge(m[["기준연도", "개방ID", "학년도시작학생수", "순전입학생수", "학생순전입률"]], on=["기준연도", "개방ID"], how="left", validate="one_to_one")
+        .merge(f[["기준연도", "개방ID"] + area], on=["기준연도", "개방ID"], how="left", validate="one_to_one")
+        .merge(age[["기준연도", "개방ID", "교사동_평균경과년수"]], on=["기준연도", "개방ID"], how="left", validate="one_to_one")
+    )
     s["학생1인당_교수학습공간"] = s["교수학습공간면적"] / s["학생수"]
     s["학생1인당_체육장면적"] = s["체육장면적"] / s["학생수"]
     return s
@@ -120,15 +132,39 @@ def compute(query: pd.DataFrame, schools: pd.DataFrame, date_col: str = "계약�
 #   학교코드 대응표 school_crosswalk_2021_2025 (개방ID → SCHUL_CODE · 학교명, 수동 보정 포함)
 #   학교 좌표 = 학교 코드맵 school_code_map_v2 + 보충표 data/external/school_location_patch.csv (코드맵에 없는 9곳)
 #   학교알리미 학생수 school_environment_2024_2026 (방송통신 부설학교 학생수 보정용)
-EDSS_FILE_GROUPS = {"학교속성": "0001. 공통_학교속성", "학교개황": "0002. 유초중등학교개황", "학급현황": "0003. 유초중등학급현황",
-                    "교원현황": "0007. 유초중등교원현황", "도서관운영현황": "0008. 도서관운영현황", "건물현황": "0105. 건물현황",
-                    "학생변동현황": "0210. 학생변동현황"}
+EDSS_FILE_GROUPS = {
+    "학교속성": "0001. 공통_학교속성",
+    "학교개황": "0002. 유초중등학교개황",
+    "학급현황": "0003. 유초중등학급현황",
+    "교원현황": "0007. 유초중등교원현황",
+    "도서관운영현황": "0008. 도서관운영현황",
+    "건물현황": "0105. 건물현황",
+    "학생변동현황": "0210. 학생변동현황",
+}
 HIGH_SCHOOL_TYPES = {"일반고등학교", "특성화고등학교", "특수목적고등학교", "자율고등학교"}
 BROADCAST_GAP = 50  # EDSS 학생수가 학교알리미보다 50명 넘게 많으면 부설 방송통신중 · 고 학생이 합산된 학교
 SCHOOL_LOCATION_OVERRIDES = [  # 덕수고: 2024년 위례 이전 때 개방ID가 캠퍼스 간 바뀜 → 2021 ~ 2023 행은 성동 옛 캠퍼스 좌표
-    {"개방ID": 9478733062, "시작연도": 2021, "종료연도": 2023, "위도": 37.5552642216916, "경도": 127.041141809583}]
-TABLE_COLUMNS = ["기준연도", "개방ID", "SCHUL_CODE", "학교명", "자치구", "학교급구분", "설립형태", "학생수", "학생수_원본", "학생수_보정여부",
-                 "학급수", "교원수", "학급당학생수", "교원1인당학생수", "위도", "경도", "위치보정여부"]
+    {"개방ID": 9478733062, "시작연도": 2021, "종료연도": 2023, "위도": 37.5552642216916, "경도": 127.041141809583}
+]
+TABLE_COLUMNS = [
+    "기준연도",
+    "개방ID",
+    "SCHUL_CODE",
+    "학교명",
+    "자치구",
+    "학교급구분",
+    "설립형태",
+    "학생수",
+    "학생수_원본",
+    "학생수_보정여부",
+    "학급수",
+    "교원수",
+    "학급당학생수",
+    "교원1인당학생수",
+    "위도",
+    "경도",
+    "위치보정여부",
+]
 
 
 def _read_edss_csv(path):
@@ -144,6 +180,7 @@ def merge_edss(paths) -> dict[str, pd.DataFrame]:
     """EDSS 연도별 CSV('0001. 공통_학교속성(21).csv' 등) → 종류별 통합 표 7개. 종류마다 2021 ~ 2025 다섯 해가 있어야 한다."""
     import re
     from pathlib import Path
+
     out = {}
     for group, prefix in EDSS_FILE_GROUPS.items():
         pattern = re.compile(rf"{re.escape(prefix)}\((\d{{2}})\)\.csv$")
@@ -163,13 +200,16 @@ def _level(t):
 def edss_school_table(attribute, overview, class_status, crosswalk, schoolinfo, code_map, location_patch) -> pd.DataFrame:
     base = attribute[attribute["시도명"] == "서울"].copy()
     base["학교급구분"] = base["학제유형명"].apply(_level)
-    base = (base[base["학교급구분"].notna()][["조사년도", "개방ID", "시군명", "학교급구분", "설립구분명"]]
-            .rename(columns={"조사년도": "기준연도", "시군명": "자치구", "설립구분명": "설립형태"}).reset_index(drop=True))
+    base = (
+        base[base["학교급구분"].notna()][["조사년도", "개방ID", "시군명", "학교급구분", "설립구분명"]]
+        .rename(columns={"조사년도": "기준연도", "시군명": "자치구", "설립구분명": "설립형태"})
+        .reset_index(drop=True)
+    )
     ov = overview[["조사년도", "개방ID", "유초중등학교개황_학생수", "유초중등학교개황_교원수"]].rename(
-        columns={"조사년도": "기준연도", "유초중등학교개황_학생수": "학생수", "유초중등학교개황_교원수": "교원수"})
+        columns={"조사년도": "기준연도", "유초중등학교개황_학생수": "학생수", "유초중등학교개황_교원수": "교원수"}
+    )
     cl = class_status[["조사년도", "개방ID", "유초중등학급_학급수"]].rename(columns={"조사년도": "기준연도", "유초중등학급_학급수": "학급수"})
-    e = (base.merge(ov, on=["기준연도", "개방ID"], how="left", validate="one_to_one")
-         .merge(cl, on=["기준연도", "개방ID"], how="left", validate="one_to_one"))
+    e = base.merge(ov, on=["기준연도", "개방ID"], how="left", validate="one_to_one").merge(cl, on=["기준연도", "개방ID"], how="left", validate="one_to_one")
     e[["학생수", "학급수", "교원수"]] = e[["학생수", "학급수", "교원수"]].apply(pd.to_numeric, errors="coerce")
     e = e[(e["학생수"] > 0) & (e["학급수"] > 0) & (e["교원수"] > 0)].reset_index(drop=True)  # 휴교 등 0인 학교 제외
     e = e.merge(crosswalk, on="개방ID", how="left", validate="many_to_one")
@@ -179,7 +219,8 @@ def edss_school_table(attribute, overview, class_status, crosswalk, schoolinfo, 
     # 방송통신 부설학교: 2024 · 2025는 학교알리미 학생수로, 2021 ~ 2023은 두 해 평균 차이를 빼서 추정
     si = schoolinfo[schoolinfo["기준연도"].isin([2024, 2025])][["기준연도", "SCHUL_CODE", "학생수", "학급수"]]
     gap = e[e["기준연도"].isin([2024, 2025])][["기준연도", "개방ID", "SCHUL_CODE", "학생수", "학급수"]].merge(
-        si, on=["기준연도", "SCHUL_CODE"], how="inner", suffixes=("_EDSS", "_SchoolInfo"), validate="one_to_one")
+        si, on=["기준연도", "SCHUL_CODE"], how="inner", suffixes=("_EDSS", "_SchoolInfo"), validate="one_to_one"
+    )
     gap["학생수차이"] = gap["학생수_EDSS"] - gap["학생수_SchoolInfo"]
     gap = gap[gap["학생수차이"] > BROADCAST_GAP]
     offset = gap.groupby("개방ID")["학생수차이"].mean()

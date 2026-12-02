@@ -1,7 +1,6 @@
 """R14 원천 정정 감지."""
 
 import pandas as pd
-
 from apt_core import vintage
 from apt_core.features import market_leading as ml
 from conftest import EXTERNAL
@@ -20,8 +19,8 @@ def test_revision_and_new_month_are_handled():
     old = _price()
     new = old.copy()
     hit = (new["기준월"] == "2024-03") & (new["자치구"] == "강남구")
-    new.loc[hit, "매매가격지수_전월증감률"] += 0.05                       # 과거 달 정정
-    new = pd.concat([new, new.tail(1).assign(기준월="2026-08")])          # 새 달 추가는 정정이 아님
+    new.loc[hit, "매매가격지수_전월증감률"] += 0.05  # 과거 달 정정
+    new = pd.concat([new, new.tail(1).assign(기준월="2026-08")])  # 새 달 추가는 정정이 아님
     ch = vintage.compare(old, new, ["기준월", "자치구"], ["매매가격지수", "매매가격지수_전월증감률"])
     assert len(ch) == 1 and ch.iloc[0]["자치구"] == "강남구" and ch.iloc[0]["열"] == "매매가격지수_전월증감률"
     assert vintage.summary(ch)["바뀐_칸"] == 1

@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import base, market, rent
 from conftest import PROCESSED
 
@@ -60,8 +59,7 @@ def _truncation_diff(inputs, cleaned, m, lag=rent.TRADE_LAG):
     cut = m - pd.DateOffset(months=2)
     targets = cleaned[cleaned["거래월일자"].eq(m)]
     whole = rent.compute(targets, *rent.tables(r, j, s, lag=lag), lag=lag)
-    part = rent.compute(targets, *rent.tables(r[r["거래월일자"] <= cut], j[j["거래월일자"] <= cut], s[s["거래월일자"] <= cut],
-                                             until=m, lag=lag), lag=lag)
+    part = rent.compute(targets, *rent.tables(r[r["거래월일자"] <= cut], j[j["거래월일자"] <= cut], s[s["거래월일자"] <= cut], until=m, lag=lag), lag=lag)
     bad = 0
     for c in whole.columns:
         if c.startswith("전세피처출처"):

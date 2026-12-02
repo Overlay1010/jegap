@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import location as loc
 from conftest import EXTERNAL, assert_float_equal
 
@@ -16,10 +15,14 @@ def _known():
 def src():
     st = loc.stations(pd.read_excel(EXTERNAL / "subway_stations.xlsx"))
     ent = loc.entry_points(pd.read_csv(EXTERNAL / "subway_entrances.csv", dtype={"지하철역ID": str, "출입구번호": str}), st, _known())
-    stores = loc.stores(pd.read_csv(EXTERNAL / "large_scale_store.csv", encoding="cp949", low_memory=False, dtype={"관리번호": str}),
-                        pd.read_csv(EXTERNAL / "large_store_coords.csv", dtype={"관리번호": str}))
-    q = loc.job_quarters(pd.read_csv(EXTERNAL / "workplace_population.csv", encoding="cp949", dtype={"행정동_코드": str, "기준_년분기_코드": str}),
-                         pd.read_csv(EXTERNAL / "서울시 상권분석서비스(영역-행정동).csv", encoding="cp949", dtype={"행정동_코드": str}))
+    stores = loc.stores(
+        pd.read_csv(EXTERNAL / "large_scale_store.csv", encoding="cp949", low_memory=False, dtype={"관리번호": str}),
+        pd.read_csv(EXTERNAL / "large_store_coords.csv", dtype={"관리번호": str}),
+    )
+    q = loc.job_quarters(
+        pd.read_csv(EXTERNAL / "workplace_population.csv", encoding="cp949", dtype={"행정동_코드": str, "기준_년분기_코드": str}),
+        pd.read_csv(EXTERNAL / "서울시 상권분석서비스(영역-행정동).csv", encoding="cp949", dtype={"행정동_코드": str}),
+    )
     return st, ent, stores, q
 
 
@@ -57,11 +60,11 @@ def test_job_quarter_boundary(src):
 
 def test_stale_sources_fail(src):
     st, ent, stores, q = src
-    with pytest.raises(ValueError, match="직장인구"):          # 마지막 분기 20261 → 2026-06-01 사용 시작, 4개월 뒤
+    with pytest.raises(ValueError, match="직장인구"):  # 마지막 분기 20261 → 2026-06-01 사용 시작, 4개월 뒤
         loc.compute(_one(37.5, 127.0, "2026-10-01"), st, ent, stores.assign(최종수정시점=pd.Timestamp("2026-10-01")), q)
     with pytest.raises(ValueError, match="대규모점포 목록"):
         loc.compute(_one(37.5, 127.0, "2026-09-01"), st, ent, stores.assign(최종수정시점=pd.Timestamp("2026-06-01")), q)
-    loc.compute(_one(37.5, 127.0, "2026-09-30"), *src)        # 3개월 뒤 · 목록 최신이면 통과
+    loc.compute(_one(37.5, 127.0, "2026-09-30"), *src)  # 3개월 뒤 · 목록 최신이면 통과
 
 
 def test_store_without_coords_fails(src):

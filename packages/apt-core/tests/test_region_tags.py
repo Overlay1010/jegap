@@ -8,14 +8,13 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-
-from apt_core import profile, region_flow as rf, similar, sources, tags
+from apt_core import profile, similar, sources, tags
+from apt_core import region_flow as rf
 from conftest import EXTERNAL, PROCESSED, REFERENCE_PLATFORM, ROOT, float_eq
 
 CLUSTER_DIR = ROOT / "models" / "clustering" / "v2"
-TRAIN_END = pd.Timestamp("2026-01-01")   # 21 학습 구간 (2025-12 거래까지)
-SNAPSHOTS = {"학습기준": pd.Timestamp("2025-07-01"), "최신": pd.Timestamp("2026-07-01")}   # 06 9장
-
+TRAIN_END = pd.Timestamp("2026-01-01")  # 21 학습 구간 (2025-12 거래까지)
+SNAPSHOTS = {"학습기준": pd.Timestamp("2025-07-01"), "최신": pd.Timestamp("2026-07-01")}  # 06 9장
 
 
 def _weekly(name):
@@ -80,12 +79,16 @@ def test_r19_profile_matches_v2_complex(built):
 def test_r19_store_latest_rule(built, src):
     # 06 _최신 대규모점포는 날짜 규칙이 아니라 '현재 영업/정상 · 정상영업' 목록으로 계산했다 → 그 목록이면 완전히 같고,
     # 단지 표는 모델 Feature와 같은 날짜 규칙을 쓴다 (2026-07-01에 날짜상 영업 중인데 지금 상태가 정상이 아닌 점포 9곳 차이)
-    from sklearn.neighbors import BallTree
     from apt_core.features import location as loc
+    from sklearn.neighbors import BallTree
+
     ref = pd.read_parquet(PROCESSED / "v2_complex.parquet").sort_values("단지일련번호").reset_index(drop=True)
     stores = src["location"][2]
     now = stores[stores["영업상태명"].eq("영업/정상") & stores["상세영업상태명"].eq("정상영업")]
-    d = BallTree(np.radians(now[["위도", "경도"]].to_numpy()), metric="haversine").query(np.radians(built[["위도", "경도"]].to_numpy()), k=1)[0][:, 0] * 6_371_000
+    d = (
+        BallTree(np.radians(now[["위도", "경도"]].to_numpy()), metric="haversine").query(np.radians(built[["위도", "경도"]].to_numpy()), k=1)[0][:, 0]
+        * 6_371_000
+    )
     assert float_eq(np.where(d < 1, 0, d), ref["대규모점포거리_m_최신"], "대규모점포거리_m_최신(현재 영업 목록)").all()
     act = loc._active_stores(stores, SNAPSHOTS["최신"])
     assert set(now["관리번호"]) < set(act["관리번호"]) and len(set(act["관리번호"]) - set(now["관리번호"])) == 9
@@ -105,8 +108,15 @@ def test_t9_tags_match_complex_tags(complex_table):
 
 def test_rebuild_age_boundaries():
     # 서울 정비조례 별표1 경계 (21 셀 11과 같은 7건): 5층 이상 1985년 준공 28년, 1986년 준공 30년, 4층 이하 1990년 준공 29년
-    for built_year, floors, year, expect in [(1981, 5, 2001, True), (1985, 12, 2012, False), (1985, 12, 2013, True),
-                                             (1986, 15, 2015, False), (1986, 15, 2016, True), (1990, 4, 2019, True), (1991, 3, 2020, False)]:
+    for built_year, floors, year, expect in [
+        (1981, 5, 2001, True),
+        (1985, 12, 2012, False),
+        (1985, 12, 2013, True),
+        (1986, 15, 2015, False),
+        (1986, 15, 2016, True),
+        (1990, 4, 2019, True),
+        (1991, 3, 2020, False),
+    ]:
         assert (year - built_year >= tags.rebuild_age_required(built_year, floors)) == expect, (built_year, floors, year)
 
 

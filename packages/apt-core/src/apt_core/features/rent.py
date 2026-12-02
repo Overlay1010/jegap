@@ -22,8 +22,8 @@ PRICE_MIN_MONTHS = {3: 2, 6: 3}
 APT_MIN_TRADES = 3
 _V1_LABELS = ["전월", "과거3개월", "과거6개월"]
 _NAMES = ["전세평당가", "전세거래량", "전세가율", "전세피처출처", "월세거래량", "월세비중"]
-COLUMNS = [f"{n}_{lag_label(l, TRADE_LAG)}" for l in _V1_LABELS for n in _NAMES]
-MODEL_COLUMNS = [c for c in COLUMNS if not c.startswith("전세피처출처")]   # 출처는 ablation
+COLUMNS = [f"{n}_{lag_label(lbl, TRADE_LAG)}" for lbl in _V1_LABELS for n in _NAMES]
+MODEL_COLUMNS = [c for c in COLUMNS if not c.startswith("전세피처출처")]  # 출처는 ablation
 
 
 def clean(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -47,8 +47,12 @@ def clean(raw: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
 
 def _panel(monthly, group_cols, count_cols, months):
     # 그룹이 처음 관측된 달부터만 행을 만든다 (모듈 설명 참고)
-    panel = (monthly[group_cols].drop_duplicates().merge(pd.DataFrame({"거래월일자": months}), how="cross")
-             .merge(monthly, on=group_cols + ["거래월일자"], how="left", validate="one_to_one"))
+    panel = (
+        monthly[group_cols]
+        .drop_duplicates()
+        .merge(pd.DataFrame({"거래월일자": months}), how="cross")
+        .merge(monthly, on=group_cols + ["거래월일자"], how="left", validate="one_to_one")
+    )
     first = monthly.groupby(group_cols)["거래월일자"].min().rename("_first").reset_index()
     panel = panel.merge(first, on=group_cols, how="left")
     panel = panel[panel["거래월일자"] >= panel["_first"]].drop(columns="_first")
@@ -69,7 +73,7 @@ def _lagged(panel, group_cols, prefix, name, price_col, volume_col, lag, labels)
     g = out.groupby(group_cols, sort=False)
     out[f"{prefix}_{labels[0]}_{name}평당가"] = g[price_col].shift(lag)
     out[f"{prefix}_{labels[0]}_{name}거래량"] = g[volume_col].shift(lag)
-    for w, label in zip(ROLLING_WINDOWS, labels[1:]):
+    for w, label in zip(ROLLING_WINDOWS, labels[1:], strict=True):
         out[f"{prefix}_{label}_{name}평당가"] = _roll(out, group_cols, price_col, lag, w, PRICE_MIN_MONTHS[w], "median")
         out[f"{prefix}_{label}_{name}거래량"] = _roll(out, group_cols, volume_col, lag, w, w, "sum")
     return out
@@ -85,7 +89,7 @@ def _mix(rent, group_cols, prefix, lag, labels, months):
     prev_m, prev_t = g["월월세"].shift(lag), g["월전체"].shift(lag)
     out[f"{prefix}_{labels[0]}_월세거래량"] = prev_m
     out[f"{prefix}_{labels[0]}_월세비중"] = prev_m / prev_t.replace(0, np.nan)
-    for w, label in zip(ROLLING_WINDOWS, labels[1:]):
+    for w, label in zip(ROLLING_WINDOWS, labels[1:], strict=True):
         m = _roll(panel, group_cols, "월월세", lag, w, w, "sum")
         t = _roll(panel, group_cols, "월전체", lag, w, w, "sum")
         out[f"{prefix}_{label}_월세거래량"] = m
@@ -95,7 +99,7 @@ def _mix(rent, group_cols, prefix, lag, labels, months):
 
 def tables(rent, jeonse, sale_pool, until=None, lag: int = TRADE_LAG):
     """자치구 · 법정동 · 단지 × 월 표. until = 패널을 이어 줄 마지막 달(질의 달), 없으면 전월세 자료 마지막 달."""
-    labels = [lag_label(l, lag) for l in _V1_LABELS]
+    labels = [lag_label(lbl, lag) for lbl in _V1_LABELS]
     check_until(rent["거래월일자"].max(), until, lag, "전월세 실거래")
     check_until(sale_pool["거래월일자"].max(), until, lag, "매매 실거래")
     end = rent["거래월일자"].max() if until is None else max(rent["거래월일자"].max(), pd.Timestamp(until))
@@ -104,64 +108,86 @@ def tables(rent, jeonse, sale_pool, until=None, lag: int = TRADE_LAG):
     sale_months = pd.date_range(sale["거래월일자"].min(), end, freq="MS")
 
     def jeonse_level(keys, prefix):
-        monthly = jeonse.groupby(keys + ["거래월일자"]).agg(월중위전세평당가=("전세평당가", "median"),
-                                                       월전세거래량=("전세평당가", "size")).reset_index()
-        return _lagged(_panel(monthly, keys, ["월전세거래량"], rent_months), keys, prefix, "전세",
-                       "월중위전세평당가", "월전세거래량", lag, labels)
+        monthly = jeonse.groupby(keys + ["거래월일자"]).agg(월중위전세평당가=("전세평당가", "median"), 월전세거래량=("전세평당가", "size")).reset_index()
+        return _lagged(_panel(monthly, keys, ["월전세거래량"], rent_months), keys, prefix, "전세", "월중위전세평당가", "월전세거래량", lag, labels)
 
     def sale_level(keys, trade_keys, prefix):
-        monthly = (sale.groupby(trade_keys + ["거래월일자"]).agg(월중위매매평당가=("평당가", "median"), 월매매거래량=("평당가", "size"))
-                   .reset_index().rename(columns=dict(zip(trade_keys, keys))))
-        return _lagged(_panel(monthly, keys, ["월매매거래량"], sale_months), keys, prefix, "매매",
-                       "월중위매매평당가", "월매매거래량", lag, labels)
+        monthly = (
+            sale.groupby(trade_keys + ["거래월일자"])
+            .agg(월중위매매평당가=("평당가", "median"), 월매매거래량=("평당가", "size"))
+            .reset_index()
+            .rename(columns=dict(zip(trade_keys, keys, strict=True)))
+        )
+        return _lagged(_panel(monthly, keys, ["월매매거래량"], sale_months), keys, prefix, "매매", "월중위매매평당가", "월매매거래량", lag, labels)
 
-    gu = jeonse_level(["sggCd"], "자치구").merge(_mix(rent, ["sggCd"], "자치구", lag, labels, rent_months),
-                                              on=["sggCd", "거래월일자"], how="outer")
-    dong = jeonse_level(["sggCd", "umdNm"], "법정동").merge(_mix(rent, ["sggCd", "umdNm"], "법정동", lag, labels, rent_months),
-                                                        on=["sggCd", "umdNm", "거래월일자"], how="outer")
+    gu = jeonse_level(["sggCd"], "자치구").merge(_mix(rent, ["sggCd"], "자치구", lag, labels, rent_months), on=["sggCd", "거래월일자"], how="outer")
+    dong = jeonse_level(["sggCd", "umdNm"], "법정동").merge(
+        _mix(rent, ["sggCd", "umdNm"], "법정동", lag, labels, rent_months), on=["sggCd", "umdNm", "거래월일자"], how="outer"
+    )
     apt = jeonse_level(["aptSeq", "sggCd", "umdNm"], "단지")
     sale_gu = sale_level(["sggCd"], ["법정동시군구코드"], "자치구")
     sale_dong = sale_level(["sggCd", "umdNm"], ["법정동시군구코드", "법정동"], "법정동")
-    gu = gu.merge(sale_gu[["sggCd", "거래월일자"] + [f"자치구_{l}_매매평당가" for l in labels]], on=["sggCd", "거래월일자"], how="left")
-    dong = dong.merge(sale_dong[["sggCd", "umdNm", "거래월일자"] + [f"법정동_{l}_매매평당가" for l in labels]],
-                      on=["sggCd", "umdNm", "거래월일자"], how="left")
-    for l in labels:
-        gu[f"자치구_{l}_전세가율"] = gu[f"자치구_{l}_전세평당가"] / gu[f"자치구_{l}_매매평당가"].replace(0, np.nan)
-        dong[f"법정동_{l}_전세가율"] = dong[f"법정동_{l}_전세평당가"] / dong[f"법정동_{l}_매매평당가"].replace(0, np.nan)
+    gu = gu.merge(sale_gu[["sggCd", "거래월일자"] + [f"자치구_{lbl}_매매평당가" for lbl in labels]], on=["sggCd", "거래월일자"], how="left")
+    dong = dong.merge(
+        sale_dong[["sggCd", "umdNm", "거래월일자"] + [f"법정동_{lbl}_매매평당가" for lbl in labels]], on=["sggCd", "umdNm", "거래월일자"], how="left"
+    )
+    for lbl in labels:
+        gu[f"자치구_{lbl}_전세가율"] = gu[f"자치구_{lbl}_전세평당가"] / gu[f"자치구_{lbl}_매매평당가"].replace(0, np.nan)
+        dong[f"법정동_{lbl}_전세가율"] = dong[f"법정동_{lbl}_전세평당가"] / dong[f"법정동_{lbl}_매매평당가"].replace(0, np.nan)
     return gu, dong, apt
 
 
 def compute(targets: pd.DataFrame, gu, dong, apt, lag: int = TRADE_LAG) -> pd.DataFrame:
     """targets: 법정동시군구코드 · 법정동 · 단지일련번호 · 거래월일자 (base.clean 형식 또는 서빙 질의 행).
     반환: targets와 같은 인덱스의 전세 · 월세 18열 (출처 3열은 ablation)."""
-    labels = [lag_label(l, lag) for l in _V1_LABELS]
-    t = pd.DataFrame({"법정동시군구코드": targets["법정동시군구코드"].astype(str).str.zfill(5).astype("string"),
-                      "법정동": targets["법정동"].astype("string"), "단지일련번호": targets["단지일련번호"].astype("string"),
-                      "거래월일자": pd.to_datetime(targets["거래월일자"]).astype("datetime64[ns]")})
+    labels = [lag_label(lbl, lag) for lbl in _V1_LABELS]
+    t = pd.DataFrame(
+        {
+            "법정동시군구코드": targets["법정동시군구코드"].astype(str).str.zfill(5).astype("string"),
+            "법정동": targets["법정동"].astype("string"),
+            "단지일련번호": targets["단지일련번호"].astype("string"),
+            "거래월일자": pd.to_datetime(targets["거래월일자"]).astype("datetime64[ns]"),
+        }
+    )
     keep = lambda d, p: [c for c in d.columns if c.startswith(p + "_")]  # noqa: E731
-    t = t.merge(gu[["sggCd", "거래월일자"] + keep(gu, "자치구")].rename(columns={"sggCd": "법정동시군구코드"}),
-                on=["법정동시군구코드", "거래월일자"], how="left", validate="many_to_one")
-    t = t.merge(dong[["sggCd", "umdNm", "거래월일자"] + keep(dong, "법정동")]
-                .rename(columns={"sggCd": "법정동시군구코드", "umdNm": "법정동"}),
-                on=["법정동시군구코드", "법정동", "거래월일자"], how="left", validate="many_to_one")
-    t = t.merge(apt[["aptSeq", "sggCd", "umdNm", "거래월일자"] + keep(apt, "단지")]
-                .rename(columns={"aptSeq": "단지일련번호", "sggCd": "법정동시군구코드", "umdNm": "법정동"}),
-                on=["단지일련번호", "법정동시군구코드", "법정동", "거래월일자"], how="left", validate="many_to_one")
+    t = t.merge(
+        gu[["sggCd", "거래월일자"] + keep(gu, "자치구")].rename(columns={"sggCd": "법정동시군구코드"}),
+        on=["법정동시군구코드", "거래월일자"],
+        how="left",
+        validate="many_to_one",
+    )
+    t = t.merge(
+        dong[["sggCd", "umdNm", "거래월일자"] + keep(dong, "법정동")].rename(columns={"sggCd": "법정동시군구코드", "umdNm": "법정동"}),
+        on=["법정동시군구코드", "법정동", "거래월일자"],
+        how="left",
+        validate="many_to_one",
+    )
+    t = t.merge(
+        apt[["aptSeq", "sggCd", "umdNm", "거래월일자"] + keep(apt, "단지")].rename(
+            columns={"aptSeq": "단지일련번호", "sggCd": "법정동시군구코드", "umdNm": "법정동"}
+        ),
+        on=["단지일련번호", "법정동시군구코드", "법정동", "거래월일자"],
+        how="left",
+        validate="many_to_one",
+    )
     if len(t) != len(targets):
         raise ValueError("대상 행 수가 바뀜")
     out = pd.DataFrame(index=targets.index)
-    for label, min_trades in zip(labels, [1, APT_MIN_TRADES, APT_MIN_TRADES]):
+    for label, min_trades in zip(labels, [1, APT_MIN_TRADES, APT_MIN_TRADES], strict=True):
         apt_vol = t[f"단지_{label}_전세거래량"]
         apt_price = t[f"단지_{label}_전세평당가"].where(apt_vol >= min_trades)
         dong_price, gu_price = t[f"법정동_{label}_전세평당가"], t[f"자치구_{label}_전세평당가"]
         cols = {
             f"전세평당가_{label}": apt_price.combine_first(dong_price).combine_first(gu_price),
-            f"전세거래량_{label}": (apt_vol.where(apt_price.notna()).combine_first(t[f"법정동_{label}_전세거래량"])
-                                  .combine_first(t[f"자치구_{label}_전세거래량"])),
+            f"전세거래량_{label}": (
+                apt_vol.where(apt_price.notna()).combine_first(t[f"법정동_{label}_전세거래량"]).combine_first(t[f"자치구_{label}_전세거래량"])
+            ),
             f"전세가율_{label}": t[f"법정동_{label}_전세가율"].combine_first(t[f"자치구_{label}_전세가율"]),
             f"전세피처출처_{label}": np.select(
                 [apt_price.notna(), apt_price.isna() & dong_price.notna(), apt_price.isna() & dong_price.isna() & gu_price.notna()],
-                ["단지", "법정동", "자치구"], default="결측"),
+                ["단지", "법정동", "자치구"],
+                default="결측",
+            ),
             f"월세거래량_{label}": t[f"법정동_{label}_월세거래량"].combine_first(t[f"자치구_{label}_월세거래량"]),
             f"월세비중_{label}": t[f"법정동_{label}_월세비중"].combine_first(t[f"자치구_{label}_월세비중"]),
         }

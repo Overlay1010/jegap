@@ -21,17 +21,20 @@ COLUMNS = ["역세권거리_m", "대규모점포거리_m", "역출입구거리_m
 OPENED = {  # (노선명 포함 문자열, 역사명) → 개통일. 노트북 셀 14 그대로
     ("신림선", None): "2022-05-28",
     ("8호선", "남위례"): "2021-12-18",
-    ("8호선", "암사역사공원"): "2024-08-10", ("8호선", "장자호수공원"): "2024-08-10",
-    ("8호선", "구리(구리전통시장)"): "2024-08-10", ("8호선", "동구릉"): "2024-08-10",
-    ("광역철도 8호선", "다산역"): "2024-08-10", ("광역철도 8호선", "별내역"): "2024-08-10",
+    ("8호선", "암사역사공원"): "2024-08-10",
+    ("8호선", "장자호수공원"): "2024-08-10",
+    ("8호선", "구리(구리전통시장)"): "2024-08-10",
+    ("8호선", "동구릉"): "2024-08-10",
+    ("광역철도 8호선", "다산역"): "2024-08-10",
+    ("광역철도 8호선", "별내역"): "2024-08-10",
     ("진접선", None): "2022-03-19",
 }
 ENTRANCE_MAX_M = 500
-STORE_MANUAL_DROP = [("통일상가", "장충단로13길 20"), ("(주)공항시장", None)]   # V1 수동 제외 (주소 오류)
+STORE_MANUAL_DROP = [("통일상가", "장충단로13길 20"), ("(주)공항시장", None)]  # V1 수동 제외 (주소 오류)
 JOB_TOP_N = 10
-JOB_USABLE_AFTER_MONTHS = 5     # 분기 종료 2개월 뒤 갱신 → 분기 시작 + 5개월
-MAX_JOB_STALE_MONTHS = 4        # 추정: 분기 갱신(3개월) + 1개월 여유. 넘으면 직장인구 갱신이 멈춘 것
-MAX_STORE_STALE_DAYS = 62       # 추정: 대규모점포 목록 월 1회 갱신(스냅숏) + 1개월 여유, 목록의 최종수정시점 최댓값 기준
+JOB_USABLE_AFTER_MONTHS = 5  # 분기 종료 2개월 뒤 갱신 → 분기 시작 + 5개월
+MAX_JOB_STALE_MONTHS = 4  # 추정: 분기 갱신(3개월) + 1개월 여유. 넘으면 직장인구 갱신이 멈춘 것
+MAX_STORE_STALE_DAYS = 62  # 추정: 대규모점포 목록 월 1회 갱신(스냅숏) + 1개월 여유, 목록의 최종수정시점 최댓값 기준
 
 
 def _nearest_m(lat, lon, pts: pd.DataFrame) -> np.ndarray:
@@ -60,10 +63,9 @@ def entry_points(entrances: pd.DataFrame, st: pd.DataFrame, known_ids) -> pd.Dat
     if new:
         raise ValueError(f"처음 보는 지하철역ID {new[:5]} (새 역) — 역 목록 · OPENED(개통일) · subway_station_ids_v2.csv를 함께 갱신")
     e = entrances.copy()
-    d, i = BallTree(np.radians(st[["위도", "경도"]].to_numpy(float)), metric="haversine").query(
-        np.radians(e[["위도", "경도"]].to_numpy(float)), k=1)
+    d, i = BallTree(np.radians(st[["위도", "경도"]].to_numpy(float)), metric="haversine").query(np.radians(e[["위도", "경도"]].to_numpy(float)), k=1)
     e["역위치"], e["개통일"] = i[:, 0], st["개통일"].to_numpy()[i[:, 0]]
-    e = e[d[:, 0] * EARTH_RADIUS_M <= ENTRANCE_MAX_M]   # 좌표 오류 · 역 목록 밖 (V2: 7개)
+    e = e[d[:, 0] * EARTH_RADIUS_M <= ENTRANCE_MAX_M]  # 좌표 오류 · 역 목록 밖 (V2: 7개)
     no_exit = st.iloc[np.setdiff1d(np.arange(len(st)), e["역위치"].unique())]
     return pd.concat([e[["위도", "경도", "개통일"]], no_exit[["위도", "경도", "개통일"]]], ignore_index=True)
 
@@ -72,8 +74,9 @@ def stores(raw: pd.DataFrame, coords: pd.DataFrame) -> pd.DataFrame:
     """인허가 대규모점포(서울) + 좌표. 상태가 폐업 · 휴업 · 취소인데 날짜가 비면 최종수정시점으로 채운다 (그 전에는 영업).
     좌표 보완 실패 점포는 남겨 두고, 그 점포가 영업 중인 날을 계산하려 하면 compute가 실패한다."""
     seoul = raw["도로명주소"].str.contains("서울특별시", na=False) | raw["지번주소"].str.contains("서울특별시", na=False)
-    s = raw[seoul & raw["점포구분명"].eq("대규모점포")].merge(coords[["관리번호", "위도", "경도", "좌표출처"]], on="관리번호",
-                                                         how="left", validate="one_to_one")
+    s = raw[seoul & raw["점포구분명"].eq("대규모점포")].merge(
+        coords[["관리번호", "위도", "경도", "좌표출처"]], on="관리번호", how="left", validate="one_to_one"
+    )
     for c in ["인허가일자", "폐업일자", "휴업시작일자", "휴업종료일자", "인허가취소일자", "최종수정시점"]:
         s[c] = pd.to_datetime(s[c], errors="coerce")
     for status, col in {"폐업": "폐업일자", "휴업": "휴업시작일자", "취소/말소/만료/정지/중지": "인허가취소일자"}.items():
@@ -99,8 +102,10 @@ def _active_stores(s, day):
 def job_quarters(workplace: pd.DataFrame, admin_area: pd.DataFrame) -> pd.DataFrame:
     """분기 · 사용가능일 · 상위 10개 행정동 좌표 (위도 · 경도 배열). 행정동 좌표는 EPSG:5181 → WGS84."""
     from pyproj import Transformer
+
     lon, lat = Transformer.from_crs("EPSG:5181", "EPSG:4326", always_xy=True).transform(
-        admin_area["엑스좌표_값"].to_numpy(), admin_area["와이좌표_값"].to_numpy())
+        admin_area["엑스좌표_값"].to_numpy(), admin_area["와이좌표_값"].to_numpy()
+    )
     xy = pd.DataFrame({"위도": lat, "경도": lon}, index=admin_area["행정동_코드"].astype(str))
     rows = []
     for q in sorted(workplace["기준_년분기_코드"].astype(str).unique()):
@@ -111,8 +116,9 @@ def job_quarters(workplace: pd.DataFrame, admin_area: pd.DataFrame) -> pd.DataFr
     return pd.DataFrame(rows)
 
 
-def compute(rows: pd.DataFrame, st: pd.DataFrame, entries: pd.DataFrame, store_table: pd.DataFrame,
-            quarters: pd.DataFrame, date_col: str = "계약일자") -> pd.DataFrame:
+def compute(
+    rows: pd.DataFrame, st: pd.DataFrame, entries: pd.DataFrame, store_table: pd.DataFrame, quarters: pd.DataFrame, date_col: str = "계약일자"
+) -> pd.DataFrame:
     """rows: 위도 · 경도 · 계약일자(서빙은 기준일). 반환: rows와 같은 인덱스의 위치 Feature 4개."""
     day = pd.to_datetime(rows[date_col]).astype("datetime64[ns]")
     lat, lon = rows["위도"].to_numpy(float), rows["경도"].to_numpy(float)
@@ -123,7 +129,7 @@ def compute(rows: pd.DataFrame, st: pd.DataFrame, entries: pd.DataFrame, store_t
     seg = np.searchsorted(cuts, day.to_numpy(), side="right")
     for k in np.unique(seg):
         m = seg == k
-        start = cuts[k - 1] if k else None   # 이 구간의 시작 = 직전 개통일
+        start = cuts[k - 1] if k else None  # 이 구간의 시작 = 직전 개통일
         for col, pts in (("역세권거리_m", st), ("역출입구거리_m", entries)):
             act = pts[pts["개통일"].isna() | (pts["개통일"] <= start)] if k else pts[pts["개통일"].isna()]
             out.loc[m, col] = _nearest_m(lat[m], lon[m], act)

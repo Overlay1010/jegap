@@ -3,7 +3,6 @@
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core.features import market_leading as ml
 from conftest import EXTERNAL, PROCESSED
 
@@ -50,8 +49,9 @@ def test_matches_market_leading_v2(got):
 
 
 def test_matches_v2_trade(got, v2_trade):
-    t = v2_trade[["기준월", "시군구명"]].merge(got.assign(기준월=got["기준월"].astype(str)).rename(columns={"자치구": "시군구명"}),
-                                             on=["기준월", "시군구명"], how="left", validate="many_to_one")
+    t = v2_trade[["기준월", "시군구명"]].merge(
+        got.assign(기준월=got["기준월"].astype(str)).rename(columns={"자치구": "시군구명"}), on=["기준월", "시군구명"], how="left", validate="many_to_one"
+    )
     for c in ml.COLUMNS:
         _same(t[c], v2_trade[c], c)
 

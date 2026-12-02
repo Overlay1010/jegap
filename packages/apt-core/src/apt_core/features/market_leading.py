@@ -15,19 +15,61 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-PUBLICATION_LAG = {"매매가격지수": 2, "전세가격지수": 2, "매매가격지수_전월증감률": 2, "전세가격지수_전월증감률": 2,
-                   "매매수급지수": 2, "전세수급지수": 2, "주택가격전망CSI": 1, "CCSI": 1}
+PUBLICATION_LAG = {
+    "매매가격지수": 2,
+    "전세가격지수": 2,
+    "매매가격지수_전월증감률": 2,
+    "전세가격지수_전월증감률": 2,
+    "매매수급지수": 2,
+    "전세수급지수": 2,
+    "주택가격전망CSI": 1,
+    "CCSI": 1,
+}
 CHANGE_COLS = ["매매수급지수", "전세수급지수", "주택가격전망CSI", "CCSI"]
-COLUMNS = ["매매수급지수_lag2", "전세수급지수_lag2", "주택가격전망CSI_lag1", "CCSI_lag1",
-           "매매수급지수_diff1", "전세수급지수_diff1", "주택가격전망CSI_diff1", "CCSI_diff1",
-           "매매가격지수_전월증감률_lag2", "전세가격지수_전월증감률_lag2", "매매가격지수_momentum3m", "전세가격지수_momentum3m",
-           "매매수급지수_diff3m", "전세수급지수_diff3m", "주택가격전망CSI_diff3m", "CCSI_diff3m"]
+COLUMNS = [
+    "매매수급지수_lag2",
+    "전세수급지수_lag2",
+    "주택가격전망CSI_lag1",
+    "CCSI_lag1",
+    "매매수급지수_diff1",
+    "전세수급지수_diff1",
+    "주택가격전망CSI_diff1",
+    "CCSI_diff1",
+    "매매가격지수_전월증감률_lag2",
+    "전세가격지수_전월증감률_lag2",
+    "매매가격지수_momentum3m",
+    "전세가격지수_momentum3m",
+    "매매수급지수_diff3m",
+    "전세수급지수_diff3m",
+    "주택가격전망CSI_diff3m",
+    "CCSI_diff3m",
+]
 SEOUL_REGION_MAP = {
-    "종로구": "도심권", "중구": "도심권", "용산구": "도심권",
-    "성동구": "동북권", "광진구": "동북권", "동대문구": "동북권", "중랑구": "동북권", "성북구": "동북권", "강북구": "동북권", "도봉구": "동북권", "노원구": "동북권",
-    "은평구": "서북권", "서대문구": "서북권", "마포구": "서북권",
-    "양천구": "서남권", "강서구": "서남권", "구로구": "서남권", "금천구": "서남권", "영등포구": "서남권", "동작구": "서남권", "관악구": "서남권",
-    "서초구": "동남권", "강남구": "동남권", "송파구": "동남권", "강동구": "동남권",
+    "종로구": "도심권",
+    "중구": "도심권",
+    "용산구": "도심권",
+    "성동구": "동북권",
+    "광진구": "동북권",
+    "동대문구": "동북권",
+    "중랑구": "동북권",
+    "성북구": "동북권",
+    "강북구": "동북권",
+    "도봉구": "동북권",
+    "노원구": "동북권",
+    "은평구": "서북권",
+    "서대문구": "서북권",
+    "마포구": "서북권",
+    "양천구": "서남권",
+    "강서구": "서남권",
+    "구로구": "서남권",
+    "금천구": "서남권",
+    "영등포구": "서남권",
+    "동작구": "서남권",
+    "관악구": "서남권",
+    "서초구": "동남권",
+    "강남구": "동남권",
+    "송파구": "동남권",
+    "강동구": "동남권",
 }
 SEOUL_REGIONS = ["도심권", "동북권", "서북권", "서남권", "동남권"]
 
@@ -68,8 +110,11 @@ def clean_price(raw: pd.DataFrame, prefix: str) -> pd.DataFrame:
     d["기준월"] = _month(d["기준월"])
     d["값"] = pd.to_numeric(d["값"], errors="coerce")
     d = d[(d["시도"] == "서울") & d["지역"].astype(str).str.endswith("구")]
-    d = (d.pivot_table(index=["기준월", "지역"], columns="지표구분", values="값", aggfunc="first").reset_index()
-         .rename(columns={"지역": "자치구", "원자료": f"{prefix}가격지수", "전기대비증감률": f"{prefix}가격지수_전월증감률"}))
+    d = (
+        d.pivot_table(index=["기준월", "지역"], columns="지표구분", values="값", aggfunc="first")
+        .reset_index()
+        .rename(columns={"지역": "자치구", "원자료": f"{prefix}가격지수", "전기대비증감률": f"{prefix}가격지수_전월증감률"})
+    )
     d.columns.name = None
     return d
 
@@ -85,9 +130,9 @@ def clean_bok(raw: pd.DataFrame, value_name: str) -> pd.DataFrame:
 
 def base_table(sale_supply, jeonse_supply, sale_price, jeonse_price, housing_csi, ccsi, start="2021-01") -> pd.DataFrame:
     """정제한 6개 표 → (자치구, 기준월) 원자료. start는 시차 · 3개월 변화 계산에 필요한 첫 달 (V2: 2021-01)."""
-    sup = (sale_supply[sale_supply["권역"].isin(SEOUL_REGIONS)][["기준월", "권역", "매매수급지수"]]
-           .merge(jeonse_supply[jeonse_supply["권역"].isin(SEOUL_REGIONS)][["기준월", "권역", "전세수급지수"]],
-                  on=["기준월", "권역"], how="inner", validate="one_to_one"))
+    sup = sale_supply[sale_supply["권역"].isin(SEOUL_REGIONS)][["기준월", "권역", "매매수급지수"]].merge(
+        jeonse_supply[jeonse_supply["권역"].isin(SEOUL_REGIONS)][["기준월", "권역", "전세수급지수"]], on=["기준월", "권역"], how="inner", validate="one_to_one"
+    )
     price = sale_price.merge(jeonse_price, on=["기준월", "자치구"], how="inner", validate="one_to_one")
     price["권역"] = price["자치구"].map(SEOUL_REGION_MAP)
     if price["권역"].isna().any():

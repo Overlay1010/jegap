@@ -13,8 +13,22 @@ import pandas as pd
 from apt_core.features.market_leading import SEOUL_REGION_MAP
 
 TOP_N = 8
-COLUMNS = ["자치구", "권역", "주", "공표일", "매매_4주", "매매_13주", "전세_4주", "매매_4주_%", "매매_13주_%", "전세_4주_%",
-           "4주순위", "최근많이오른구", "매매수급", "전세수급"]
+COLUMNS = [
+    "자치구",
+    "권역",
+    "주",
+    "공표일",
+    "매매_4주",
+    "매매_13주",
+    "전세_4주",
+    "매매_4주_%",
+    "매매_13주_%",
+    "전세_4주_%",
+    "4주순위",
+    "최근많이오른구",
+    "매매수급",
+    "전세수급",
+]
 
 
 def _log_index(d: pd.DataFrame) -> pd.DataFrame:
@@ -28,7 +42,7 @@ def compute(sale_weekly: pd.DataFrame, jeonse_weekly: pd.DataFrame, supply_deman
         raise ValueError(f"주간 매매 지수: 구 {sale.shape[1]}개 · 월요일 아닌 주 {int((sale.index.dayofweek != 0).sum())}개")
     if not sale.index.equals(jeonse.index):
         raise ValueError("주간 매매 · 전세 지수의 주 목록이 다름 (shift가 서로 다른 주를 가리키게 된다)")
-    if sale.isna().any().any():   # 구 하나가 빠진 주가 있으면 shift가 다른 간격이 된다
+    if sale.isna().any().any():  # 구 하나가 빠진 주가 있으면 shift가 다른 간격이 된다
         raise ValueError(f"주간 매매 지수에 빈 칸 {int(sale.isna().sum().sum())}개")
     t = pd.concat({"매매_4주": sale - sale.shift(4), "매매_13주": sale - sale.shift(13), "전세_4주": jeonse - jeonse.shift(4)}, axis=1)
     t = t.stack(level=1, future_stack=True).reset_index().rename(columns={"level_1": "자치구"}).dropna(subset=["매매_4주"])

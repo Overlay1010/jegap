@@ -9,7 +9,6 @@ import os
 import numpy as np
 import pandas as pd
 import pytest
-
 from apt_core import merge, sources
 from conftest import MODEL_DIR, ROOT, float_eq
 
@@ -41,6 +40,7 @@ def src(raw):
 @pytest.fixture(scope="module")
 def cols(registry):
     from apt_core import registry as reg
+
     return reg.model_columns(registry)
 
 
@@ -70,8 +70,7 @@ def test_t3_query_rows_match_training_rows(src, cols, v2_trade):
     # Test 기간 중개거래를 (단지 · 면적 · 층 · 계약일)만으로 다시 만든 질의 행 = 학습 행. 다른 행은 그 거래의 원본 구 코드가
     # 단지 다수 표기와 다른 경우뿐이어야 한다 (V2: 샹그레빌 2026-06-17 성북구 표기 1건 → 질의는 실제 구 동대문구로 계산)
     sel = v2_trade[(pd.to_datetime(v2_trade["계약일자"]) >= "2026-01-01") & v2_trade["거래유형"].eq("중개거래")]
-    rows = merge.query_rows(sel[["단지일련번호", "전용면적", "층"]].assign(기준일=pd.to_datetime(sel["계약일자"])),
-                            merge.complex_table(src["history"]))
+    rows = merge.query_rows(sel[["단지일련번호", "전용면적", "층"]].assign(기준일=pd.to_datetime(sel["계약일자"])), merge.complex_table(src["history"]))
     got = merge.features(rows, src, cols)
     own = src["history"].set_index("transaction_id").loc[sel["transaction_id"], merge.STATIC]
     other_record = ~(own.fillna("<NA>").astype(str).to_numpy() == rows[merge.STATIC].fillna("<NA>").astype(str).to_numpy()).all(axis=1)
@@ -82,8 +81,9 @@ def test_t3_query_rows_match_training_rows(src, cols, v2_trade):
 
 def test_unknown_complex_fails(src):
     with pytest.raises(ValueError, match="이력에 없는 단지"):
-        merge.query_rows(pd.DataFrame({"단지일련번호": ["99999-1"], "전용면적": [84.0], "층": [5], "기준일": ["2026-08-07"]}),
-                         merge.complex_table(src["history"]))
+        merge.query_rows(
+            pd.DataFrame({"단지일련번호": ["99999-1"], "전용면적": [84.0], "층": [5], "기준일": ["2026-08-07"]}), merge.complex_table(src["history"])
+        )
 
 
 def test_service_trade_type_matches_model_config(model_config):
@@ -105,9 +105,11 @@ def as_of(raw, d, step=0):
     r["rent"] = x[xd <= cut].reset_index(drop=True)
     m = pd.Period(d, "M") - step
     w = raw["weekly_index"]
-    r["weekly_index"] = w[pd.to_datetime(w["주"]) + pd.Timedelta(3 + 7 * step, unit="D") < d]   # 목요일 공표 → 주 + 3일
+    r["weekly_index"] = w[pd.to_datetime(w["주"]) + pd.Timedelta(3 + 7 * step, unit="D") < d]  # 목요일 공표 → 주 + 3일
+
     def upto(df, last):
         return df[[c for c in df.columns if not str(c)[:4].isdigit() or pd.Period(str(c)[:7].replace("/", "-"), "M") <= last]]
+
     r["base_rate"], r["loan_rate"] = upto(raw["base_rate"], m - 1), upto(raw["loan_rate"], m - 2)
     r["market_leading"] = {k: v[v["기준월"] <= (m - 1 if k in ("housing_csi", "ccsi") else m - 2)] for k, v in raw["market_leading"].items()}
     last = f"{(m - 2).year}{(m - 2).month:02d}"
@@ -127,7 +129,7 @@ def _as_of_vs_training(raw, d, cols, v2_trade, step=0):
     src = sources.build(as_of(raw, d, step), pd.PeriodIndex([pd.Period(d, "M")]))
     ct = merge.complex_table(src["history"])
     sel = v2_trade[pd.to_datetime(v2_trade["계약일자"]).eq(d) & v2_trade["거래유형"].eq("중개거래")]
-    sel = sel[sel["단지일련번호"].isin(ct["단지일련번호"])]   # 그때까지 거래가 없던 새 단지는 질의할 수 없다
+    sel = sel[sel["단지일련번호"].isin(ct["단지일련번호"])]  # 그때까지 거래가 없던 새 단지는 질의할 수 없다
     got = merge.features(merge.query_rows(sel[["단지일련번호", "전용면적", "층"]].assign(기준일=d), ct), src, cols)
     return got, sel
 
@@ -168,8 +170,7 @@ def test_as_of_one_step_earlier_is_caught(raw, cols, v2_trade):
     got = merge.features(q, src, cols)
     ref = sel[sel["단지일련번호"].isin(ct["단지일련번호"])]
     changed = {c for c in cols if _diff_rows(got, ref, [c]).any()}
-    for c in ["기준금리_전월", "주담대금리_최근공표", "매매수급지수_lag2", "주택가격전망CSI_lag1", "준공아파트_서울_3m", "미분양_서울",
-              "직전거래가_시세보정"]:
+    for c in ["기준금리_전월", "주담대금리_최근공표", "매매수급지수_lag2", "주택가격전망CSI_lag1", "준공아파트_서울_3m", "미분양_서울", "직전거래가_시세보정"]:
         assert c in changed, c
 
 
@@ -187,11 +188,27 @@ def test_as_of_serving_month_equals_full_data(raw, src, cols):
 
 
 # ---------------- 주간 서빙: 금요일 판을 그 주 내내 보여 준다 (설계 2-1) ----------------
-WEEKLY_MONTHS = pd.period_range("2025-07", "2025-12", freq="M")   # 주간 재예측 백테스트와 같은 Valid 기간 (Test는 쓰지 않음)
-LAST_TRADE = ["직전거래가_동일면적", "직전3건중위_동일면적", "직전거래_경과일", "직전거래_층", "동일면적_누적거래수",
-              "직전거래후_구지수변화", "직전거래가_시세보정", "예상가격_단지만"]
-DATED = ["투기과열지구_계약일", "조정대상지역_계약일", "토허_구전역_계약일", "토허_단지지정", "주담대_LTV_적용",
-         "재건축_단계", "재건축_구역", "재건축_조합설립이후"]   # 월 단위가 아니라 계약일(기준일) 기준인 정책 · 재건축 열
+WEEKLY_MONTHS = pd.period_range("2025-07", "2025-12", freq="M")  # 주간 재예측 백테스트와 같은 Valid 기간 (Test는 쓰지 않음)
+LAST_TRADE = [
+    "직전거래가_동일면적",
+    "직전3건중위_동일면적",
+    "직전거래_경과일",
+    "직전거래_층",
+    "동일면적_누적거래수",
+    "직전거래후_구지수변화",
+    "직전거래가_시세보정",
+    "예상가격_단지만",
+]
+DATED = [
+    "투기과열지구_계약일",
+    "조정대상지역_계약일",
+    "토허_구전역_계약일",
+    "토허_단지지정",
+    "주담대_LTV_적용",
+    "재건축_단계",
+    "재건축_구역",
+    "재건축_조합설립이후",
+]  # 월 단위가 아니라 계약일(기준일) 기준인 정책 · 재건축 열
 
 
 @pytest.fixture(scope="module")
@@ -200,8 +217,10 @@ def weekly(src, cols, v2_trade):
     sel = t[pd.to_datetime(t["거래월일자"]).dt.to_period("M").isin(WEEKLY_MONTHS) & t["거래유형"].eq("중개거래")]
     day = pd.to_datetime(sel["계약일자"])
     ct = merge.complex_table(src["history"])
+
     def at(q):
         return merge.features(merge.query_rows(sel[["단지일련번호", "전용면적", "층"]].assign(기준일=q.to_numpy()), ct), src, cols).set_axis(sel.index)
+
     own = src["history"].set_index("transaction_id").loc[sel["transaction_id"], merge.STATIC]
     first = merge.query_rows(sel[["단지일련번호", "전용면적", "층"]].assign(기준일=day.to_numpy()), ct)[merge.STATIC]
     other_record = ~(own.fillna("<NA>").astype(str).to_numpy() == first.fillna("<NA>").astype(str).to_numpy()).all(axis=1)
@@ -214,7 +233,7 @@ def test_weekly_serving_rows(weekly, cols):
     # 금요일 뒤 시행된 정책 · 재건축(DATED)뿐. 월 단위 열(시장 · 금리 · 인구 · 공급 · 전월세 · 위치 · 학교)은 한 주 안에서 같다.
     # 2026-11-30: 10.15 대책(조정 · 투기과열 10/16, 토허 10/20) 등 → 다음 금요일 판부터 반영
     sel, wk, odd = weekly["sel"], weekly["week"], weekly["other_record"]
-    assert len(sel) == 32_193 and int(odd.sum()) == 2   # 단지 다수 표기와 다른 구로 적힌 거래 (T3와 같은 종류)
+    assert len(sel) == 32_193 and int(odd.sum()) == 2  # 단지 다수 표기와 다른 구로 적힌 거래 (T3와 같은 종류)
     changed = {c for c in cols if (_diff_rows(wk, sel, [c]) & ~odd).any()}
     assert changed - set(LAST_TRADE) - set(DATED) == set()
     assert {"투기과열지구_계약일", "주담대_LTV_적용"} <= changed
@@ -235,8 +254,9 @@ def test_weekly_recomputes_all_columns(weekly):
 def test_weekly_backtest(weekly, v2_trade, model_config):
     # 주간 재예측 채택 근거(설계 2-1 백테스트, 기준 결과 전 고정)를 apt-core 행으로 재현: 월 m 모델 = m-2월까지 학습,
     # 판정 대상(기존 단지 · 1일 기준 직전 거래 1년 이내)에서 주간이 월간(1일 판)보다 0.10%p 이상 낮고 6개월 중 4개월 이상 낮아야 한다
-    from lightgbm import LGBMRegressor
     from apt_core.models import regression
+    from lightgbm import LGBMRegressor
+
     t, sel = v2_trade, weekly["sel"]
     X = regression.to_matrix(t, model_config)
     y = np.log(t["거래금액"].to_numpy(float))
@@ -252,7 +272,7 @@ def test_weekly_backtest(weekly, v2_trade, model_config):
         out.append(o)
     r = pd.concat(out)
     tid = sel.loc[r.index, "transaction_id"]
-    assert np.abs(r["매일"].to_numpy() - oof.loc[tid, "p"].to_numpy()).max() == 0   # 재현 확인: 매일 = 저장된 OOF
+    assert np.abs(r["매일"].to_numpy() - oof.loc[tid, "p"].to_numpy()).max() == 0  # 재현 확인: 매일 = 저장된 OOF
     judge = oof.loc[tid, "단지"].eq("기존").to_numpy() & (weekly["month"].loc[r.index, "직전거래_경과일"] <= 365).to_numpy()
     ape = {k: np.abs(1 - np.exp(r[k] - r["y"])) * 100 for k in ["매일", "주간", "월간"]}
     mape = {k: round(float(v[judge].mean()), 3) for k, v in ape.items()}

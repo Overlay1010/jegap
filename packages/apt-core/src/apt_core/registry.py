@@ -11,10 +11,25 @@ from pathlib import Path
 import pandas as pd
 
 # 06 노트북 FORBIDDEN 그대로
-FORBIDDEN = frozenset({
-    "거래금액", "log_price", "평당가", "log_평당가", "향후3개월_변화율", "상승여부", "공식_향후3개월_변화율", "상승세", "강한상승",
-    "등기일자", "해제여부", "해제사유발생일", "매도자", "매수자", "중개사소재지",
-})
+FORBIDDEN = frozenset(
+    {
+        "거래금액",
+        "log_price",
+        "평당가",
+        "log_평당가",
+        "향후3개월_변화율",
+        "상승여부",
+        "공식_향후3개월_변화율",
+        "상승세",
+        "강한상승",
+        "등기일자",
+        "해제여부",
+        "해제사유발생일",
+        "매도자",
+        "매수자",
+        "중개사소재지",
+    }
+)
 
 
 def load(path: str | Path) -> pd.DataFrame:

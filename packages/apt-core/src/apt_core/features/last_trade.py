@@ -18,8 +18,15 @@ REPORT_DAYS = 30
 INDEX_LAG = pd.Timedelta(3, unit="D")  # 월요일 기준 주 → 목요일 공표
 MAX_INDEX_STALE_DAYS = 14  # 학습 데이터 최대 (명절로 한 주 빠진 경우). 넘으면 주간 지수 수집이 멈춘 것
 
-COLUMNS = ["직전거래가_동일면적", "직전3건중위_동일면적", "직전거래_경과일", "직전거래_층", "동일면적_누적거래수",
-           "직전거래후_구지수변화", "직전거래가_시세보정"]
+COLUMNS = [
+    "직전거래가_동일면적",
+    "직전3건중위_동일면적",
+    "직전거래_경과일",
+    "직전거래_층",
+    "동일면적_누적거래수",
+    "직전거래후_구지수변화",
+    "직전거래가_시세보정",
+]
 
 
 def build_reference(trades_raw: pd.DataFrame) -> pd.DataFrame:
@@ -35,8 +42,11 @@ def build_reference(trades_raw: pd.DataFrame) -> pd.DataFrame:
     ref["누적거래수"] = by_unit.cumcount() + 1
     ref["공개일"] = ref["계약일자"] + pd.Timedelta(REPORT_DAYS, unit="D")
     ref = ref.drop_duplicates(["단지일련번호", "면적키", "공개일"], keep="last")
-    return (ref[["단지일련번호", "면적키", "공개일", "계약일자", "거래금액", "층", "직전3건중위", "누적거래수"]]
-            .rename(columns={"계약일자": "직전계약일"}).sort_values("공개일"))
+    return (
+        ref[["단지일련번호", "면적키", "공개일", "계약일자", "거래금액", "층", "직전3건중위", "누적거래수"]]
+        .rename(columns={"계약일자": "직전계약일"})
+        .sort_values("공개일")
+    )
 
 
 def prepare_index(weekly_index: pd.DataFrame) -> pd.DataFrame:
@@ -50,8 +60,7 @@ def _gu_index(wk: pd.DataFrame, dates: pd.Series, gu: pd.Series, published_befor
     # published_before=True: (주 + 3일) < 날짜인 마지막 주 / False: 주 ≤ 날짜인 마지막 주 (그 날짜가 속한 주)
     q = pd.DataFrame({"pos": np.arange(len(dates)), "key": dates.to_numpy(), "자치구": gu.to_numpy()}).dropna(subset=["key"])
     ref = wk.assign(key=wk["주"] + (INDEX_LAG if published_before else pd.Timedelta(0)))
-    m = pd.merge_asof(q.sort_values("key"), ref.sort_values("key"), on="key", by="자치구",
-                      direction="backward", allow_exact_matches=not published_before)
+    m = pd.merge_asof(q.sort_values("key"), ref.sort_values("key"), on="key", by="자치구", direction="backward", allow_exact_matches=not published_before)
     value = np.full(len(dates), np.nan)
     value[m["pos"].to_numpy()] = m["지수"].to_numpy()
     if published_before and len(m):
@@ -64,14 +73,17 @@ def _gu_index(wk: pd.DataFrame, dates: pd.Series, gu: pd.Series, published_befor
 def compute(query: pd.DataFrame, reference: pd.DataFrame, weekly_index: pd.DataFrame, date_col: str = "계약일자") -> pd.DataFrame:
     """query: 단지일련번호 · 전용면적 · 시군구명 · date_col (질의일). 반환: query와 같은 인덱스 · 순서의 7개 열."""
     wk = prepare_index(weekly_index)
-    q = pd.DataFrame({
-        "_pos": np.arange(len(query)),
-        "단지일련번호": query["단지일련번호"].astype(str).to_numpy(),
-        "면적키": query["전용면적"].astype(float).round(0).to_numpy(),
-        "질의일": pd.to_datetime(query[date_col]).astype("datetime64[ns]").to_numpy(),  # 1행 질의(초 단위 Timestamp)도 참고 표와 같은 단위로
-    })
-    last = pd.merge_asof(q.sort_values("질의일"), reference, left_on="질의일", right_on="공개일",
-                         by=["단지일련번호", "면적키"], direction="backward").sort_values("_pos")
+    q = pd.DataFrame(
+        {
+            "_pos": np.arange(len(query)),
+            "단지일련번호": query["단지일련번호"].astype(str).to_numpy(),
+            "면적키": query["전용면적"].astype(float).round(0).to_numpy(),
+            "질의일": pd.to_datetime(query[date_col]).astype("datetime64[ns]").to_numpy(),  # 1행 질의(초 단위 Timestamp)도 참고 표와 같은 단위로
+        }
+    )
+    last = pd.merge_asof(
+        q.sort_values("질의일"), reference, left_on="질의일", right_on="공개일", by=["단지일련번호", "면적키"], direction="backward"
+    ).sort_values("_pos")
     out = pd.DataFrame(index=query.index)
     out["직전거래가_동일면적"] = last["거래금액"].astype(float).to_numpy()
     out["직전3건중위_동일면적"] = last["직전3건중위"].astype(float).to_numpy()

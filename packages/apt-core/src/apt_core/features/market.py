@@ -15,10 +15,22 @@ import pandas as pd
 TRADE_LAG = 2
 PYEONG = 3.3058
 
-V1_COLUMNS = ["구_전월_중위가격", "구_전월_중위평당가", "구_전월_거래량", "구_과거3개월_중위가격",
-              "구_과거6개월_중위가격", "구_과거3개월_거래량", "구_과거6개월_거래량", "구_전월_가격변화율",
-              "서울_전월_중위가격", "서울_과거3개월_중위가격", "서울_과거6개월_중위가격",
-              "서울_전월_거래량", "서울_과거3개월_거래량", "서울_전월_가격변화율"]
+V1_COLUMNS = [
+    "구_전월_중위가격",
+    "구_전월_중위평당가",
+    "구_전월_거래량",
+    "구_과거3개월_중위가격",
+    "구_과거6개월_중위가격",
+    "구_과거3개월_거래량",
+    "구_과거6개월_거래량",
+    "구_전월_가격변화율",
+    "서울_전월_중위가격",
+    "서울_과거3개월_중위가격",
+    "서울_과거6개월_중위가격",
+    "서울_전월_거래량",
+    "서울_과거3개월_거래량",
+    "서울_전월_가격변화율",
+]
 
 
 def lag_label(name: str, lag: int) -> str:
@@ -35,6 +47,7 @@ def trade_pool(cleaned: pd.DataFrame, warmup_raw: pd.DataFrame) -> pd.DataFrame:
     """시장 Feature용 매매 거래 풀 = 워밍업 원본(2020-01 ~ 2021-06, 해제 제외) + base.clean 출력.
     V2 노트북은 V1 정제본(df_final_v1)을 썼는데, base.clean 결과와 7개 열이 모두 같음을 확인했다(2026-11-26) → 원본만으로 만든다."""
     from apt_core.features.base import SEOUL_GU
+
     t = cleaned.copy()
     t["법정동"] = t["법정동"].astype(str).str.strip()
     t["거래금액"] = t["거래금액"].astype(float)
@@ -54,17 +67,23 @@ def trade_pool(cleaned: pd.DataFrame, warmup_raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def monthly_market(trades: pd.DataFrame, until=None) -> tuple[pd.DataFrame, pd.DataFrame]:
-    gu = (trades.groupby(["시군구명", "거래월일자"])
-          .agg(월중위거래금액=("거래금액", "median"), 월중위평당가=("평당가", "median"), 월거래량=("거래금액", "size"))
-          .reset_index())
+    gu = (
+        trades.groupby(["시군구명", "거래월일자"])
+        .agg(월중위거래금액=("거래금액", "median"), 월중위평당가=("평당가", "median"), 월거래량=("거래금액", "size"))
+        .reset_index()
+    )
     end = trades["거래월일자"].max() if until is None else max(trades["거래월일자"].max(), pd.Timestamp(until))
     months = pd.date_range(trades["거래월일자"].min(), end, freq="MS")
     full = pd.MultiIndex.from_product([sorted(gu["시군구명"].unique()), months], names=["시군구명", "거래월일자"])
     gu = gu.set_index(["시군구명", "거래월일자"]).reindex(full).reset_index()
     gu["월거래량"] = gu["월거래량"].fillna(0)
-    seoul = (trades.groupby("거래월일자")
-             .agg(서울_월중위가격=("거래금액", "median"), 서울_월거래량=("거래금액", "size"))
-             .reindex(months).rename_axis("거래월일자").reset_index())
+    seoul = (
+        trades.groupby("거래월일자")
+        .agg(서울_월중위가격=("거래금액", "median"), 서울_월거래량=("거래금액", "size"))
+        .reindex(months)
+        .rename_axis("거래월일자")
+        .reset_index()
+    )
     seoul["서울_월거래량"] = seoul["서울_월거래량"].fillna(0)
     return gu, seoul
 
