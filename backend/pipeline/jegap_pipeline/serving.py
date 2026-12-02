@@ -1,0 +1,113 @@
+"""서빙 표 쓰기 (설계 3-2). 한 트랜잭션으로 쓰고 마지막에 serving_current만 바꾼다 (2-5: 실패하면 전 판이 그대로 서빙된다)."""
+
+from __future__ import annotations
+
+import hashlib
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import os
+
+import psycopg
+from psycopg import sql
+
+from apt_core import region_flow as rf
+
+SCHEMA = Path(__file__).with_name("schema.sql")
+# 2-4: 나중에 바뀌는 열은 행 키 해시에서 뺀다
+MUTABLE = ["해제여부", "해제사유발생일", "등기일자"]
+
+
+def apply_schema(conn: psycopg.Connection) -> None:
+    conn.execute(SCHEMA.read_text(encoding="utf-8"))
+    # API 계정 비밀번호는 저장소에 두지 않고 환경 변수에서 (5-3). 없으면 로그인할 수 없는 계정으로 남는다
+    if pw := os.environ.get("JEGAP_API_DB_PASSWORD"):
+        conn.execute(sql.SQL("ALTER ROLE jegap_api PASSWORD {}").format(sql.Literal(pw)))
+
+
+def _nan_none(v):
+    return None if v is None or (isinstance(v, float) and np.isnan(v)) or v is pd.NA or v is pd.NaT else v
+
+
+def copy(conn: psycopg.Connection, table: str, df: pd.DataFrame) -> int:
+    """table: 'serving.x' 또는 임시 표 이름."""
+    cols = ", ".join(df.columns)
+    with conn.cursor() as cur, cur.copy(f"COPY {table} ({cols}) FROM STDIN") as cp:
+        for row in df.astype(object).itertuples(index=False, name=None):
+            cp.write_row([_nan_none(v) for v in row])
+    return len(df)
+
+
+def _date(s: pd.Series) -> pd.Series:
+    """원본의 'nan' 문자열 · YY.MM.DD 표기 → date (없으면 None)."""
+    s = s.astype(str).str.strip().replace({"nan": None, "": None, "None": None})
+    return pd.to_datetime(s, format="mixed", yearfirst=True, errors="raise").dt.date.astype(object).where(s.notna(), None)
+
+
+def trade_rows(raw: pd.DataFrame, first_seen) -> pd.DataFrame:
+    """원본 실거래 → trade 표. 행 키 = 해시(바뀌지 않는 열) + 같은 해시 안 순번 (2-4)."""
+    stable = raw.drop(columns=MUTABLE).astype(str)
+    h = stable.apply(lambda r: hashlib.sha1("\x1f".join(r).encode("utf-8")).hexdigest()[:20], axis=1)
+    key = h + "-" + h.groupby(h).cumcount().astype(str)
+    tt = raw["거래유형"].astype(str).str.strip()
+    return pd.DataFrame({
+        "trade_key": key, "complex_id": raw["단지일련번호"].astype(str), "area_m2": raw["전용면적"].astype(float),
+        "floor": pd.to_numeric(raw["층"]).astype(int),
+        "building": raw["아파트동명"].astype(str).str.strip().replace({"nan": None, "": None}),
+        "contract_date": pd.to_datetime(dict(year=raw["계약년도"], month=raw["계약월"], day=raw["계약일"])).dt.date,
+        "price": pd.to_numeric(raw["거래금액"].astype(str).str.replace(",", "")).astype(int),
+        "trade_type": tt.where(~tt.isin(["nan", "", "-"]), None),
+        "cancelled": raw["해제여부"].astype(str).str.strip().eq("O"),
+        "cancel_date": _date(raw["해제사유발생일"]), "registered_date": _date(raw["등기일자"]),
+        "first_seen": first_seen})
+
+
+def flow_rows(sale: pd.DataFrame, jeonse: pd.DataFrame, supply_demand: pd.DataFrame) -> pd.DataFrame:
+    t = rf.compute(sale, jeonse, supply_demand)
+    return pd.DataFrame({"week": t["주"].dt.date, "gu": t["자치구"], "region": t["권역"], "published": t["공표일"].dt.date,
+                         "sale_4w_pct": t["매매_4주_%"], "sale_13w_pct": t["매매_13주_%"], "jeonse_4w_pct": t["전세_4주_%"],
+                         "rank_4w": t["4주순위"], "top_rising": t["최근많이오른구"],
+                         "sale_supply_demand": t["매매수급"], "jeonse_supply_demand": t["전세수급"]})
+
+
+def event_rows(events: pd.DataFrame) -> pd.DataFrame:
+    d = lambda c: pd.to_datetime(events[c], errors="raise").dt.date.astype(object).where(events[c].notna(), None)  # noqa: E731
+    return pd.DataFrame({"event_id": events["event_id"], "announce_date": d("announce_date"), "effective_date": d("effective_date"),
+                         "end_date": d("end_date"), "category": events["policy_category"], "name": events["policy_name"],
+                         "direction": events["direction"], "target_scope": events["target_scope"], "target_gu": events["target_gu"],
+                         "target_dong": events["target_dong"], "source_org": events["source_org"], "source_url": events["source_url"],
+                         "verified": events["verified"].astype(int).eq(1)})
+
+
+def publish(conn: psycopg.Connection, version: dict, base_date, complexes: pd.DataFrame, similar: pd.DataFrame,
+            fair: pd.DataFrame, trades: pd.DataFrame, flow: pd.DataFrame, events: pd.DataFrame) -> dict:
+    """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책은 통째 교체."""
+    counts = {}
+    with conn.transaction():
+        apply_schema(conn)
+        conn.execute("""INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file, note)
+                        VALUES (%(version)s, %(confirmed_month)s, %(train_rows)s, %(model_file)s, %(note)s)
+                        ON CONFLICT (version) DO UPDATE SET confirmed_month = EXCLUDED.confirmed_month, train_rows = EXCLUDED.train_rows,
+                        model_file = EXCLUDED.model_file, note = EXCLUDED.note, published_at = now()""", version)
+        conn.execute("DELETE FROM serving.fair_price WHERE version = %s AND base_date = %s", (version["version"], base_date))
+        # 단지 표는 지우지 않고 갱신한다 — 보관 중인 다른 판의 fair_price가 가리키는 단지를 외래 키가 지킨다
+        conn.execute("DELETE FROM serving.similar_complex")
+        conn.execute("CREATE TEMP TABLE new_complex (LIKE serving.complex) ON COMMIT DROP")
+        counts["complex"] = copy(conn, "new_complex", complexes)
+        conn.execute("""INSERT INTO serving.complex SELECT * FROM new_complex
+                        ON CONFLICT (complex_id) DO UPDATE SET (name, gu, dong, address_jibun, address_road, lat, lon, households, top_floor,
+                        built_year, tags, rebuild_stage, main_complex, station_exit_m, elementary_school, elementary_m) =
+                        (EXCLUDED.name, EXCLUDED.gu, EXCLUDED.dong, EXCLUDED.address_jibun, EXCLUDED.address_road, EXCLUDED.lat, EXCLUDED.lon,
+                        EXCLUDED.households, EXCLUDED.top_floor, EXCLUDED.built_year, EXCLUDED.tags, EXCLUDED.rebuild_stage,
+                        EXCLUDED.main_complex, EXCLUDED.station_exit_m, EXCLUDED.elementary_school, EXCLUDED.elementary_m)""")
+        counts["similar_complex"] = copy(conn, "serving.similar_complex", similar)
+        counts["fair_price"] = copy(conn, "serving.fair_price", fair.assign(version=version["version"]))
+        for table, df in [("trade", trades), ("region_flow_weekly", flow), ("policy_event", events)]:
+            conn.execute(f"DELETE FROM serving.{table}")
+            counts[table] = copy(conn, f"serving.{table}", df)
+        conn.execute("""INSERT INTO serving.serving_current (id, version, base_date) VALUES (true, %s, %s)
+                        ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, base_date = EXCLUDED.base_date""",
+                     (version["version"], base_date))
+    return counts
+

@@ -1,0 +1,76 @@
+// analysis API (설계 3-3) 클라이언트. 화면은 계산하지 않는다 — 판정 · 범위 · 참고용은 모두 응답 그대로 (6-1).
+
+export type Meta = { version: string; base_date: string; confirmed_month: string }
+
+export type ComplexItem = {
+  complex_id: string; name: string; gu: string; dong: string; address_road: string | null
+  households: number | null; built_year: number | null
+}
+
+export type Complex = ComplexItem & {
+  address_jibun: string | null; top_floor: number | null; tags: string; rebuild_stage: string; main_complex: boolean
+  station_exit_m: number | null; elementary_school: string | null; elementary_m: number | null
+}
+
+export type Similar = ComplexItem & { scope: string; rank: number; tags: string }
+
+export type Profile = Meta & { complex: Complex; areas: number[]; default_area: number | null; similar: { same_gu: Similar[]; seoul: Similar[] } }
+
+export type FloorRow = {
+  floor: number; fair_price: number; range_low: number; range_high: number; judgeable: boolean; reference_reason: string
+}
+
+export type FairPrice = Meta & { area_m2: number; floors: FloorRow[] }
+
+export type Trade = {
+  contract_date: string; floor: number; building: string | null; price: number; trade_type: string | null
+  registered: boolean; after_base_date: boolean
+}
+
+export type Trades = Meta & { trades: Trade[]; cancelled_count: number }
+
+export type FlowWeek = {
+  week: string; published: string; sale_4w_pct: number; jeonse_4w_pct: number | null; rank_4w: number; top_rising: boolean
+  region: string; sale_supply_demand: number | null
+}
+
+export type PolicyEvent = { event_id: string; announce_date: string; effective_date: string | null; name: string; category: string | null; source_url: string | null }
+
+export type Flow = Meta & { gu: string; weeks: FlowWeek[]; policy_events: PolicyEvent[] }
+
+export type Judgment = Meta & {
+  judgment: string; reference_reason: string; fair_price: number; range_low: number; range_high: number
+  asking_price: number; diff_pct: number
+  bar: { range_start: number; range_end: number; mark: number; beyond: boolean }
+  explain: null | {
+    last_price: number; last_floor: number; last_contract_date: string; index_change_pct: number
+    adjusted_price: number; model_adjust_pct: number
+  }
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init)
+  if (!res.ok) throw new Error(`${res.status}`)
+  return res.json() as Promise<T>
+}
+
+const enc = encodeURIComponent
+
+// 세션 임의 id: 탭 단위 무작위 값, 쿠키 아님 (6-6 ④)
+const SESSION = (() => {
+  const k = 'jegap_session'
+  let v = sessionStorage.getItem(k)
+  if (!v) { v = crypto.randomUUID(); sessionStorage.setItem(k, v) }
+  return v
+})()
+
+export const api = {
+  meta: () => call<Meta>('/api/meta'),
+  search: (q: string) => call<{ items: ComplexItem[] }>(`/api/complexes?q=${enc(q)}`),
+  profile: (id: string) => call<Profile>(`/api/complexes/${enc(id)}`),
+  fairPrice: (id: string, area: number) => call<FairPrice>(`/api/complexes/${enc(id)}/fair-price?area=${area}`),
+  trades: (id: string, area: number) => call<Trades>(`/api/complexes/${enc(id)}/trades?area=${area}&limit=5`),
+  flow: (gu: string) => call<Flow>(`/api/regions/${enc(gu)}/flow?weeks=1`),
+  judge: (body: { complex_id: string; area: number; floor: number; asking_price: number }) =>
+    call<Judgment>('/api/judgments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, session_id: SESSION }) }),
+}

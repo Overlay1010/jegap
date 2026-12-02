@@ -1,0 +1,19 @@
+# 로컬 끝단 연결용 (설계 5-10 순서 2). 서빙 DB만 띄운다 — API(uvicorn) · 화면(vite)은 개발 PC에서 직접 실행.
+# 비밀번호 인증(scram-sha-256, 이미지 기본값). trust를 쓰지 않는 근거: Postgres 문서는 trust를 '단일 사용자 PC의 로컬 접속'에만
+# 맞다고 하는데(docs/17/auth-trust.html) 이 PC에는 활성 계정이 셋이고, Docker 이미지 문서도 trust를 권하지 않는다 (2026-12-02 확인).
+# 비밀번호는 저장소 루트 .env(gitignore)에: docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait
+services:
+  postgres:
+    image: postgres:17.12
+    environment:
+      POSTGRES_DB: jegap
+      POSTGRES_USER: jegap
+      POSTGRES_PASSWORD: ${JEGAP_DB_PASSWORD:?.env에 JEGAP_DB_PASSWORD 필요}
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "jegap", "-d", "jegap"]
+      interval: 2s
+      retries: 30
+volumes:
+  pgdata:

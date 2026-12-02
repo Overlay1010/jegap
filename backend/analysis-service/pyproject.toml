@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jegap-analysis"
+version = "0.1.0"
+description = "JeGap analysis API (설계 v4-design 3-3) — 서빙 표 읽기만, 모델 없음"
+requires-python = ">=3.13"
+# apt-core는 판정 규칙(models/grade.py, numpy만 씀)만 쓴다. 배포 이미지는 apt-core를 --no-deps로 넣어 LightGBM을 싣지 않는다 (3-1)
+dependencies = ["apt-core", "fastapi==0.165.0", "uvicorn==0.55.0", "psycopg[binary]==3.3.9", "psycopg-pool==3.3.3", "python-dotenv==1.2.3"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "httpx==0.29.0", "jegap-pipeline"]   # 테스트 뒷정리에 파이프라인 계정 접속 정보
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
