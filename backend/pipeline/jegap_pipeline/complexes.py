@@ -2,7 +2,7 @@
 
 계산은 apt-core profile → tags → similar (T9 · R19로 21 산출물과 일치 확인된 경로). 시점은 21과 같다 (models/clustering/v2/cluster_config.json):
 태그 · 화면 표시 = `_최신`(2026-07-01), 유사 단지 거리 공간 = `_학습기준`(2025-07-01)의 학습 단지(첫 거래 < 2026-01).
-shortcut: 시점이 21 고정값이다 — ② `monthly`에서 매달 시점을 옮기는 규칙(최신 = 그달 1일 등)을 정할 때 바꾼다.
+`monthly`는 최신 시점을 그달 1일로 옮긴다 (화면 표시 · 태그). 유사 단지 거리 공간(학습기준 · 학습 단지)은 21 모델 그대로 둔다.
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ def _address(raw: pd.DataFrame) -> pd.DataFrame:
     return r.groupby("complex_id").agg(address_jibun=("jibun", pick), address_road=("road", pick))
 
 
-def build(src: dict, raw_trades: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    built = profile.snapshots(src, SNAPSHOTS, SNAPSHOTS["학습기준"])
+def build(src: dict, raw_trades: pd.DataFrame, latest: pd.Timestamp = SNAPSHOTS["최신"]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    built = profile.snapshots(src, {**SNAPSHOTS, "최신": latest}, SNAPSHOTS["학습기준"])
     h = src["history"]
     trades = h.assign(전용면적=h["전용면적"].astype(float), 층=pd.to_numeric(h["층"]))[["단지일련번호", "거래월일자", "전용면적", "층"]]
     table = tags.complex_table(built, trades, TRAIN_END)

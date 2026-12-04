@@ -3,7 +3,8 @@
     python -m jegap_pipeline.run --day 2026-08-07
 
 ② 파이프라인은 같은 predict · complexes · serving 함수를 `monthly` · `predict-weekly` 작업에서 부른다 (이 파일은 로컬 실행용 묶음).
-원본은 지금 저장소 파일(data/...)이다 — ②에서 수집 스냅숏 경로로 바뀐다.
+원본은 지금 저장소 파일(data/...)이다. 수집 폴더 · 재학습으로 최신 판을 만드는 것은 `monthly.py`.
+V2 저장 모델은 매입자 4열을 M+2 시점으로 학습했다 — 2026-12-04부터 입력은 M+3 (demographics). 이 데모 판에서만 생기는 차이 (중요도 합 0.01%).
 """
 
 from __future__ import annotations

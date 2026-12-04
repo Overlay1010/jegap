@@ -1,6 +1,9 @@
 """서빙 표 행 만들기 (설계 2-4 거래 행 키)."""
 
+from datetime import date
+
 import pandas as pd
+from jegap_pipeline import monthly
 from jegap_pipeline.serving import trade_rows
 
 
@@ -29,3 +32,11 @@ def test_trade_key_stable_when_mutable_columns_change():
     assert before["trade_key"].tolist() == after["trade_key"].tolist() and before["trade_key"].is_unique
     assert after["cancelled"].tolist() == [True, False, False] and str(after["cancel_date"][0]) == "2026-06-20"
     assert before["price"].tolist() == [120000] * 3 and before["trade_type"][0] == "중개거래"
+
+
+def test_first_seen_keeps_repo_date_for_known_trades():
+    # 저장소 원본에 있던 거래는 나중에 해제 · 등기돼도 처음 본 날짜 = 저장소 커밋일, 새로 받은 거래만 수집일 (2-4)
+    repo = pd.DataFrame([_raw(), _raw(층=8)])
+    new = pd.DataFrame([_raw(해제여부="O", 해제사유발생일="26.06.20"), _raw(층=8), _raw(층=9)])
+    t = monthly.trade_rows(new, date(2026, 12, 3), repo_raw=repo)
+    assert t["first_seen"].tolist() == [monthly.FIRST_SEEN_REPO, monthly.FIRST_SEEN_REPO, date(2026, 12, 3)]

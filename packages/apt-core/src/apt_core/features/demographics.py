@@ -2,6 +2,8 @@
 
 원천 = KOSIS 표 7개 (주민등록 인구 · 세대 · 연령별 인구, 인구이동, 매입자 거주지 · 연령대, 주택총조사) — `data/external/kosis/*.parquet`.
 시점 규칙: 데이터월 M → M+2월 행부터 (공표 M+1). 주택총조사 t년분 → t+1년 8월 행부터.
+부동산원 매입자 표(S0065 · S0077) 4열만 M+3월 행부터 — 공표가 M+2월 초라서 (KOSIS 갱신일: 8월분 2026-10-01, 9월분 11-06).
+노트북(V2)은 M+2로 써서 공표 전 며칠의 값이 들어갔다 → V4에서 바꿈 (2026-12-04, 노트북 값보다 정확히 한 달 늦음 = test_demographics).
 """
 
 from __future__ import annotations
@@ -10,6 +12,7 @@ import numpy as np
 import pandas as pd
 
 PUBLISH_LAG = 2
+BUYER_LAG = 3
 CENSUS_RELEASE_MONTH = 8
 COLUMNS = [
     "인구_3m증감률",
@@ -28,6 +31,7 @@ COLUMNS = [
     "서울_순이동률_12m",
     "서울_외지인매입_비중_3m",
 ]
+BUYER_COLUMNS = ["외지인매입_비중_3m", "서울외매입_비중_3m", "30대매입_비중_3m", "서울_외지인매입_비중_3m"]
 LEVEL_COLUMNS = ["인구", "세대", "세대원수", "비중_30_44세", "비중_65세이상"]
 MIGRATION_ITEMS = {"T10": "총전입", "T20": "총전출", "T25": "순이동", "T31": "타구전입", "T32": "타구전출"}
 
@@ -105,10 +109,13 @@ def _features(base):
     return f
 
 
-def compute(base: pd.DataFrame, months: pd.PeriodIndex, lag: int = PUBLISH_LAG) -> pd.DataFrame:
-    """반환: (자치구, month) × 인구 Feature 15개 + 수준값 5개. m월 행 = 데이터월 m-lag."""
+def compute(base: pd.DataFrame, months: pd.PeriodIndex, lag: int = PUBLISH_LAG, buyer_lag: int = BUYER_LAG) -> pd.DataFrame:
+    """반환: (자치구, month) × 인구 Feature 15개 + 수준값 5개. m월 행 = 데이터월 m-lag (매입자 열만 m-buyer_lag)."""
     f = _features(base).reset_index()
     f["month"] = f["data_month"] + lag
+    buyer = BUYER_COLUMNS[:3]
+    late = f[["지역", "data_month", *buyer]].assign(month=lambda d: d["data_month"] + buyer_lag).drop(columns="data_month")
+    f = f.drop(columns=buyer).merge(late, on=["지역", "month"], how="left")
     seoul = f[f["지역"].eq("서울")].set_index("month")
     gu = f[f["지역"].ne("서울")].rename(columns={"지역": "자치구"})
     gu = gu[gu["month"].isin(months)].copy()

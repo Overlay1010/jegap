@@ -69,7 +69,7 @@ def read(root: Path, official_raw: bool | None = None) -> dict:
         "kosis": {p.stem: pd.read_parquet(p) for p in sorted((external / "kosis").glob("*.parquet"))},
         "supply_official": pd.read_csv(external / "supply_official" / "molit_seoul_permit_completion.csv", encoding="utf-8-sig"),
         "unsold": pd.read_parquet(processed / "supply" / "unsold_seoul_gu_monthly.parquet"),
-        "announcements": pd.read_parquet(external / "applyhome" / "apt_announcements_seoul_20261028.parquet"),
+        "announcements": pd.read_parquet(max((external / "applyhome").glob("apt_announcements_seoul_*.parquet"))),  # 최근 스냅숏 (② 수집이 날짜 이름)
         "market_leading": {
             "sale_supply": ml.clean_supply(ml.read_rone_csv(external / "(월) 매매수급동향_아파트.csv"), "매매수급지수"),
             "jeonse_supply": ml.clean_supply(ml.read_rone_csv(external / "(월) 전세수급동향_아파트.csv"), "전세수급지수"),

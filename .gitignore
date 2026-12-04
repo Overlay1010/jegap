@@ -61,3 +61,6 @@ __pycache__/
 # uv 작업공간 가상환경 · ruff 캐시
 .venv/
 .ruff_cache/
+
+# ② 수집 폴더 (API 원본 · 판 입력, 날짜별) — 서버는 작업용 PVC, 개발 PC는 여기
+work/

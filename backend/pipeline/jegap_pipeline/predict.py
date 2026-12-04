@@ -35,12 +35,14 @@ def grid(history: pd.DataFrame, attrs: pd.DataFrame) -> pd.DataFrame:
     return out.sort_values(["단지일련번호", "전용면적", "층"]).reset_index(drop=True)
 
 
-def oof_reference(oof: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:
-    """OOF 잔차(transaction_id · 월 · 거래유형 · r · 가격대 · 단지 · 흐름 계산용)에 단지 · 계약일을 붙인다 (test_interval과 같은 방식)."""
+def oof_reference(oof: pd.DataFrame, trades: pd.DataFrame | None = None) -> pd.DataFrame:
+    """OOF 잔차(월 · 거래유형 · r · 가격대 · 단지)에 흐름(계약일 기준 단지 최근 잔차)을 붙인다 (test_interval과 같은 방식).
+    trades를 주면 transaction_id로 단지 · 계약일을 붙이고, 없으면 oof에 이미 있는 단지일련번호 · 계약일자를 쓴다."""
     o = oof.copy()
     o["월"] = pd.PeriodIndex(o["월"].astype(str), freq="M")
-    t = trades.set_index("transaction_id").loc[o["transaction_id"], ["단지일련번호", "계약일자"]]
-    o["단지일련번호"], o["계약일자"] = t["단지일련번호"].astype(str).to_numpy(), pd.to_datetime(t["계약일자"]).to_numpy()
+    if trades is not None:
+        t = trades.set_index("transaction_id").loc[o["transaction_id"], ["단지일련번호", "계약일자"]]
+        o["단지일련번호"], o["계약일자"] = t["단지일련번호"].astype(str).to_numpy(), pd.to_datetime(t["계약일자"]).to_numpy()
     o["흐름"] = iv.flow_band(iv.recent_residual(o.assign(기준일=o["계약일자"]), o[o["거래유형"].ne("직거래")])["단지_최근잔차"])
     return o
 

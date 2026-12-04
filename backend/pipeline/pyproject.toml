@@ -7,7 +7,7 @@ name = "jegap-pipeline"
 version = "0.1.0"
 description = "JeGap 파이프라인 — 일괄 예측 · 서빙 표 쓰기 (설계 v4-design 2 · 3장). 계산은 apt-core"
 requires-python = ">=3.13"
-dependencies = ["apt-core", "psycopg[binary]==3.3.9", "python-dotenv==1.2.3"]
+dependencies = ["apt-core", "psycopg[binary]==3.3.9", "python-dotenv==1.2.3", "requests==2.32.3", "xlrd==2.0.2"]
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.17.6"]

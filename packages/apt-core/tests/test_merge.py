@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from apt_core import merge, sources
+from apt_core.features import demographics as demo
 from conftest import MODEL_DIR, ROOT, float_eq
 
 SERVING_MONTH = pd.Period("2026-08", freq="M")
@@ -44,14 +45,20 @@ def cols(registry):
     return reg.model_columns(registry)
 
 
-def test_t2_matches_v2_trade(src, cols, registry, v2_trade):
+@pytest.fixture(scope="module")
+def same(cols):
+    """노트북(v2_trade)과 같아야 하는 열 = 매입자 4열 뺀 197열. 매입자 열은 V4에서 한 달 늦춰 test_demographics가 '노트북 값 + 1개월'로 따로 본다."""
+    return [c for c in cols if c not in demo.BUYER_COLUMNS]
+
+
+def test_t2_matches_v2_trade(src, cols, same, registry, v2_trade):
     got = merge.features(src["history"], src, cols)
     assert len(got) == len(v2_trade) == 234_302
     assert (src["history"]["transaction_id"].to_numpy() == v2_trade["transaction_id"].to_numpy()).all()
     assert list(got.columns) == cols and len(cols) == 201
     dtype = registry[registry["dataset"].eq("v2_trade")].set_index("column")["dtype"]
     assert {c: str(got[c].dtype) for c in cols if str(got[c].dtype) != dtype[c]} == {}
-    bad = {c: int(_diff_rows(got, v2_trade, [c]).sum()) for c in cols}
+    bad = {c: int(_diff_rows(got, v2_trade, [c]).sum()) for c in same}
     assert {c: n for c, n in bad.items() if n} == {}
     # 정답(거래금액)도 같다 → 원본 → merge 출력으로 학습한 모델 = v2_trade로 학습한 모델 (T5가 v2_trade로 저장 모델 재현을 확인)
     assert np.array_equal(src["history"]["거래금액"].to_numpy(float), v2_trade["거래금액"].to_numpy(float))
@@ -66,7 +73,7 @@ def test_complex_table_takes_majority_gu(src):
     assert (ct["단지일련번호"].str[:5] == ct["법정동시군구코드"]).all()
 
 
-def test_t3_query_rows_match_training_rows(src, cols, v2_trade):
+def test_t3_query_rows_match_training_rows(src, cols, same, v2_trade):
     # Test 기간 중개거래를 (단지 · 면적 · 층 · 계약일)만으로 다시 만든 질의 행 = 학습 행. 다른 행은 그 거래의 원본 구 코드가
     # 단지 다수 표기와 다른 경우뿐이어야 한다 (V2: 샹그레빌 2026-06-17 성북구 표기 1건 → 질의는 실제 구 동대문구로 계산)
     sel = v2_trade[(pd.to_datetime(v2_trade["계약일자"]) >= "2026-01-01") & v2_trade["거래유형"].eq("중개거래")]
@@ -74,7 +81,7 @@ def test_t3_query_rows_match_training_rows(src, cols, v2_trade):
     got = merge.features(rows, src, cols)
     own = src["history"].set_index("transaction_id").loc[sel["transaction_id"], merge.STATIC]
     other_record = ~(own.fillna("<NA>").astype(str).to_numpy() == rows[merge.STATIC].fillna("<NA>").astype(str).to_numpy()).all(axis=1)
-    bad = _diff_rows(got, sel, cols)
+    bad = _diff_rows(got, sel, same)
     assert len(sel) == 37_923
     assert int(other_record.sum()) == 1 and not (bad & ~other_record).any()
 
@@ -138,12 +145,12 @@ AS_OF_DAYS = ["2026-06-05"] + (["2026-04-01", "2026-03-06", "2025-12-05", "2025-
 
 
 @pytest.mark.parametrize("day", AS_OF_DAYS)
-def test_as_of_serving_equals_training_rows(raw, cols, v2_trade, day):
+def test_as_of_serving_equals_training_rows(raw, cols, same, v2_trade, day):
     # 그날 공표돼 있던 원본만으로 만든 질의 행 = 그날 계약된 중개거래의 학습 행 (201열). 서빙이 공표 전 자료를 쓰지 않고,
     # 질의 달까지 이어 붙인 표가 학습 정의와 같은 값을 낸다는 증거 (2026-11-29: 다섯 날짜 1,041건 모두 일치)
     got, sel = _as_of_vs_training(raw, day, cols, v2_trade)
     assert len(sel) > 100
-    assert {c: n for c in cols if (n := int(_diff_rows(got, sel, [c]).sum()))} == {}
+    assert {c: n for c in same if (n := int(_diff_rows(got, sel, [c]).sum()))} == {}
 
 
 @pytest.mark.skipif(not os.environ.get("APT_CORE_SLOW"), reason="APT_CORE_SLOW=1일 때만 (약 80초)")
@@ -228,13 +235,13 @@ def weekly(src, cols, v2_trade):
     return {"sel": sel, "week": at(merge.serving_date(day)), "month": at(month_start), "other_record": other_record}
 
 
-def test_weekly_serving_rows(weekly, cols):
+def test_weekly_serving_rows(weekly, same):
     # 그 주 거래를 금요일 판(serving_date)으로 본 행 vs 그 거래의 학습 행: 다른 열은 금요일 뒤 새로 생긴 직전 거래 · 지수(8개)와
     # 금요일 뒤 시행된 정책 · 재건축(DATED)뿐. 월 단위 열(시장 · 금리 · 인구 · 공급 · 전월세 · 위치 · 학교)은 한 주 안에서 같다.
     # 2026-11-30: 10.15 대책(조정 · 투기과열 10/16, 토허 10/20) 등 → 다음 금요일 판부터 반영
     sel, wk, odd = weekly["sel"], weekly["week"], weekly["other_record"]
     assert len(sel) == 32_193 and int(odd.sum()) == 2  # 단지 다수 표기와 다른 구로 적힌 거래 (T3와 같은 종류)
-    changed = {c for c in cols if (_diff_rows(wk, sel, [c]) & ~odd).any()}
+    changed = {c for c in same if (_diff_rows(wk, sel, [c]) & ~odd).any()}
     assert changed - set(LAST_TRADE) - set(DATED) == set()
     assert {"투기과열지구_계약일", "주담대_LTV_적용"} <= changed
 
@@ -276,6 +283,7 @@ def test_weekly_backtest(weekly, v2_trade, model_config):
     judge = oof.loc[tid, "단지"].eq("기존").to_numpy() & (weekly["month"].loc[r.index, "직전거래_경과일"] <= 365).to_numpy()
     ape = {k: np.abs(1 - np.exp(r[k] - r["y"])) * 100 for k in ["매일", "주간", "월간"]}
     mape = {k: round(float(v[judge].mean()), 3) for k, v in ape.items()}
-    assert int(judge.sum()) == 29_685 and mape == {"매일": 4.557, "주간": 4.609, "월간": 4.777}
+    # 2026-12-04: 매입자 4열 M+3(R20) 뒤 주간 · 월간 행만 바뀜(모델은 v2_trade = M+2로 학습) → 4.609 · 4.777에서 0.002%p씩. 채택 기준은 그대로 통과
+    assert int(judge.sum()) == 29_685 and mape == {"매일": 4.557, "주간": 4.607, "월간": 4.775}
     by_month = pd.DataFrame({k: v[judge] for k, v in ape.items()}).groupby(r.loc[judge, "월"]).mean()
     assert mape["월간"] - mape["주간"] >= 0.10 and int((by_month["주간"] < by_month["월간"]).sum()) >= 4
