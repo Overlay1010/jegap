@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type FairPrice, type FloorRow, type Flow, type Judgment, type Profile, type Trades } from '../api.ts'
 import { JUDGMENT, T } from '../copy.ts'
-import { parseAsking, won } from '../format.ts'
+import { area as areaText, parseAsking, won } from '../format.ts'
 import { href } from '../route.ts'
 import { Footer } from '../Footer.tsx'
 import { linkTo, Status, swap, useLoad } from '../load.tsx'
@@ -45,12 +45,23 @@ function ProfileHead({ p }: { p: Profile }) {
           .filter(Boolean).join(' · ')}
       </p>
       {c.tags && <ul className="tags">{c.tags.split(' · ').map((t) => <li key={t}>{t}</li>)}{c.rebuild_stage && <li>{c.rebuild_stage}</li>}</ul>}
-      {/* 배정 초등학교(학구도)를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04) */}
-      <p className="muted small">
-        {c.assigned_school && c.school_zone_date ? T.assignedSchool(c.assigned_school, c.assigned_school_m, c.school_zone_date) : T.noZone}
+      {/* 배정 초등학교 카드: 학구도 배정 학교를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04). 이름을 누르면 그 학교 배정 단지 */}
+      <div className="school-card">
+        <span className="school-title">{T.schoolTitle}</span>
+        {c.assigned_school && c.school_zone_date ? (
+          <>
+            <p className="school-name">
+              {c.assigned_school.split(' · ').map((s, i) => (
+                <span key={s}>{i > 0 && ' · '}<a href={href({ kind: 'school', name: s })} onClick={linkTo(href({ kind: 'school', name: s }))}>{s}</a></span>
+              ))}
+              {c.assigned_school_m != null && <span className="muted"> · {Math.round(c.assigned_school_m)}m</span>}
+            </p>
+            <p className="muted small">{T.schoolNote(c.school_zone_date)}</p>
+          </>
+        ) : <p className="muted small">{T.noZone}</p>}
         {c.elementary_school && c.elementary_m != null && !(c.assigned_school ?? '').split(' · ').includes(c.elementary_school) &&
-          <><br />{T.nearestNotAssigned(c.elementary_school, c.elementary_m)}</>}
-      </p>
+          <p className="muted small">{T.nearestNotAssigned(c.elementary_school, c.elementary_m)}</p>}
+      </div>
     </header>
   )
 }
@@ -61,7 +72,7 @@ function AreaBody({ id, p, area, floor }: { id: string; p: Profile; area: number
   return (
     <>
       <div className="chips" role="group" aria-label={T.area}>
-        {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{x}㎡</button>)}
+        {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x)}</button>)}
       </div>
       {!fp.data ? <Status error={fp.error} reload={fp.reload} /> : <AreaDetail id={id} gu={p.complex.gu} f={fp.data} floor={floor} />}
     </>
@@ -125,6 +136,7 @@ function FloorDrawing({ rows, selected }: { rows: FloorRow[]; selected?: number 
         </div>
       ))}
       <button className="link" onClick={() => setAll(!all)} aria-expanded={all}>{all ? T.floorFold : T.floorAll}</button>
+      <p className="muted small">{T.rangeNote}</p>
     </figure>
   )
 }
@@ -218,6 +230,7 @@ function TradesView({ t }: { t: Trades }) {
         </ul>
       )}
       {t.cancelled_count > 0 && <p className="muted small">{T.cancelled(t.cancelled_count)}</p>}
+      <p className="muted small">{T.tradesPending}</p>
     </section>
   )
 }

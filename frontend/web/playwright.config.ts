@@ -5,6 +5,7 @@ const sizes = { wide: { width: 1280, height: 800 }, phone: { width: 390, height:
 export default defineConfig({
   testDir: 'e2e',
   timeout: 45_000,
+  expect: { timeout: 10_000 },   // 지도 화면 4개를 나란히 띄우면 PC가 바쁠 때 첫 패널 로딩이 5초를 넘는다 (2026-12-06, 실패 때 한 테스트 30초+)
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? 'github' : 'list',
   use: { baseURL: 'http://localhost:4173', locale: 'ko-KR', trace: 'retain-on-failure' },

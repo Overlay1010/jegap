@@ -24,6 +24,7 @@ button, input, select { font: inherit; color: inherit; }
 .map-shell { position: absolute; inset: 0; }
 .legend { position: absolute; right: 12px; bottom: 26px; z-index: 500; background: var(--panel); border-radius: 12px; padding: 8px 11px;
   font-size: 11.5px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--shadow); }
+.legend .legend-note { display: block; max-width: 170px; margin: 2px 0 4px; color: var(--muted); font-size: 10.5px; line-height: 1.35; }
 .legend .sw { display: inline-block; width: 14px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .sw.s0 { background: #cfe2ff; } .sw.s1 { background: #8db8ff; } .sw.s2 { background: #2c6ae6; } .sw.s3 { background: #1a46c4; } .sw.s4 { background: #13306b; }
 .sw.hollow { background: var(--panel); border: 2px solid #2c6ae6; }
@@ -35,7 +36,9 @@ button, input, select { font: inherit; color: inherit; }
 /* 위 막대 */
 .topbar { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 800; display: flex; align-items: center; gap: 12px;
   background: var(--panel); border-radius: 14px; padding: 8px 14px; box-shadow: var(--shadow); font-size: 12.5px; }
-.brand { font-size: 21px; font-weight: 700; color: var(--ink); text-decoration: none; }
+.brand { display: inline-flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; color: var(--ink); text-decoration: none; }
+.logo-bg { fill: var(--navy); } .logo-dot { stroke: var(--navy); }
+:root[data-theme="dark"] .logo-bg { fill: #1f5eff; } :root[data-theme="dark"] .logo-dot { stroke: #1f5eff; }
 .theme { margin-left: auto; border: 1px solid var(--line); background: none; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 12.5px; }
 
 /* 첫 화면 카드 */
@@ -121,6 +124,9 @@ button, input, select { font: inherit; color: inherit; }
 .explain h4 { font-size: 13px; margin-top: 8px; } .explain ol { padding: 0; list-style: none; margin: 4px 0; } .explain li { padding: 2px 0; font-size: 12.5px; }
 
 .card { background: var(--soft); border-radius: 12px; padding: 12px; margin: 12px 0; }
+.school-card { background: var(--soft); border-radius: 10px; padding: 8px 11px; margin: 8px 0 4px; }
+.school-card p { margin: 1px 0; } .school-title { font-size: 11.5px; color: var(--muted); }
+.school-name { font-size: 14px; font-weight: 600; } .school-name a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 .card h2 { font-size: 15px; margin-bottom: 6px; } .card h3 { font-size: 13px; margin: 8px 0 2px; } .card p { margin: 3px 0; font-size: 13px; }
 .list { list-style: none; padding: 0; margin: 6px 0; } .list li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
 .tabs { display: flex; gap: 6px; margin: 6px 0; } .tabs button { flex: 1; padding: 6px; border: 1px solid var(--blue); background: none; color: var(--blue); border-radius: 8px; cursor: pointer; }
@@ -139,7 +145,7 @@ button, input, select { font: inherit; color: inherit; }
 @media (max-width: 959px) {
   /* 휴대폰: 서울 전체가 폭 300px 남짓이라 구 · 동 말풍선을 작게, 단위 줄은 범례 제목으로 (겹치면 숨기므로 작을수록 많이 보임) */
   .pin.area { padding: 2px 6px 3px; border-radius: 8px; border-width: 1.5px; }
-  .pin.area span { font-size: 10px; } .pin.area b { font-size: 11.5px; } .pin.area small { display: none; }
+  .pin.area span { font-size: 10px; } .pin.area b { font-size: 11.5px; } .pin.area small { display: none; } .pin.area .cnt { font-size: 9px; }
   .topbar { left: 8px; right: 8px; top: 8px; padding: 6px 12px; } .topbar .muted { display: none; }
   .home { top: 64px; padding: 16px 14px 12px; } .home h1 { font-size: 18px; }
   .panel, .panel-left, .panel-right { left: 0; right: 0; width: auto; top: auto; bottom: 0; max-height: 62vh; border-radius: 18px 18px 0 0; padding-top: 18px; }

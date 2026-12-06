@@ -1,6 +1,8 @@
 // 화면 문구는 이 파일 한 곳에 (설계 6-8 — 6-9 사용성 테스트 뒤 고치기 쉽게). 문구 출처는 설계 6-3 · 6-4 표.
 // 용어 (2026-12-04 사용자 결정): 개발 용어를 화면에 쓰지 않는다 — 적정가 → 예상 거래가, 80% 범위 → 예상 가격대, 판정 → 비교, 참고용 → 비교하기 어려움. 목록은 docs/glossary.md
 
+import { area } from './format.ts'
+
 // '2026-12-04' → '2026년 12월 4일', '2026-10' → '2026년 10월'
 export const korDate = (d: string) => {
   const [y, m, day] = d.split('-').map(Number)
@@ -31,8 +33,8 @@ export const T = {
   built: '년 준공',
   stationExit: '역 출입구',
   elementary: '가까운 초등학교',
-  assignedSchool: (name: string, m: number | null, date: string) => `배정 초등학교 ${name}${m == null ? '' : ` ${Math.round(m)}m`} (학구도 ${korDate(date)} 기준, 최종 배정은 교육청)`,
-  nearestNotAssigned: (name: string, m: number) => `가장 가까운 학교 ${name} ${Math.round(m)}m (배정 학교 아님)`,
+  schoolTitle: '배정 초등학교',   // 단지 패널 카드 (사용자 2026-12-06: 한 덩어리 글 → 카드)
+  nearestNotAssigned: (name: string, m: number) => `가장 가까운 학교는 ${name} ${Math.round(m)}m (배정 학교 아님)`,
   noZone: '배정 초등학교를 찾지 못했어요 (학구도 구역 밖)',
   similarTitle: '비교해 볼 만한 단지',
   similarNote: '입지 · 주택 · 교육 조건이 비슷한 단지입니다. 예상 거래가 계산에는 쓰지 않습니다',
@@ -46,7 +48,7 @@ export const T = {
   mid: '중층',
   high: '고층',
   floorUnit: '층',
-  areaLabel: (m2: number) => `전용 ${m2}㎡`,
+  areaLabel: (m2: number) => `전용 ${area(m2)}`,
   published: (d: string) => `${d} 발표`,
   effectiveSoon: (d: string) => ` · ${d} 시행 예정`,
   barLabel: (low: string, high: string, asking: string) => `예상 가격대 ${low} ~ ${high}, 호가 ${asking}`,
@@ -84,10 +86,10 @@ export const T = {
   step2: (gu: string, pct: number, price: string) => `② 그 뒤 ${gu} 집값 변화 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% → 집값 변화만 반영하면 약 ${price}`,
   step3: (pct: number) => `③ 층 · 단지 특성 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (층 · 단지 특성 · 금리 등 시장 상황)`,
   step4: (fair: string, low: string, high: string) => `④ 예상 거래가 ${fair} · 예상 가격대 ${low} ~ ${high}`,
-  footerBase: (base: string, confirmed: string) =>
-    `${korDate(base)} 기준 · ${korDate(confirmed)}까지의 실거래로 계산했어요. 같은 단지 거래와 구 집값 변화는 매주 반영합니다 (최근 한 달 거래는 신고 기한 때문에 일부 빠질 수 있어요)`,
   footerNotAppraisal: '예상 거래가는 실거래가로 학습한 통계 추정이며 감정평가가 아닙니다',
-  footerRange: '예상 가격대: 지난 3개월 실제 거래 10건 중 8건이 이 폭 안에서 거래됐어요',
+  // 아래 안내는 감정평가 아님 한 줄만, 나머지는 그 뜻이 필요한 자리로 (사용자 2026-12-06 — 기준일은 위 막대에 있음)
+  rangeNote: '예상 가격대: 지난 3개월 실제 거래 10건 중 8건이 이 폭 안에서 거래됐어요',
+  tradesPending: '최근 한 달 거래는 아직 신고 중이라 빠져 있을 수 있어요 (신고 기한 30일)',
   // ---- 지도 화면 (docs/web-design.md, 2026-12-06) ----
   brand: '제값',
   topScope: (base: string) => `서울 아파트 · ${korDate(base)} 기준`,
@@ -109,6 +111,8 @@ export const T = {
   legend: { gu: '구별 3.3㎡(평)당 예상 거래가', dong: '동별 3.3㎡(평)당 예상 거래가', complex: '단지 3.3㎡(평)당 예상 거래가' },
   // 평은 법정단위(㎡)와 함께만 쓴다 — 계량법 제6조 ③, 시행규칙 제2조
   pinUnit: '3.3㎡(평)당',
+  pinCount: (n: number) => `${n.toLocaleString('ko-KR')}곳`,   // 구 · 동 말풍선: 몇 곳의 가운데 값인지 (사용자 2026-12-06)
+  legendMedian: '구 · 동 값 = 그 지역 아파트들의 가운데 값, ○곳 = 계산한 아파트 수',
   legendBelow: (v: string) => `${v} 미만`,
   legendUpTo: (v: string) => `~${v}`,
   legendAbove: (v: string) => `${v} 이상`,
@@ -116,11 +120,11 @@ export const T = {
   regionMedian: (v: string) => `3.3㎡(평)당 가운데 값 ${v}`,
   regionEmpty: '이 지역에는 지금 계산하는 아파트가 없어요',
   sort: { households: '세대수 순', value_desc: '3.3㎡(평)당 높은 순', value_asc: '3.3㎡(평)당 낮은 순', name: '이름 순' },
-  band: { all: '전체 평형', le60: '60㎡ 이하', '60to85': '60 ~ 85㎡', gt85: '85㎡ 넘음' },
+  band: { all: '전체 평형', le60: '60㎡(실 18평) 이하', '60to85': '60 ~ 85㎡(실 18 ~ 26평)', gt85: '85㎡(실 26평) 넘음' },
   bandNote: '첫 화면 평형 기준',
   perPyeong: (v: string) => `3.3㎡(평)당 ${v}`,
   perPyeongAbout: (v: string) => `3.3㎡(평)당 약 ${v}`,
-  fairOf: (area: number) => `전용 ${area}㎡ 예상 거래가`,
+  fairOf: (m2: number) => `전용 ${area(m2)} 예상 거래가`,
   schoolNote: (date: string | null) => `학구도 ${date ? korDate(date) : '-'} 기준 · 최종 배정은 교육청`,
   schoolCount: (name: string, n: number) => `${name} 배정 아파트 ${n.toLocaleString('ko-KR')}곳`,
   schoolEmpty: '이 학교를 배정 학교로 둔 아파트가 지금 목록에 없어요',

@@ -148,10 +148,10 @@ test('첫 화면 카드는 다른 화면을 보고 돌아와도 다시 펴진다
 // 로고(제값) = 첫 화면 + 서울 전체 지도 (사용자 2026-12-06 "제값 눌렀을 때 홈으로 안 가져")
 test('로고를 누르면 첫 화면 카드와 서울 전체(구 말풍선)로 돌아온다', async ({ page }) => {
   await fake(page)
-  await page.goto(`/#/complex/${ids.helio}`)
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.summary .big')).toBeVisible()   // 단지 패널이 열렸음 (첫 화면 제목도 h1이라 제목으로는 구분 안 됨)
   await page.getByRole('link', { name: T.brand }).click()
-  await expect(page.getByRole('button', { name: T.examples[0] })).toBeVisible()
+  await expect(page.getByRole('button', { name: T.examples[0], exact: true })).toBeVisible()   // exact: 지도가 서울로 물러나는 동안 같은 이름의 단지 말풍선이 잠깐 남아 있다
   await expect(page.getByLabel(T.legend.gu)).toBeVisible()   // 구 단계 (휴대폰은 겹치는 구 말풍선을 숨겨 특정 구 이름으로 보면 안 됨)
   await expect(page.locator('.pin', { hasText: '헬리오시티' })).toHaveCount(0)
 })
@@ -198,4 +198,54 @@ test('말풍선끼리 겹치지 않는다 (구 · 동 · 단지)', async ({ page
   const cx = await overlaps(page)
   expect(cx.bad, `단지 단계 ${cx.n}개`).toEqual([])
   expect(cx.n).toBeGreaterThan(0)
+})
+
+// 아래 안내 = 감정평가 아님 한 줄 + 개인정보 링크. 신고 중 안내는 거래 목록 아래, 가격대 뜻은 가격대 그림 아래 (사용자 2026-12-06)
+test('아래 안내는 한 줄 · 가격대 뜻과 신고 중 안내는 단지 패널의 그 자리에', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  const foot = page.locator('.home .foot, .foot').first()
+  await expect(foot).toContainText(T.footerNotAppraisal)
+  await expect(foot.getByRole('link', { name: T.privacyLink })).toBeVisible()
+  await expect(page.getByText(T.rangeNote)).toHaveCount(0)
+  await expect(page.getByText(T.tradesPending)).toHaveCount(0)
+  await expect(page.getByText('매주 반영')).toHaveCount(0)
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.drawing')).toContainText(T.rangeNote)
+  await expect(page.locator('section', { hasText: T.tradesTitle })).toContainText(T.tradesPending)
+})
+
+test('로고: 집 그림 + 제값 글자, 탭 아이콘도 같은 그림', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  const brand = page.getByRole('link', { name: T.brand })
+  await expect(brand.locator('svg.logo')).toBeVisible()
+  const icon = await page.locator('link[rel="icon"]').getAttribute('href')
+  const svg = await (await page.request.get(icon!)).text()
+  expect(svg).toContain('#ffc533')   // 노란 호가 점
+  expect(svg).not.toContain('#863bff')   // 개발 도구 기본 아이콘(보라 번개)이 아님
+})
+
+// 구 · 동 말풍선에 아파트 수 (값은 그 구 · 동 아파트들의 가운데 값 — 몇 곳의 가운데 값인지 보여 준다, 사용자 2026-12-06)
+test('구 · 동 말풍선에 몇 곳의 가운데 값인지 보인다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  const top = [...map.gu].sort((a: { n: number }, b: { n: number }) => b.n - a.n)[0] as { gu: string; n: number }   // 단지 수가 가장 많은 구는 늘 보인다(먼저 자리를 잡음)
+  const pin = page.locator('.pin', { hasText: top.gu })
+  await expect(pin).toContainText(T.pinCount(top.n))
+  await expect(pin).toHaveAttribute('aria-label', new RegExp(T.pinCount(top.n)))
+  await expect(page.getByLabel(T.legend.gu)).toContainText(T.legendMedian)
+})
+
+// 배정 초등학교: 한 덩어리 글 대신 작은 카드 — 제목 · 학교 이름(누르면 그 학교 배정 단지) · 거리, 아래 작은 글자로 학구도 기준일 (사용자 2026-12-06)
+test('단지 패널의 배정 초등학교 카드', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${ids.helio}`)
+  const cx = F('profile').complex as { assigned_school: string; assigned_school_m: number; school_zone_date: string }
+  const card = page.locator('.school-card')
+  await expect(card).toContainText(T.schoolTitle)
+  await expect(card).toContainText(`${Math.round(cx.assigned_school_m)}m`)
+  await expect(card).toContainText(T.schoolNote(cx.school_zone_date))
+  await card.getByRole('link', { name: cx.assigned_school }).click()
+  await expect(page).toHaveURL(new RegExp(`#/school/${encodeURIComponent(cx.assigned_school)}$`))
 })

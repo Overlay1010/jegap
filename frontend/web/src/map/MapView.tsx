@@ -6,7 +6,7 @@ import 'leaflet/dist/leaflet.css'
 import type { MapComplex, MapData } from '../api.ts'
 import { step, won, wonShort } from '../format.ts'
 import type { Theme } from '../theme.ts'
-import { declutter, fitSeoul, level, visiblePins } from './pins.ts'
+import { declutter, fitSeoul, level, type Level, visiblePins } from './pins.ts'
 import { T } from '../copy.ts'
 import './map.css'
 
@@ -45,10 +45,11 @@ function rings(g: GeoJSON.Polygon | GeoJSON.MultiPolygon): L.LatLngExpression[][
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!)
 
-function pinHtml(cls: string, top: string, bottom: string, label: string, note = ''): L.DivIcon {
+// count = 이름 옆 작은 글자(구 · 동 아파트 수 — 이름 줄에 붙여 말풍선 높이를 그대로), note = 아래 작은 글자(단위 · 비교 어려움)
+function pinHtml(cls: string, top: string, bottom: string, label: string, note = '', count = ''): L.DivIcon {
   return L.divIcon({
     className: 'pin-wrap',
-    html: `<button type="button" class="pin ${cls}" aria-label="${esc(label)}"><span>${esc(top)}</span><b>${esc(bottom)}</b>${note ? `<small>${esc(note)}</small>` : ''}</button>`,
+    html: `<button type="button" class="pin ${cls}" aria-label="${esc(label)}"><span>${esc(top)}${count ? ` <i class="cnt">${esc(count)}</i>` : ''}</span><b>${esc(bottom)}</b>${note ? `<small>${esc(note)}</small>` : ''}</button>`,
     iconSize: undefined,
   })
 }
@@ -181,7 +182,7 @@ export default function MapView({ data, theme, focus, selected, hovered, home = 
       const items = byN(data.gu).flatMap((g) => {
         const at = guAt.get(g.gu)
         if (!at) return []
-        const icon = pinHtml(`area s${step(g.value, data.breaks.gu)}`, g.gu, won(g.value), `${g.gu}, ${T.pinUnit} ${won(g.value)}`, T.pinUnit)
+        const icon = pinHtml(`area s${step(g.value, data.breaks.gu)}`, g.gu, won(g.value), `${g.gu}, 아파트 ${T.pinCount(g.n)}의 ${T.pinUnit} 가운데 값 ${won(g.value)}`, T.pinUnit, T.pinCount(g.n))
         return [{ id: g.gu, marker: L.marker(at, { icon, keyboard: false }).on('click', () => cb.current.onRegion(g.gu)) }]
       })
       placeApart(layer, items)
@@ -192,7 +193,7 @@ export default function MapView({ data, theme, focus, selected, hovered, home = 
         const at = poly?.getBounds().getCenter()   // 지도에 올리지 않은 동 경계라 getCenter 대신 경계 상자 가운데
         // 같은 경계 코드에 주소상 동 이름이 다른 행이 있다(경계 위 단지, 설계 5-4) → 코드만으로 구분하면 둘 다 남아 같은 자리에 겹친다
         if (!poly || !at || !b.contains(at)) return []
-        const icon = pinHtml(`area s${step(d.value, data.breaks.dong)}`, d.dong, won(d.value), `${d.gu} ${d.dong}, ${T.pinUnit} ${won(d.value)}`, T.pinUnit)
+        const icon = pinHtml(`area s${step(d.value, data.breaks.dong)}`, d.dong, won(d.value), `${d.gu} ${d.dong}, 아파트 ${T.pinCount(d.n)}의 ${T.pinUnit} 가운데 값 ${won(d.value)}`, T.pinUnit, T.pinCount(d.n))
         return [{ id: `${d.code}|${d.gu}|${d.dong}`, marker: L.marker(at, { icon, keyboard: false }).on('click', () => cb.current.onRegion(d.gu, d.dong)) }]
       })
       placeApart(layer, items)
@@ -208,18 +209,19 @@ export default function MapView({ data, theme, focus, selected, hovered, home = 
   return (
     <div className="map-shell">
       <div ref={box} className={`map map-${theme}${fallback ? ' map-fallback' : ''}`} data-fallback={fallback ? 'true' : 'false'} />
-      {data && <Legend title={T.legend[lv]} breaks={data.breaks[lv]} />}
+      {data && <Legend title={T.legend[lv]} breaks={data.breaks[lv]} level={lv} />}
       {fallback && <p className="map-note" role="status">{T.mapFallback}</p>}
     </div>
   )
 }
 
 // 범례: 확대 단계에 따라 제목만 바뀐다 (구 · 동 · 단지 3.3㎡(평)당), 색 + 글자
-function Legend({ title, breaks }: { title: string; breaks: number[] }) {
+function Legend({ title, breaks, level }: { title: string; breaks: number[]; level: Level }) {
   const labels = [T.legendBelow(won(breaks[0])), T.legendUpTo(won(breaks[1])), T.legendUpTo(won(breaks[2])), T.legendUpTo(won(breaks[3])), T.legendAbove(won(breaks[3]))]
   return (
     <div className="legend" aria-label={title}>
       <b>{title}</b>
+      {level !== 'complex' && <small className="legend-note">{T.legendMedian}</small>}
       {labels.map((l, i) => <span key={i}><i className={`sw s${i}`} />{l}</span>)}
       <span><i className="sw hollow" />{T.pinHard}</span>
     </div>

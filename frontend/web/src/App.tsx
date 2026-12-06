@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from './api.ts'
 import { T } from './copy.ts'
-import { MetaContext } from './Footer.tsx'
 import { cameInApp, go, Status, useLoad } from './load.tsx'
 import MapView, { type Focus } from './map/MapView.tsx'
 import { href, parse, type Route } from './route.ts'
@@ -44,16 +43,24 @@ export default function App() {
   const selected = route.kind === 'complex' ? route.id : null
   const close = () => (cameInApp() ? window.history.back() : go(href({ kind: 'home' })))
 
-  if (route.kind === 'privacy') return <MetaContext.Provider value={map.data}><Privacy /></MetaContext.Provider>
+  if (route.kind === 'privacy') return <Privacy />
   return (
-    <MetaContext.Provider value={map.data}>
       <div className="app">
         <header className="topbar">
           <a href="#/" className="brand" onClick={(e) => {
             e.preventDefault()
             setMoved(false); setHome(home + 1)
             if (route.kind !== 'home') go(href({ kind: 'home' }))
-          }}>{T.brand}</a>
+          }}>
+            {/* 로고 (사용자 2026-12-06 '가'): 집 안에 단지 패널의 비교 막대 — 파란 막대 = 예상 가격대, 노란 점 = 내가 본 호가. public/favicon.svg와 같은 그림 */}
+            <svg className="logo" aria-hidden="true" width="28" height="28" viewBox="0 0 32 32">
+              <rect width="32" height="32" rx="8" className="logo-bg" />
+              <path d="M16 5.5 4.5 15h3v11.5h17V15h3z" fill="#fff" />
+              <rect x="9.5" y="18.2" width="13" height="3.6" rx="1.8" fill="#8db8ff" />
+              <circle cx="19.5" cy="20" r="3.3" fill="#ffc533" strokeWidth="1.4" className="logo-dot" />
+            </svg>
+            {T.brand}
+          </a>
           {map.data && <span className="muted">{T.topScope(map.data.base_date)}</span>}
           <button className="theme" onClick={toggle} aria-label={T.themeToggle} aria-pressed={theme === 'dark'}>{theme === 'dark' ? T.themeLight : T.themeDark}</button>
         </header>
@@ -68,6 +75,5 @@ export default function App() {
           onRegion={(gu, dong) => go(href({ kind: 'region', gu, dong }))} onMoveStart={() => setMoved(true)} />
 
       </div>
-    </MetaContext.Provider>
   )
 }

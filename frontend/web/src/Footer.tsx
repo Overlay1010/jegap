@@ -1,17 +1,10 @@
-// 아래 안내 3줄 + 개인정보 안내 링크 (설계 4-1, 모든 화면). 기준일은 지도 응답(판)에서
-import { createContext, useContext } from 'react'
-import type { Meta } from './api.ts'
+// 아래 안내 = 감정평가 아님 한 줄 + 개인정보 안내 링크 (모든 화면, 사용자 2026-12-06). 기준일은 위 막대, 가격대 뜻 · 신고 중 안내는 단지 패널의 그 자리에.
 import { T } from './copy.ts'
 
-export const MetaContext = createContext<Meta | undefined>(undefined)
-
 export function Footer() {
-  const meta = useContext(MetaContext)
   return (
     <footer className="foot">
-      {meta && <p>{T.footerBase(meta.base_date, meta.confirmed_month)}</p>}
       <p>{T.footerNotAppraisal}</p>
-      <p>{T.footerRange}</p>
       <p><a href="#/privacy">{T.privacyLink}</a></p>
     </footer>
   )

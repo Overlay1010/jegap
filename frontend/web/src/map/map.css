@@ -15,7 +15,7 @@
   box-shadow: 0 2px 6px rgba(19, 48, 107, .3); }
 .pin span { font-size: 11.5px; font-weight: 500; }
 .pin b { font-size: 13.5px; font-weight: 700; }
-.pin small { font-size: 10px; }
+.pin small { font-size: 10px; } .pin .cnt { font-style: normal; font-size: 10px; }   /* 투명도 없음: 3단계 파랑 위 흰 글자 대비 AA 유지 */
 .pin:focus-visible { outline: 3px solid var(--yellow); outline-offset: 2px; }
 .pin.s0 { background: #cfe2ff; color: #13306b; } .pin.s1 { background: #8db8ff; color: #13306b; }
 /* 3 · 4단계: 흰 글자 대비 AA 4.87 · 7.6 (2026-12-06 측정, 시안의 #4d8dff는 3.2라 바꿈) */

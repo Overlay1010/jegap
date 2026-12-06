@@ -2,7 +2,7 @@
 import { korDate } from './copy.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { parseAsking, won } from './format.ts'
+import { area, parseAsking, won } from './format.ts'
 
 test('호가 입력 해석 (만원)', () => {
   const cases: [string, number | null][] = [
@@ -34,4 +34,11 @@ test('말풍선 짧은 금액 · 5단계', async () => {
   assert.equal(step(3186, br), 2)   // 경계값은 위 단계 (분위수 경계 이상)
   assert.equal(step(100, br), 0)
   assert.equal(step(9000, br), 4)
+})
+
+test('면적 표시: ㎡ 먼저, 괄호에 실평(전용 평) (반올림, 1평 = 3.3058㎡)', () => {
+  assert.equal(area(84), '84㎡(실 25평)')
+  assert.equal(area(85), '85㎡(실 26평)')
+  assert.equal(area(59), '59㎡(실 18평)')
+  assert.equal(area(114), '114㎡(실 34평)')
 })
