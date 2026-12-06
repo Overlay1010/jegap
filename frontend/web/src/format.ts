@@ -21,3 +21,13 @@ export function parseAsking(text: string): number | null {
   const unit = m[3] === '천' || m[3] === '천만' ? 1000 : m[3] === '만' ? 1 : n < 10 ? 1000 : 1   // "12억3" = 3천, "12억3500" = 3,500만
   return Math.round(eok + n * unit)
 }
+
+// 지도 말풍선용 짧은 금액: 1억 이상은 소수 한 자리 억 (28.5억), 그 아래는 만 단위
+export function wonShort(man: number): string {
+  return man >= 10000 ? `${(man / 10000).toFixed(1)}억` : `${Math.round(man).toLocaleString('ko-KR')}만`
+}
+
+// 5단계 색 번호 (0 ~ 4). breaks = API 분위수 경계 4개, 경계값은 위 단계
+export function step(value: number, breaks: number[]): 0 | 1 | 2 | 3 | 4 {
+  return breaks.filter((b) => value >= b).length as 0 | 1 | 2 | 3 | 4
+}

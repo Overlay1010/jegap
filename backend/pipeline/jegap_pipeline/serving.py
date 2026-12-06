@@ -12,6 +12,8 @@ import psycopg
 from apt_core import region_flow as rf
 from psycopg import sql
 
+from jegap_pipeline import areas
+
 SCHEMA = Path(__file__).with_name("schema.sql")
 # 2-4: 나중에 바뀌는 열은 행 키 해시에서 뺀다
 MUTABLE = ["해제여부", "해제사유발생일", "등기일자"]
@@ -117,8 +119,10 @@ def publish(
     trades: pd.DataFrame,
     flow: pd.DataFrame,
     events: pd.DataFrame,
+    schools: pd.DataFrame,
 ) -> dict:
-    """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책은 통째 교체."""
+    """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책 · 학교는 통째 교체.
+    평형 표(area_version)는 이 판의 fair · trades로 여기서 계산한다 (규칙 한 곳 — areas.area_rows)."""
     counts = {}
     with conn.transaction():
         apply_schema(conn)
@@ -129,20 +133,26 @@ def publish(
                         model_file = EXCLUDED.model_file, note = EXCLUDED.note, published_at = now()""",
             version,
         )
+        conn.execute("DELETE FROM serving.area_version WHERE version = %s AND base_date = %s", (version["version"], base_date))
         conn.execute("DELETE FROM serving.fair_price WHERE version = %s AND base_date = %s", (version["version"], base_date))
         # 단지 표는 지우지 않고 갱신한다 — 보관 중인 다른 판의 fair_price가 가리키는 단지를 외래 키가 지킨다
         conn.execute("DELETE FROM serving.similar_complex")
         conn.execute("CREATE TEMP TABLE new_complex (LIKE serving.complex) ON COMMIT DROP")
         counts["complex"] = copy(conn, "new_complex", complexes)
-        conn.execute("""INSERT INTO serving.complex SELECT * FROM new_complex
+        cols = ", ".join(complexes.columns)  # 열 이름으로 옮긴다 (ALTER로 더한 열은 표 끝에 붙어 순서가 DataFrame과 다를 수 있다)
+        conn.execute(f"""INSERT INTO serving.complex ({cols}) SELECT {cols} FROM new_complex
                         ON CONFLICT (complex_id) DO UPDATE SET (name, gu, dong, address_jibun, address_road, lat, lon, households, top_floor,
-                        built_year, tags, rebuild_stage, main_complex, station_exit_m, elementary_school, elementary_m) =
+                        built_year, tags, rebuild_stage, main_complex, station_exit_m, elementary_school, elementary_m,
+                        assigned_school, assigned_school_m, school_zone_date, dong_code) =
                         (EXCLUDED.name, EXCLUDED.gu, EXCLUDED.dong, EXCLUDED.address_jibun, EXCLUDED.address_road, EXCLUDED.lat, EXCLUDED.lon,
                         EXCLUDED.households, EXCLUDED.top_floor, EXCLUDED.built_year, EXCLUDED.tags, EXCLUDED.rebuild_stage,
-                        EXCLUDED.main_complex, EXCLUDED.station_exit_m, EXCLUDED.elementary_school, EXCLUDED.elementary_m)""")
+                        EXCLUDED.main_complex, EXCLUDED.station_exit_m, EXCLUDED.elementary_school, EXCLUDED.elementary_m,
+                        EXCLUDED.assigned_school, EXCLUDED.assigned_school_m, EXCLUDED.school_zone_date, EXCLUDED.dong_code)""")
         counts["similar_complex"] = copy(conn, "serving.similar_complex", similar)
         counts["fair_price"] = copy(conn, "serving.fair_price", fair.assign(version=version["version"]))
-        for table, df in [("trade", trades), ("region_flow_weekly", flow), ("policy_event", events)]:
+        av = areas.area_rows(fair, trades, base_date).assign(version=version["version"], base_date=base_date)
+        counts["area_version"] = copy(conn, "serving.area_version", av)
+        for table, df in [("trade", trades), ("region_flow_weekly", flow), ("policy_event", events), ("school", schools)]:
             conn.execute(f"DELETE FROM serving.{table}")
             counts[table] = copy(conn, f"serving.{table}", df)
         conn.execute(

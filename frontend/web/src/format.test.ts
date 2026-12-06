@@ -1,4 +1,5 @@
 // node --test (Node 내장, 의존성 없음). 호가 자릿수 실수가 판정을 망치는 가장 흔한 실수일 것이라(설계 6-2, 추정) 해석 규칙을 고정한다
+import { korDate } from './copy.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { parseAsking, won } from './format.ts'
@@ -15,4 +16,22 @@ test('금액 표시', () => {
   assert.equal(won(123000), '12억 3,000만')
   assert.equal(won(120000), '12억')
   assert.equal(won(9500), '9,500만')
+})
+
+test('화면 날짜', () => {
+  assert.equal(korDate('2026-12-04'), '2026년 12월 4일')
+  assert.equal(korDate('2026-10'), '2026년 10월')
+})
+
+test('말풍선 짧은 금액 · 5단계', async () => {
+  const { wonShort, step } = await import('./format.ts')
+  assert.equal(won(284939), '28억 4,939만')
+  assert.equal(wonShort(284939), '28.5억')
+  assert.equal(wonShort(100000), '10.0억')
+  assert.equal(wonShort(4527), '4,527만')
+  const br = [2402, 3186, 4173, 6004]
+  assert.equal(step(3000, br), 1)
+  assert.equal(step(3186, br), 2)   // 경계값은 위 단계 (분위수 경계 이상)
+  assert.equal(step(100, br), 0)
+  assert.equal(step(9000, br), 4)
 })

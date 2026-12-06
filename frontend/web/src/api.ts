@@ -10,6 +10,7 @@ export type ComplexItem = {
 export type Complex = ComplexItem & {
   address_jibun: string | null; top_floor: number | null; tags: string; rebuild_stage: string; main_complex: boolean
   station_exit_m: number | null; elementary_school: string | null; elementary_m: number | null
+  assigned_school: string | null; assigned_school_m: number | null; school_zone_date: string | null  // 배정 초등학교 (학구도)
 }
 
 export type Similar = ComplexItem & { scope: string; rank: number; tags: string }
@@ -20,11 +21,12 @@ export type FloorRow = {
   floor: number; fair_price: number; range_low: number; range_high: number; judgeable: boolean; reference_reason: string
 }
 
-export type FairPrice = Meta & { area_m2: number; floors: FloorRow[] }
+// area_m2 = 평형(반올림 ㎡), 값은 대표 면적 행. total = 대표 면적 층별 예상 거래가 가운데 값(만원), value = 3.3㎡당 (지도 · 목록과 같은 값)
+export type FairPrice = Meta & { area_m2: number; area_exact: number; total: number; value: number; floors: FloorRow[] }
 
 export type Trade = {
   contract_date: string; floor: number; building: string | null; price: number; trade_type: string | null
-  registered: boolean; after_base_date: boolean
+  registered: boolean; after_base_date: boolean; not_in_model: boolean
 }
 
 export type Trades = Meta & { trades: Trade[]; cancelled_count: number }
@@ -48,6 +50,27 @@ export type Judgment = Meta & {
   }
 }
 
+// 지도 · 목록 (/api/map, 설계 5-1). 단지 행은 배열로 오고 여기서 이름 붙은 객체로 바꾼다
+export type MapComplex = {
+  id: string; name: string; gu: string; dong: string; lat: number; lon: number; households: number | null; builtYear: number | null
+  area: number; total: number; value: number; judgeable: boolean
+}
+export type GuStat = { gu: string; value: number; n: number; sale_4w_pct: number | null }
+export type DongStat = { code: string; gu: string; dong: string; value: number; n: number }
+export type MapData = Meta & {
+  kind: 'apartment'; breaks: { gu: number[]; dong: number[]; complex: number[] }; gu: GuStat[]; dong: DongStat[]; complexes: MapComplex[]
+}
+type MapRow = [string, string, string, string, number, number, number | null, number | null, number, number, number, boolean]
+export type RegionHit = { gu: string; dong: string | null }
+export type SchoolHit = { name: string; lat: number; lon: number }
+export type SearchResult = { items: ComplexItem[]; regions: RegionHit[]; schools: SchoolHit[] }
+export type SchoolComplexes = Meta & { school: SchoolHit; zone_date: string | null; complex_ids: string[] }
+
+export function toMapComplex(r: MapRow): MapComplex {
+  const [id, name, gu, dong, lat, lon, households, builtYear, area, total, value, judgeable] = r
+  return { id, name, gu, dong, lat, lon, households, builtYear, area, total, value, judgeable }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
   if (!res.ok) throw new Error(`${res.status}`)
@@ -66,7 +89,12 @@ const SESSION = (() => {
 
 export const api = {
   meta: () => call<Meta>('/api/meta'),
-  search: (q: string) => call<{ items: ComplexItem[] }>(`/api/complexes?q=${enc(q)}`),
+  search: (q: string) => call<SearchResult>(`/api/complexes?q=${enc(q)}`),
+  map: async () => {
+    const m = await call<Omit<MapData, 'complexes'> & { complexes: MapRow[] }>('/api/map?kind=apartment')
+    return { ...m, complexes: m.complexes.map(toMapComplex) } as MapData
+  },
+  school: (name: string) => call<SchoolComplexes>(`/api/schools/${enc(name)}/complexes`),
   profile: (id: string) => call<Profile>(`/api/complexes/${enc(id)}`),
   fairPrice: (id: string, area: number) => call<FairPrice>(`/api/complexes/${enc(id)}/fair-price?area=${area}`),
   trades: (id: string, area: number) => call<Trades>(`/api/complexes/${enc(id)}/trades?area=${area}&limit=5`),

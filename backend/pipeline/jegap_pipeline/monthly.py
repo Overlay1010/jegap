@@ -25,7 +25,7 @@ from apt_core import registry as reg
 from apt_core.models import interval as iv
 from apt_core.models import regression
 
-from jegap_pipeline import complexes, db, predict, serving
+from jegap_pipeline import areas, complexes, db, predict, serving
 from jegap_pipeline.collect import EXT, PROC, ROOT, WORK
 from jegap_pipeline.run import MODEL_DIR, MODEL_FILE
 
@@ -182,6 +182,7 @@ def main() -> None:
             trades,
             serving.flow_rows(*weekly),
             serving.event_rows(pd.read_csv(snap / EXT / "housing_policy_events_v2.csv", encoding="utf-8-sig")),
+            areas.school_rows(src["schools"]),
         )
     log(f"서빙 표 쓰기 {counts}")
 

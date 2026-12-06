@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS serving.complex (
     elementary_school text,
     elementary_m   double precision
 );
+-- 배정 초등학교 (학구도, 화면 표시값 — 2026-12-04 추가). 이미 있는 표에도 열을 더한다
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS assigned_school text;      -- 공동통학구역이면 " · "로 두 학교
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS assigned_school_m double precision;
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS school_zone_date date;     -- 학구도 데이터 기준일
 CREATE INDEX IF NOT EXISTS complex_name_trgm ON serving.complex USING gin (name gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS complex_road_trgm ON serving.complex USING gin (address_road gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS complex_jibun_trgm ON serving.complex USING gin (address_jibun gin_trgm_ops);
@@ -148,6 +152,32 @@ CREATE TABLE IF NOT EXISTS serving.judgment_events (
     version       text NOT NULL,
     base_date     date NOT NULL
 );
+
+-- 웹 지도 (docs/web-design.md 5-1, 2026-12-06)
+-- 평형 표: 판마다 평형(반올림 ㎡)별 대표 면적 · 층별 예상 거래가 가운데 값. 지도 · 프로필 · 예상 거래가 · 거래 · 판정이 모두 이 표를 읽는다
+-- (판을 되돌려도 같은 단지 값이 화면마다 같게 — 거래 표는 판마다 통째로 바뀐다)
+CREATE TABLE IF NOT EXISTS serving.area_version (
+    version     text NOT NULL REFERENCES serving.model_version,
+    base_date   date NOT NULL,
+    complex_id  text NOT NULL REFERENCES serving.complex,
+    pyeong      smallint NOT NULL,                -- 전용면적 반올림 ㎡
+    area_exact  numeric(8, 4) NOT NULL,           -- 대표 면적 = 기준일 전 1년 해제 아닌 거래가 가장 많은 면적 (동률이면 작은 면적)
+    members     numeric(8, 4)[] NOT NULL,         -- 이 평형에 묶인 면적들
+    n1          integer NOT NULL,                 -- 기준일 전 1년 해제 아닌 거래 수 (평형 합)
+    total       integer NOT NULL,                 -- 대표 면적의 층별 예상 거래가 가운데 값, 만원
+    judgeable   boolean NOT NULL,
+    is_default  boolean NOT NULL,                 -- 첫 화면 평형
+    PRIMARY KEY (version, base_date, complex_id, pyeong)
+);
+-- 학교 좌표 (학교 검색 · 지도 학교 표시). 판마다 통째 교체
+CREATE TABLE IF NOT EXISTS serving.school (
+    name  text PRIMARY KEY,
+    kind  text NOT NULL,
+    lat   double precision NOT NULL,
+    lon   double precision NOT NULL,
+    year  integer NOT NULL
+);
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS dong_code text;      -- 좌표가 들어가는 법정동 코드 (경계 파일)
 
 -- API 계정: 읽기 + 이벤트 두 표 쓰기만 (5-3). 비밀번호는 serving.apply_schema가 환경 변수 JEGAP_API_DB_PASSWORD로 넣는다
 DO $$ BEGIN

@@ -5,6 +5,7 @@ on:
     branches: [develop]
     paths:
       - "frontend/web/**"
+      - "data/external/boundary/**"   # 빌드 때 지도 경계로 복사
       - ".github/workflows/ci-web.yml"
       - ".github/workflows/_web.yml"
   workflow_dispatch:

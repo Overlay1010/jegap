@@ -61,3 +61,13 @@ def test_trade_frame_matches_publicdatareader_types(amount):
     assert list(df.columns) == list(molit.TRADE_KO.values())
     assert df.loc[0, "거래금액"] == 89500 and str(df["거래금액"].dtype) == "Int64" and df.loc[0, "전용면적"] == 59.36
     assert df.loc[0, "해제여부"] == "None" and df.loc[0, "등기일자"] == "nan"  # 노트북 CSV 왕복에서 둘 다 결측 → 'nan' 문자열
+
+
+def test_boundary_simplify_rounds_and_keeps_fields():
+    from jegap_pipeline.collect import boundary
+
+    sq = {"type": "Polygon", "coordinates": [[[127.0, 37.0], [127.0000012345, 37.5], [127.5, 37.5], [127.5, 37.0], [127.0, 37.0]]]}
+    out = boundary.simplify([{"geometry": sq, "properties": {"sig_cd": "11110", "sig_kor_nm": "종로구", "extra": 1}}], ["sig_cd", "sig_kor_nm"])
+    f = out["features"][0]
+    assert f["properties"] == {"sig_cd": "11110", "sig_kor_nm": "종로구"} and out["attribution"] == boundary.ATTRIBUTION
+    assert all(round(x, 5) == x for ring in f["geometry"]["coordinates"] for pt in ring for x in pt)

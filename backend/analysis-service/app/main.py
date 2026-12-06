@@ -14,9 +14,13 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+import numpy as np
 from apt_core.models import grade as gr
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
@@ -24,6 +28,14 @@ from pydantic import BaseModel, Field
 # 접속 정보: JEGAP_API_DB(접속 문자열) 또는 로컬 compose DB + .env의 API 계정 비밀번호 (5-3: 비밀값은 환경 변수로만, 배포는 Secret)
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 DB = os.environ.get("JEGAP_API_DB") or f"host=127.0.0.1 port=5432 dbname=jegap user=jegap_api password={os.environ['JEGAP_API_DB_PASSWORD']}"
+PYEONG_M2 = 3.3058  # 3.3㎡당 (화면 '3.3㎡당 예상 거래가', glossary)
+
+
+def _per_pyeong(total: int, area: float) -> float:
+    """3.3㎡당 만원, 0.1만원 단위 (지도 응답 크기 — 8천 행 gzip 377KB → 줄임, 2026-12-06). 지도 · 예상 거래가 API가 같은 함수"""
+    return round(total / area * PYEONG_M2, 1)
+
+
 GRADE_CODE = {"적정": "in_range", "다소 고평가": "slightly_high", "고평가": "high", "다소 저평가": "slightly_low", "저평가": "low"}
 pool = ConnectionPool(DB, kwargs={"row_factory": dict_row}, open=False)
 
@@ -36,6 +48,8 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="JeGap analysis", lifespan=lifespan)
+# 지도 응답 909KB → gzip 261KB (2026-12-06 측정). 휴대폰 4G에서 첫 말풍선이 압축 없이 6.5초 걸려서
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 def q(sql: str, params=(), one=False):
@@ -85,48 +99,77 @@ def search(q_: str = Query("", alias="q", max_length=50)):
     # 1위 99.7% · 10위 안 100% (이전 방식 87.3% · 99.2% — 같은 이름 단지가 최대 29곳). 같은 순위 안에서는 세대수 큰 순 (추정: 큰 단지를 더 많이 찾는다,
     # 6-7 '많이 본 단지' 기록이 쌓이면 그것으로 바꾼다)
     toks = text.split()[:5]
+    cur = current()
     rows = q(
         """SELECT complex_id, name, gu, dong, address_road, households, built_year FROM serving.complex
                 WHERE (SELECT bool_and(concat_ws(' ', name, gu, dong, address_jibun, address_road) ILIKE '%%' || t || '%%')
                        FROM unnest(%(toks)s::text[]) t)
+                  -- 지금 판에 예상 거래가가 있는 단지만 (단지 표는 보관 중인 옛 판을 위해 지우지 않는다 — 12월 판 기준 옛 판에만 있는 단지 5곳)
+                  AND EXISTS (SELECT 1 FROM serving.fair_price f WHERE f.version = %(v)s AND f.base_date = %(d)s AND f.complex_id = complex.complex_id)
                 ORDER BY (name = %(first)s) DESC, (name ILIKE %(first)s || '%%') DESC, similarity(name, %(first)s) DESC,
                          households DESC NULLS LAST LIMIT 10""",
-        {"toks": toks, "first": toks[0]},
+        {"toks": toks, "first": toks[0], "v": cur["version"], "d": cur["base_date"]},
     )
-    return {"items": rows}
+    # 지역 · 학교 (웹 설계 4-2): 첫 단어가 구 · 동 이름이나 학교 이름에 들어가면. 지금 판에 단지가 있는 구 · 동만
+    regions = q(
+        """SELECT gu, dong FROM (
+               SELECT DISTINCT c.gu, NULL::text AS dong FROM serving.complex c WHERE c.gu ILIKE '%%' || %(t)s || '%%'
+               UNION SELECT DISTINCT c.gu, c.dong FROM serving.complex c WHERE c.dong ILIKE '%%' || %(t)s || '%%') r
+           WHERE EXISTS (SELECT 1 FROM serving.area_version a JOIN serving.complex c2 USING (complex_id)
+                         WHERE a.version = %(v)s AND a.base_date = %(d)s AND c2.gu = r.gu AND (r.dong IS NULL OR c2.dong = r.dong))
+           ORDER BY dong NULLS FIRST, gu, dong LIMIT 5""",
+        {"t": toks[0], "v": cur["version"], "d": cur["base_date"]},
+    )
+    schools = q("SELECT name, lat, lon FROM serving.school WHERE name ILIKE '%%' || %s || '%%' ORDER BY name LIMIT 5", (toks[0],))
+    return {"items": rows, "regions": regions, "schools": schools}
+
+
+def _key(area) -> int:
+    """평형 = 전용면적 반올림 ㎡ — 모델의 '같은 면적'과 같은 규칙(apt_core last_trade: pandas round(0), 반올림 동률은 짝수 쪽).
+    파이썬 round도 같은 규칙이다. 84.94 ~ 84.99㎡처럼 동마다 소수점만 다른 면적을 한 평형으로 보여 준다 (2026-12-04 사용자 결정)"""
+    return round(float(area))
+
+
+def _areas(cur: dict, cid: str) -> dict[int, dict]:
+    """평형 → 대표 면적 · 묶인 면적 · 최근 1년 거래 수 · 층별 예상 거래가 가운데 값 · 첫 평형 여부.
+    판마다 남긴 serving.area_version만 읽는다 — 요청마다 거래 표로 계산하면 판을 되돌렸을 때 지도 값과 어긋난다 (웹 설계 5-1, 2026-12-06).
+    규칙(대표 = 기준일 전 1년 해제 아닌 거래가 가장 많은 면적, 첫 평형 = 그런 평형)은 jegap_pipeline.areas. 같은 층이면 묶음 안 면적끼리
+    예상 거래가 차이가 작다 (헬리오시티 85㎡ 12층: 6개 면적 28억 2,660 ~ 28억 2,832, 0.06%)."""
+    rows = q(
+        """SELECT pyeong, area_exact, members, n1, total, judgeable, is_default FROM serving.area_version
+           WHERE version = %s AND base_date = %s AND complex_id = %s""",
+        (cur["version"], cur["base_date"], cid),
+    )
+    return {r["pyeong"]: r for r in rows}
+
+
+def _group_or_404(cur: dict, cid: str, area: float) -> dict:
+    g = _areas(cur, cid).get(_key(area))
+    if g is None:
+        raise HTTPException(404, "이 면적의 예상 거래가가 없습니다 (5년간 거래된 면적만 제공)")
+    return g
 
 
 @app.get("/api/complexes/{cid}")
 def complex_profile(cid: str):
     cur = current()
     cx = complex_or_404(cid)
-    areas = q(
-        """SELECT DISTINCT area_m2 FROM serving.fair_price WHERE version = %s AND base_date = %s AND complex_id = %s
-                 ORDER BY area_m2""",
-        (cur["version"], cur["base_date"], cid),
-    )
+    groups = _areas(cur, cid)
     similar = q(
         """SELECT s.scope, s.rank, c.complex_id, c.name, c.gu, c.dong, c.households, c.built_year, c.tags
                    FROM serving.similar_complex s JOIN serving.complex c ON c.complex_id = s.similar_id
                    WHERE s.complex_id = %s ORDER BY s.scope, s.rank""",
         (cid,),
     )
-    # 처음 보여 줄 면적 = 기준일 전 1년 해제 아닌 거래가 가장 많은 면적(같으면 최근 거래), 없으면 5년 전체 기준.
-    # 2026-12-02 실측(면적 2개 이상 단지 5,474곳): 이 규칙이면 첫 화면 면적이 판정 가능한 단지 83.1% · 5년 기준 78.9% · 목록 가운데 67.6%
-    top = q(
-        """SELECT area_m2 FROM serving.trade
-               WHERE complex_id = %(c)s AND NOT cancelled AND contract_date <= %(d)s AND area_m2 = ANY(%(areas)s)
-               GROUP BY area_m2
-               ORDER BY count(*) FILTER (WHERE contract_date > %(d)s::date - 365) DESC, count(*) DESC, max(contract_date) DESC LIMIT 1""",
-        {"c": cid, "d": cur["base_date"], "areas": [a["area_m2"] for a in areas]},
-        one=True,
-    )
+    # 처음 보여 줄 평형 = 기준일 전 1년 해제 아닌 거래가 가장 많은 평형(같으면 5년 거래 수 · 최근 거래), 거래가 없으면 가장 작은 평형 (area_version).
+    # 2026-12-02 실측은 평형으로 묶기 전(소수점 면적 단위) 값: 첫 화면 면적이 판정 가능한 단지 83.1% · 5년 기준 78.9% · 목록 가운데 67.6%
+    default = next((k for k, g in groups.items() if g["is_default"]), None)
     count_event("complex_view", cid)
     return {
         **cur,
         "complex": cx,
-        "areas": [float(a["area_m2"]) for a in areas],
-        "default_area": float(top["area_m2"]) if top else (float(areas[0]["area_m2"]) if areas else None),
+        "areas": sorted(groups),
+        "default_area": default,
         "similar": {s: [r for r in similar if r["scope"] == s] for s in ("same_gu", "seoul")},
     }
 
@@ -137,34 +180,42 @@ def _area(area: float) -> Decimal:
 
 @app.get("/api/complexes/{cid}/fair-price")
 def fair_price(cid: str, area: float):
+    """area = 평형(반올림 ㎡). 소수점 면적을 줘도 그 평형으로 본다. 값은 평형의 대표 면적 행 (area_version).
+    total = 대표 면적 층별 예상 거래가 가운데 값, value = 3.3㎡당 — 지도 · 목록과 같은 열이라 같은 값 (화면은 계산하지 않는다)."""
     cur = current()
     complex_or_404(cid)
+    g = _group_or_404(cur, cid, area)
     rows = q(
         """SELECT floor, fair_price, range_low, range_high, judgeable, reference_reason, segment_kind, segment_band, segment_flow,
                        last_price, last_days, last_floor, index_change, last_price_adjusted
                 FROM serving.fair_price WHERE version = %s AND base_date = %s AND complex_id = %s AND area_m2 = %s ORDER BY floor""",
-        (cur["version"], cur["base_date"], cid, _area(area)),
+        (cur["version"], cur["base_date"], cid, g["area_exact"]),
     )
-    if not rows:
-        raise HTTPException(404, "이 면적의 적정가가 없습니다 (5년간 거래된 면적만 제공)")
-    return {**cur, "area_m2": area, "floors": rows}
+    exact = float(g["area_exact"])
+    return {**cur, "area_m2": _key(area), "area_exact": exact, "total": g["total"], "value": _per_pyeong(g["total"], exact), "floors": rows}
 
 
 @app.get("/api/complexes/{cid}/trades")
 def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
+    """area = 평형. 같은 평형(반올림 ㎡)의 모든 면적 거래 — 설명 단계 ①의 '같은 평형 마지막 거래'가 이 목록에 있다 (모델과 같은 묶음)."""
     cur = current()
     complex_or_404(cid)
-    a = _area(area)
+    key = _key(area)
+    g = _areas(cur, cid).get(key)
+    members = g["members"] if g else []
     rows = q(
         """SELECT contract_date, floor, building, price, trade_type, registered_date IS NOT NULL AS registered
-                FROM serving.trade WHERE complex_id = %s AND area_m2 = %s AND NOT cancelled
+                FROM serving.trade WHERE complex_id = %s AND area_m2 = ANY(%s) AND NOT cancelled
                 ORDER BY contract_date DESC, floor DESC LIMIT %s""",
-        (cid, a, limit),
+        (cid, members, limit),
     )
-    cancelled = q("SELECT count(*) AS n FROM serving.trade WHERE complex_id = %s AND area_m2 = %s AND cancelled", (cid, a), one=True)["n"]
-    for r in rows:  # 기준일 뒤 거래는 적정가에 아직 반영 전 (6-3: 다음 금요일 판)
+    cancelled = q("SELECT count(*) AS n FROM serving.trade WHERE complex_id = %s AND area_m2 = ANY(%s) AND cancelled", (cid, members), one=True)["n"]
+    for r in rows:
+        # 기준일 뒤 거래는 예상 거래가에 아직 반영 전 (6-3: 다음 금요일 판). 기준일 30일 안 계약도 아직 계산에 없다
+        # (직전 거래 = 기준일 30일 전까지 계약, 신고 기한) → 화면이 "아직 계산에 안 들어간 최근 거래"로 표시
         r["after_base_date"] = r["contract_date"] > cur["base_date"]
-    return {**cur, "area_m2": area, "trades": rows, "cancelled_count": cancelled}
+        r["not_in_model"] = r["contract_date"] > cur["base_date"] - timedelta(days=30)
+    return {**cur, "area_m2": key, "trades": rows, "cancelled_count": cancelled}
 
 
 @app.get("/api/regions/{gu}/flow")
@@ -210,13 +261,15 @@ class JudgmentIn(BaseModel):
 @app.post("/api/judgments")
 def judge(body: JudgmentIn):
     cur = current()
+    g = _areas(cur, body.complex_id).get(_key(body.area))
+    exact = g["area_exact"] if g else _area(body.area)
     row = q(
         """SELECT * FROM serving.fair_price WHERE version = %s AND base_date = %s AND complex_id = %s AND area_m2 = %s AND floor = %s""",
-        (cur["version"], cur["base_date"], body.complex_id, _area(body.area), body.floor),
+        (cur["version"], cur["base_date"], body.complex_id, exact, body.floor),
         one=True,
     )
     if row is None:
-        raise HTTPException(404, "이 단지 · 면적 · 층의 적정가가 없습니다")
+        raise HTTPException(404, "이 단지 · 면적 · 층의 예상 거래가가 없습니다")
     r = math.log(body.asking_price / row["fair_price"])
     if row["judgeable"]:
         g = gr.grade([r], [row["log_lo"]], [row["log_hi"]], [row["segment_kind"]])[0]
@@ -226,7 +279,7 @@ def judge(body: JudgmentIn):
     out = {
         **cur,
         "complex_id": body.complex_id,
-        "area_m2": body.area,
+        "area_m2": _key(body.area),
         "floor": body.floor,
         "asking_price": body.asking_price,
         "judgment": judgment,
@@ -260,7 +313,7 @@ def judge(body: JudgmentIn):
                 hour,
                 body.session_id,
                 body.complex_id,
-                _area(body.area),
+                exact,
                 body.floor,
                 body.asking_price,
                 row["fair_price"],
@@ -275,3 +328,92 @@ def judge(body: JudgmentIn):
     count_event("judgment", body.complex_id)
     count_event(f"judgment_{judgment}", body.complex_id)
     return out
+
+
+# ---- 지도 · 학교 (웹 설계 docs/web-design.md 5-1, 2026-12-06) ----
+KINDS = {"apartment"}  # 다른 주택 유형은 다음 버전 (설계 4-8) — 같은 주소에 kind만 늘린다
+_map_cache: dict[tuple, dict] = {}
+
+
+def _median(v: list[float]) -> float:
+    return float(np.median(v))
+
+
+def _breaks(v: list[float]) -> list[float]:
+    return [float(x) for x in np.quantile(v, [0.2, 0.4, 0.6, 0.8])]
+
+
+def _published(cur: dict) -> str:
+    """같은 (판, 기준일)을 다시 쓰면 publish가 published_at을 갱신한다 → 지도 캐시 · ETag에 넣어 옛 지도가 남지 않게 (최종 검토 2026-12-06)"""
+    return str(q("SELECT published_at FROM serving.model_version WHERE version = %s", (cur["version"],), one=True)["published_at"].timestamp())
+
+
+def _map_body(cur: dict, published: str) -> dict:
+    key = (cur["version"], cur["base_date"], published)
+    if key in _map_cache:
+        return _map_cache[key]
+    rows = q(
+        """SELECT c.complex_id, c.name, c.gu, c.dong, c.dong_code, c.lat, c.lon, c.households, c.built_year, a.area_exact, a.total, a.judgeable
+           FROM serving.area_version a JOIN serving.complex c USING (complex_id)
+           WHERE a.version = %s AND a.base_date = %s AND a.is_default ORDER BY c.complex_id""",
+        key[:2],
+    )
+    out, by_gu, by_dong = [], {}, {}
+    for r in rows:
+        area = float(r["area_exact"])
+        value = _per_pyeong(r["total"], area)
+        pos = [round(r["lat"], 6), round(r["lon"], 6)]
+        out.append([r["complex_id"], r["name"], r["gu"], r["dong"], *pos, r["households"], r["built_year"], area, r["total"], value, r["judgeable"]])
+        by_gu.setdefault(r["gu"], []).append(value)  # 비교하기 어려운 단지도 넣는다 (예상 거래가는 있다, 설계 5-1)
+        if r["dong_code"]:
+            by_dong.setdefault((r["dong_code"], r["gu"], r["dong"]), []).append(value)
+    flow = {
+        f["gu"]: f["sale_4w_pct"]
+        for f in q(
+            """SELECT DISTINCT ON (gu) gu, sale_4w_pct FROM serving.region_flow_weekly WHERE published <= %s ORDER BY gu, week DESC""",
+            (cur["base_date"],),
+        )
+    }
+    gu = [{"gu": g, "value": _median(v), "n": len(v), "sale_4w_pct": flow.get(g)} for g, v in sorted(by_gu.items())]
+    dong = [{"code": c, "gu": g, "dong": d, "value": _median(v), "n": len(v)} for (c, g, d), v in sorted(by_dong.items())]
+    body = {
+        **cur,
+        "kind": "apartment",
+        "breaks": {"gu": _breaks([x["value"] for x in gu]), "dong": _breaks([x["value"] for x in dong]), "complex": _breaks([o[10] for o in out])},
+        "gu": gu,
+        "dong": dong,
+        "complexes": out,
+    }
+    _map_cache.clear()  # 판 하나만 담아 둔다
+    _map_cache[key] = body
+    return body
+
+
+@app.get("/api/map")
+def map_data(kind: str = "apartment", if_none_match: str | None = Header(None)):
+    if kind not in KINDS:
+        raise HTTPException(400, "지금은 아파트만 제공합니다")
+    cur = current()
+    published = _published(cur)
+    tag = f'"{kind}-{cur["version"]}-{cur["base_date"]}-{published}"'
+    if if_none_match == tag:
+        return Response(status_code=304, headers={"ETag": tag})
+    return JSONResponse(jsonable_encoder(_map_body(cur, published)), headers={"ETag": tag})
+
+
+@app.get("/api/schools/{name}/complexes")
+def school_complexes(name: str):
+    """이 학교가 배정 학교인 단지 (학구도, 공동통학구역이면 두 학교 모두에). 단지 값은 /api/map에서 찾는다."""
+    cur = current()
+    school = q("SELECT name, lat, lon FROM serving.school WHERE name = %s", (name,), one=True)
+    if school is None:
+        raise HTTPException(404, "학교를 찾을 수 없습니다")
+    rows = q(
+        """SELECT c.complex_id, c.school_zone_date FROM serving.complex c
+           WHERE %(n)s = ANY(string_to_array(c.assigned_school, ' · '))
+             AND EXISTS (SELECT 1 FROM serving.area_version a WHERE a.version = %(v)s AND a.base_date = %(d)s AND a.complex_id = c.complex_id)
+           ORDER BY c.complex_id""",
+        {"n": name, "v": cur["version"], "d": cur["base_date"]},
+    )
+    zone = max((r["school_zone_date"] for r in rows if r["school_zone_date"]), default=None)
+    return {**cur, "school": school, "zone_date": zone, "complex_ids": [r["complex_id"] for r in rows]}

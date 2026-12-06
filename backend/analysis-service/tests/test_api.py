@@ -40,7 +40,9 @@ def _row(judgeable: bool) -> dict:
         r = conn.execute(
             """SELECT f.complex_id, f.area_m2, f.floor, f.fair_price, f.range_low, f.range_high, f.log_lo, f.log_hi, f.reference_reason
                             FROM serving.fair_price f JOIN serving.serving_current c USING (version, base_date)
-                            WHERE f.judgeable = %s ORDER BY f.complex_id, f.area_m2, f.floor LIMIT 1""",
+                            WHERE f.judgeable = %s AND NOT EXISTS (SELECT 1 FROM serving.fair_price o WHERE o.version = f.version
+                                  AND o.base_date = f.base_date AND o.complex_id = f.complex_id AND o.area_m2 <> f.area_m2 AND abs(o.area_m2 - f.area_m2) < 1)
+                            ORDER BY f.complex_id, f.area_m2, f.floor LIMIT 1""",
             (judgeable,),
         ).fetchone()
     return dict(zip(["complex_id", "area", "floor", "fair", "low", "high", "lo", "hi", "reason"], r, strict=True))
@@ -117,12 +119,51 @@ def test_search_finds_by_name_and_address(client):
 
 
 def test_default_area_is_most_traded_last_year(client):
+    # 평형(반올림 ㎡)마다 기준일 전 1년 해제 아닌 거래를 합쳐 가장 많은 평형
     with psycopg.connect(OWNER) as conn:
-        cid, want = conn.execute("""SELECT t.complex_id, t.area_m2 FROM serving.trade t JOIN serving.serving_current c ON true
+        rows = conn.execute("""SELECT t.area_m2, count(*) FROM serving.trade t JOIN serving.serving_current c ON true
             WHERE NOT t.cancelled AND t.contract_date <= c.base_date AND t.contract_date > c.base_date - 365 AND t.complex_id = '11680-218'
-            GROUP BY 1, 2 ORDER BY count(*) DESC, max(t.contract_date) DESC LIMIT 1""").fetchone()
+            GROUP BY 1""").fetchall()
+    by_key: dict[int, int] = {}
+    for a, n in rows:
+        by_key[round(float(a))] = by_key.get(round(float(a)), 0) + n
+    p = client.get("/api/complexes/11680-218").json()
+    assert p["default_area"] == max(by_key, key=by_key.get) and p["default_area"] in p["areas"]
+
+
+@pytest.fixture(scope="module")
+def grouped():
+    """같은 평형에 소수점만 다른 면적이 여럿인 단지 · 평형 하나 (예: 헬리오시티 84.94 ~ 84.99㎡ → 85㎡)."""
+    with psycopg.connect(DB) as conn:
+        cid, key, n = conn.execute("""SELECT f.complex_id, round(f.area_m2)::int, count(DISTINCT f.area_m2) FROM serving.fair_price f
+            JOIN serving.serving_current c USING (version, base_date) WHERE f.judgeable
+            GROUP BY 1, 2 HAVING count(DISTINCT f.area_m2) >= 3 ORDER BY 3 DESC, 1 LIMIT 1""").fetchone()
+    return cid, key
+
+
+def test_areas_are_grouped_like_the_model(client, grouped):
+    # 모델의 '같은 면적' = 반올림 ㎡ (apt_core last_trade). 화면 · API도 같은 묶음 — 소수점 면적을 줘도 같은 평형 값
+    cid, key = grouped
     p = client.get(f"/api/complexes/{cid}").json()
-    assert p["default_area"] == float(want) and p["default_area"] in p["areas"]
+    assert key in p["areas"] and all(isinstance(a, int) for a in p["areas"]) and len(p["areas"]) == len(set(p["areas"]))
+    a = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()
+    b = client.get(f"/api/complexes/{cid}/fair-price?area={key - 0.04}").json()
+    assert a["floors"] == b["floors"] and a["area_m2"] == key and round(a["area_exact"]) == key
+
+
+def test_explained_last_trade_is_in_the_trade_list(client, grouped):
+    # 설명 단계 ①의 '같은 평형 마지막 거래'가 바로 옆 거래 목록에 있다 (2026-12-04: 소수점 면적별 목록이면 없던 문제)
+    cid, key = grouped
+    floors = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()["floors"]
+    row = next(f for f in floors if f["judgeable"])
+    e = _judge(client, {"complex_id": cid, "area": key, "floor": row["floor"]}, row["fair_price"])["explain"]
+    trades = client.get(f"/api/complexes/{cid}/trades?area={key}&limit=50").json()["trades"]
+    assert any(t["contract_date"] == e["last_contract_date"] and t["price"] == e["last_price"] for t in trades)
+    assert all(t["not_in_model"] == (pd.Timestamp(t["contract_date"]) > pd.Timestamp(body_base(client)) - pd.Timedelta(30, "D")) for t in trades)
+
+
+def body_base(client) -> str:
+    return client.get("/api/meta").json()["base_date"]
 
 
 def test_bar_uses_grade_scale(client):
@@ -152,3 +193,196 @@ def test_api_account_cannot_change_serving_tables():
     # 5-3: API 계정은 읽기 + 이벤트 두 표 쓰기만
     with psycopg.connect(DB) as conn, pytest.raises(psycopg.errors.InsufficientPrivilege):
         conn.execute("UPDATE serving.fair_price SET fair_price = 1 WHERE false")
+
+
+def test_search_only_returns_complexes_in_current_version(client):
+    # 단지 표에는 옛 판에만 있는 단지가 남는다(보관 판의 외래 키) — 검색에 나오면 눌렀을 때 평형이 없는 화면이 된다
+    with psycopg.connect(OWNER) as conn:
+        stale = conn.execute("""SELECT c.name FROM serving.complex c WHERE NOT EXISTS (SELECT 1 FROM serving.fair_price f
+            JOIN serving.serving_current s USING (version, base_date) WHERE f.complex_id = c.complex_id) ORDER BY c.complex_id""").fetchall()
+    for (name,) in stale:
+        for item in client.get(f"/api/complexes?q={name}").json()["items"]:
+            assert client.get(f"/api/complexes/{item['complex_id']}").json()["areas"], name
+
+
+# ---- 평형 표 serving.area_version (웹 설계 5-1, 2026-12-06): API는 평형을 이 표에서만 읽는다 ----
+def _av(cid: str) -> dict:
+    with psycopg.connect(DB) as conn:
+        rows = conn.execute(
+            """SELECT a.pyeong, a.area_exact, a.total, a.is_default FROM serving.area_version a
+            JOIN serving.serving_current c USING (version, base_date) WHERE a.complex_id = %s""",
+            (cid,),
+        ).fetchall()
+    return {p: {"exact": float(e), "total": t, "default": d} for p, e, t, d in rows}
+
+
+def test_profile_default_area_comes_from_area_version(client, grouped):
+    cid, _ = grouped
+    av = _av(cid)
+    p = client.get(f"/api/complexes/{cid}").json()
+    assert p["areas"] == sorted(av) and p["default_area"] == next(k for k, v in av.items() if v["default"])
+
+
+def test_fair_price_uses_area_version_exact(client, grouped):
+    cid, key = grouped
+    v = _av(cid)[key]
+    b = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()
+    assert b["area_exact"] == v["exact"] and b["total"] == v["total"]
+    assert abs(b["value"] - v["total"] / v["exact"] * 3.3058) <= 0.05
+
+
+def test_rollback_reads_old_area_version(client):
+    # 판 되돌리기(serving_current 한 줄 바꾸기) 뒤에는 평형 · 대표 면적이 그 판의 area_version 값이어야 한다 (거래 표는 새 판 그대로라도)
+    with psycopg.connect(OWNER) as conn:
+        cur = conn.execute("SELECT version, base_date FROM serving.serving_current").fetchone()
+        # 평형이 둘 이상이고, 그중 면적이 여럿 묶인 평형이 있는 단지
+        cid, key = conn.execute(
+            """SELECT a.complex_id, a.pyeong FROM serving.area_version a WHERE a.version = %s AND a.base_date = %s
+            AND cardinality(a.members) >= 2 AND a.judgeable AND (SELECT count(*) FROM serving.area_version o WHERE (o.version, o.base_date, o.complex_id)
+            = (a.version, a.base_date, a.complex_id)) >= 2 ORDER BY a.complex_id, a.pyeong LIMIT 1""",
+            cur,
+        ).fetchone()
+        rows = conn.execute(
+            """SELECT pyeong, area_exact, members, n1, total, judgeable, is_default FROM serving.area_version
+            WHERE version = %s AND base_date = %s AND complex_id = %s""",
+            (*cur, cid),
+        ).fetchall()
+        others = [r for r in rows if r[0] != key]
+        assert others, "평형이 둘 이상인 단지가 필요"
+        fake_default = others[0][0]
+        # 가짜 옛 판: 같은 단지, 첫 평형을 다른 평형으로, key 평형의 대표 면적을 묶음 안 다른 면적으로
+        conn.execute("""INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file, note)
+            VALUES ('1999-01', '1998-11', 0, '-', 'pytest')""")
+        alt = {}
+        for p, exact, members, n1, total, j, _d in rows:
+            e = next((m for m in members if m != exact), exact) if p == key else exact
+            alt[p] = e
+            conn.execute(
+                """INSERT INTO serving.area_version VALUES ('1999-01', %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                (cur[1], cid, p, e, members, n1, total, j, p == fake_default),
+            )
+            conn.execute(
+                """INSERT INTO serving.fair_price SELECT '1999-01', base_date, complex_id, area_m2, floor, fair_price, range_low, range_high,
+                log_lo, log_hi, pred_log, segment_kind, segment_band, segment_flow, judgeable, reference_reason, last_price, last_days, last_floor,
+                index_change, last_price_adjusted FROM serving.fair_price WHERE version = %s AND base_date = %s AND complex_id = %s AND area_m2 = %s""",
+                (cur[0], cur[1], cid, e),
+            )
+        conn.execute("UPDATE serving.serving_current SET version = '1999-01'")
+    try:
+        p = client.get(f"/api/complexes/{cid}").json()
+        f = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()
+        floor = f["floors"][0]["floor"]
+        j = _judge(client, {"complex_id": cid, "area": key, "floor": floor}, f["floors"][0]["fair_price"])
+        assert p["default_area"] == fake_default and f["area_exact"] == float(alt[key])
+        m = client.get("/api/map?kind=apartment").json()  # 지도도 그 판 값 (판별 캐시)
+        row = next(r for r in m["complexes"] if r[0] == cid)
+        assert m["version"] == "1999-01" and row[8] == float(alt[fake_default])
+        assert j["fair_price"] == f["floors"][0]["fair_price"] and j["version"] == "1999-01"
+    finally:
+        with psycopg.connect(OWNER) as conn:
+            conn.execute("UPDATE serving.serving_current SET version = %s, base_date = %s", cur)
+            conn.execute("DELETE FROM serving.judgment_events WHERE version = '1999-01'")
+            conn.execute("DELETE FROM serving.fair_price WHERE version = '1999-01'")
+            conn.execute("DELETE FROM serving.area_version WHERE version = '1999-01'")
+            conn.execute("DELETE FROM serving.model_version WHERE version = '1999-01'")
+
+
+# ---- 지도 · 지역 · 학교 (웹 설계 5-1, 2026-12-06) ----
+COLS = ["complex_id", "name", "gu", "dong", "lat", "lon", "households", "built_year", "area", "total", "value", "judgeable"]
+
+
+@pytest.fixture(scope="module")
+def mapdata(client):
+    res = client.get("/api/map?kind=apartment")
+    assert res.status_code == 200, res.text
+    return res
+
+
+def test_map_counts_and_values(client, mapdata):
+    m = mapdata.json()
+    rows = [dict(zip(COLS, r, strict=True)) for r in m["complexes"]]
+    with psycopg.connect(DB) as conn:
+        n = conn.execute(
+            """SELECT count(DISTINCT complex_id) FROM serving.fair_price f JOIN serving.serving_current c USING (version, base_date)"""
+        ).fetchone()[0]
+    assert len(rows) == n and len({r["complex_id"] for r in rows}) == n
+    assert all(abs(r["value"] - r["total"] / r["area"] * 3.3058) <= 0.05 for r in rows)  # 0.1만원 단위
+    for r in rows[:: max(1, n // 40)]:  # 단지 40곳: 지도 값 = 프로필 첫 평형의 예상 거래가 요약 (화면마다 같은 값)
+        p = client.get(f"/api/complexes/{r['complex_id']}").json()
+        f = client.get(f"/api/complexes/{r['complex_id']}/fair-price?area={p['default_area']}").json()
+        assert (r["area"], r["total"], r["value"]) == (f["area_exact"], f["total"], f["value"])
+        assert f["total"] == round(float(pd.Series([x["fair_price"] for x in f["floors"]]).median()))
+    for k in ("gu", "dong", "complex"):
+        b = m["breaks"][k]
+        assert len(b) == 4 and b == sorted(b), k
+    assert len(m["gu"]) == 25 and {"version", "base_date", "confirmed_month", "kind"} <= set(m)
+
+
+def test_map_gu_and_dong_values_are_medians(mapdata):
+    m = mapdata.json()
+    rows = pd.DataFrame(m["complexes"], columns=COLS)
+    gu = {g["gu"]: g for g in m["gu"]}
+    assert math.isclose(gu["송파구"]["value"], rows.loc[rows["gu"] == "송파구", "value"].median(), rel_tol=1e-9)
+    assert gu["송파구"]["n"] == int((rows["gu"] == "송파구").sum()) and gu["송파구"]["sale_4w_pct"] is not None
+    with psycopg.connect(DB) as conn:
+        code = dict(conn.execute("SELECT complex_id, dong_code FROM serving.complex").fetchall())
+    rows["code"] = rows["complex_id"].map(code)
+    d = next(x for x in m["dong"] if x["n"] >= 5)
+    assert math.isclose(d["value"], rows.loc[rows["code"] == d["code"], "value"].median(), rel_tol=1e-9)
+
+
+def test_map_rejects_other_kinds(client):
+    assert client.get("/api/map?kind=officetel").status_code == 400
+
+
+def test_map_etag_304(client, mapdata):
+    tag = mapdata.headers["etag"]
+    assert "apartment" in tag and client.get("/api/map?kind=apartment", headers={"If-None-Match": tag}).status_code == 304
+
+
+def test_search_returns_regions_and_schools(client):
+    body = client.get("/api/complexes?q=송파").json()
+    assert {"gu": "송파구", "dong": None} in body["regions"] and "items" in body
+    with psycopg.connect(DB) as conn:
+        name = conn.execute("SELECT name FROM serving.school ORDER BY name LIMIT 1").fetchone()[0]
+    hits = client.get(f"/api/complexes?q={name[:4]}").json()["schools"]
+    assert any(h["name"] == name for h in hits) and len(hits) <= 5
+
+
+def test_school_search_joint_zone(client):
+    # 공동통학구역(배정 학교 둘) 단지는 두 학교 검색 모두에 나온다
+    with psycopg.connect(DB) as conn:
+        cid, names = conn.execute("""SELECT c.complex_id, c.assigned_school FROM serving.complex c WHERE c.assigned_school LIKE '%% · %%'
+            AND EXISTS (SELECT 1 FROM serving.area_version a JOIN serving.serving_current s USING (version, base_date) WHERE a.complex_id = c.complex_id)
+            ORDER BY 1 LIMIT 1""").fetchone()
+    for name in names.split(" · "):
+        body = client.get(f"/api/schools/{name}/complexes").json()
+        assert cid in body["complex_ids"] and body["school"]["name"] == name and body["zone_date"]
+    assert client.get("/api/schools/없는학교/complexes").status_code == 404
+
+
+def test_map_is_gzipped(client):
+    res = client.get("/api/map?kind=apartment", headers={"Accept-Encoding": "gzip"})
+    assert res.headers.get("content-encoding") == "gzip"
+
+
+def test_map_refreshes_when_same_version_is_rewritten(client):
+    # 같은 (판, 기준일)을 다시 쓰면(published_at 갱신) 지도 캐시 · ETag도 새로 — 패널은 새 값인데 지도만 옛 값이면 안 된다 (최종 검토 2026-12-06)
+    first = client.get("/api/map?kind=apartment")
+    cid, total = first.json()["complexes"][0][0], first.json()["complexes"][0][9]
+    with psycopg.connect(OWNER) as conn:
+        cur = conn.execute("SELECT version, base_date FROM serving.serving_current").fetchone()
+        old_pub = conn.execute("SELECT published_at FROM serving.model_version WHERE version = %s", (cur[0],)).fetchone()[0]
+        conn.execute("UPDATE serving.area_version SET total = total + 1 WHERE version = %s AND base_date = %s AND complex_id = %s AND is_default", (*cur, cid))
+        conn.execute("UPDATE serving.model_version SET published_at = published_at + interval '1 second' WHERE version = %s", (cur[0],))
+    try:
+        second = client.get("/api/map?kind=apartment", headers={"If-None-Match": first.headers["etag"]})
+        assert second.status_code == 200 and second.headers["etag"] != first.headers["etag"]
+        row = next(r for r in second.json()["complexes"] if r[0] == cid)
+        assert row[9] == total + 1
+    finally:
+        with psycopg.connect(OWNER) as conn:
+            conn.execute(
+                "UPDATE serving.area_version SET total = total - 1 WHERE version = %s AND base_date = %s AND complex_id = %s AND is_default", (*cur, cid)
+            )
+            conn.execute("UPDATE serving.model_version SET published_at = %s WHERE version = %s", (old_pub, cur[0]))
