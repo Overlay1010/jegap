@@ -1,0 +1,44 @@
+f2024H1 eval 462 train 2203
+f2024H2 eval 341 train 2625
+f2025H1 eval 375 train 3017
+f2025H2 eval 292 train 3356
+holdout2026H1 eval 332 train 3683
+         fold         cand  seed  train_n   n   mape  median  over20
+      f2024H1         base     0        0 462 11.952   8.284  13.636
+      f2024H1 rule_nb_half     0        0 462 14.505   9.816  20.346
+      f2024H1    resid_lgb    42     2203 462 12.334   8.560  14.719
+      f2024H1    resid_lgb    43     2203 462 12.229   8.323  14.502
+      f2024H1    resid_lgb    44     2203 462 12.318   8.537  15.368
+      f2024H2         base     0        0 341 10.398   7.786  13.490
+      f2024H2 rule_nb_half     0        0 341 12.535   9.451  17.595
+      f2024H2    resid_lgb    42     2625 341 10.706   8.705  14.370
+      f2024H2    resid_lgb    43     2625 341 10.569   8.224  12.903
+      f2024H2    resid_lgb    44     2625 341 10.541   8.158  13.783
+      f2025H1         base     0        0 375 10.660   8.582  13.333
+      f2025H1 rule_nb_half     0        0 375 13.519   9.589  20.267
+      f2025H1    resid_lgb    42     3017 375 11.763   9.641  14.933
+      f2025H1    resid_lgb    43     3017 375 11.804   9.407  15.200
+      f2025H1    resid_lgb    44     3017 375 11.778   9.609  15.733
+      f2025H2         base     0        0 292 12.097   9.268  18.151
+      f2025H2 rule_nb_half     0        0 292 14.333   9.837  25.685
+      f2025H2    resid_lgb    42     3356 292 12.819   9.836  20.890
+      f2025H2    resid_lgb    43     3356 292 12.550   9.824  18.493
+      f2025H2    resid_lgb    44     3356 292 12.836  10.014  20.548
+holdout2026H1         base     0        0 332 13.607   9.575  23.494
+holdout2026H1 rule_nb_half     0        0 332 16.611  11.412  28.916
+holdout2026H1    resid_lgb    42     3683 332 14.733  10.774  22.289
+holdout2026H1    resid_lgb    43     3683 332 14.839  11.501  26.205
+holdout2026H1    resid_lgb    44     3683 332 14.689  11.776  21.988
+{
+ "fold_mean_base": 11.277,
+ "fold_mean_cand": 11.854,
+ "gain_pp": -0.577,
+ "seed_spread_pp": 0.117,
+ "gain_ge_1pp": false,
+ "gain_ge_2x_spread": false,
+ "all_folds_not_worse": false,
+ "all_seeds_improve": false,
+ "holdout_not_worse": false,
+ "over20_not_up": false,
+ "adopt": false
+}
