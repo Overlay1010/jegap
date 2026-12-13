@@ -42,6 +42,7 @@ notebook/v2_5year_notebook/model/regression/v2_experiments/nb_feat.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/nb_neighbors.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/unit_feat.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/resid_feat.parquet
+notebook/v2_5year_notebook/model/regression/v2_experiments/land_feat.parquet
 
 # K-apt API 원본 응답 (단지별 JSON 3,415개, 05c_collect_kapt.py 재개용 캐시) — 합친 parquet만 커밋
 data/external/kapt/raw/
@@ -74,3 +75,6 @@ frontend/web/public/boundary/
 # Playwright 결과
 frontend/web/test-results/
 frontend/web/playwright-report/
+
+# README GIF 중간 프레임 (frontend/web/scripts/readme-shots.mjs)
+docs/images/frames/
