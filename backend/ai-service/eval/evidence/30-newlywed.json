@@ -7,51 +7,27 @@
    "value": "서울대림초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "0.0%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "1개"
+   "value": "전용 106㎡"
   }
  ],
  "facts": {
-  "area_m2": 106,
-  "areas": [
-   106
+  "check": [
+   "10세대로, 관리사무소 같은 전문 관리를 의무로 두는 규모(150세대 이상)가 아니라서 관리를 어떻게 하는지 확인하는 것이 좋습니다"
   ],
-  "assigned_school": "서울대림초등학교",
-  "assigned_school_m": 345,
-  "base_date": "2026-12-04",
   "complex": {
-   "built_year": 2003,
    "dong": "대방동",
    "gu": "동작구",
-   "households": 10,
    "name": "다울"
   },
-  "gu_sale_4w_pct": 0.0,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [
+   "아이가 생기면 배정되는 서울대림초등학교까지 345m"
   ],
-  "nearest_school": "서울대림초등학교",
-  "nearest_school_m": 345,
-  "station_exit_m": 376,
-  "tags": [
-   "소규모 단지",
-   "대형 위주",
-   "역 출입구 500m 이내"
+  "good": [
+   "역 출입구가 376m로 가깝습니다"
   ],
+  "space": "전용 106㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

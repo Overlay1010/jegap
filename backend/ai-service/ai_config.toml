@@ -3,6 +3,7 @@ model = "claude-haiku-5-5"
 effort = "low"            # 평가를 통과하는 가장 낮은 값부터 (v4-design 4-5)
 max_tokens = 4000
 timeout_s = 30
+newlywed_by_ai = false    # 2026-12-16: AI가 없는 장점을 덧붙여 서버 문장으로 (ai-design 4-3). AI 길은 자유 질문에서 다시 쓴다
 max_retries = 2           # SDK 기본 재시도만 (ai-design 6장)
 
 [limits]                  # v4-design 4-1 · 4-4, ai-design 4-4

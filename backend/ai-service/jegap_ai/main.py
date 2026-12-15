@@ -83,6 +83,9 @@ def answer(body: AnswerIn, request: Request):
     except Unavailable:
         store.log_call(body.question, pv, cfg.model, "error")
         return {"fallback": "error"}
+    if not cfg.newlywed_by_ai:
+        store.log_call(body.question, "", "server", "ok")
+        return {"text": evidence.newlywed_text(ev.facts), "chips": ev.chips, "cached": False, "version": ev.version, "base_date": ev.base_date}
     meta = {"prompt_version": pv, "version": ev.version, "base_date": ev.base_date}
     # ② 저장된 답 (한도 · 비용 없음)
     key = f"{ev.version}|{ev.base_date}|{body.complex_id}|{ev.pyeong}|{ev.floor}|{body.question}|{pv}|{cfg.model}"

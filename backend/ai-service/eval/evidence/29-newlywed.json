@@ -7,53 +7,26 @@
    "value": "서울방산초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "-1.4%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "1개"
+   "value": "전용 124㎡"
   }
  ],
  "facts": {
-  "area_m2": 124,
-  "areas": [
-   124
+  "check": [
+   "11세대로, 관리사무소 같은 전문 관리를 의무로 두는 규모(150세대 이상)가 아니라서 관리를 어떻게 하는지 확인하는 것이 좋습니다"
   ],
-  "assigned_school": "서울방산초등학교",
-  "assigned_school_m": 172,
-  "base_date": "2026-12-04",
   "complex": {
-   "built_year": 2004,
    "dong": "방이동",
    "gu": "송파구",
-   "households": 11,
    "name": "현대홈타운스위트102"
   },
-  "gu_sale_4w_pct": -1.4,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [],
+  "good": [
+   "역 출입구가 398m로 가깝습니다",
+   "아이가 생기면 배정되는 서울방산초등학교가 172m로 가깝습니다"
   ],
-  "nearest_school": "서울방산초등학교",
-  "nearest_school_m": 172,
-  "station_exit_m": 398,
-  "tags": [
-   "소규모 단지",
-   "대형 위주",
-   "역 출입구 500m 이내",
-   "배정 초등학교 300m 이내",
-   "학원가 인접"
-  ],
+  "space": "전용 124㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

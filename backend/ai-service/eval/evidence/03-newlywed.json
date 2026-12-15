@@ -7,51 +7,26 @@
    "value": "서울강빛초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "-0.0%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "2개"
+   "value": "전용 50㎡"
   }
  ],
  "facts": {
-  "area_m2": 50,
-  "areas": [
-   50,
-   60
-  ],
-  "assigned_school": "서울강빛초등학교",
-  "assigned_school_m": 570,
-  "base_date": "2026-12-04",
+  "check": [],
   "complex": {
-   "built_year": 2021,
    "dong": "강일동",
    "gu": "강동구",
-   "households": null,
    "name": "강동리버스트8단지"
   },
-  "gu_sale_4w_pct": -0.0,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [
+   "역 출입구까지 1,558m",
+   "아이가 생기면 배정되는 서울강빛초등학교까지 570m"
   ],
-  "nearest_school": "서울강빛초등학교",
-  "nearest_school_m": 570,
-  "station_exit_m": 1558,
-  "tags": [
-   "신축",
-   "소형 위주"
+  "good": [
+   "2021년에 지은 신축 단지입니다"
   ],
+  "space": "전용 50㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

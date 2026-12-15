@@ -7,55 +7,28 @@
    "value": "서울압구정초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "-1.3%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "4개"
+   "value": "전용 131㎡"
   }
  ],
  "facts": {
-  "area_m2": 131,
-  "areas": [
-   131,
-   161,
-   163,
-   196
+  "check": [
+   "1976년에 지어 재건축 연한이 된 단지라 집 안 상태를 직접 확인하는 것이 좋습니다",
+   "재건축이 추진 중이라 지금 어느 단계인지 확인하는 것이 좋습니다"
   ],
-  "assigned_school": "서울압구정초등학교",
-  "assigned_school_m": 294,
-  "base_date": "2026-12-04",
   "complex": {
-   "built_year": 1976,
    "dong": "압구정동",
    "gu": "강남구",
-   "households": 960,
    "name": "현대1차(12,13,21,22,31,32,33동)"
   },
-  "gu_sale_4w_pct": -1.3,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [
+   "역 출입구까지 556m"
   ],
-  "nearest_school": "서울압구정초등학교",
-  "nearest_school_m": 295,
-  "station_exit_m": 556,
-  "tags": [
-   "재건축 연한 도달",
-   "재건축 추진 중",
-   "대형 위주",
-   "배정 초등학교 300m 이내"
+  "good": [
+   "아이가 생기면 배정되는 서울압구정초등학교가 294m로 가깝습니다"
   ],
+  "space": "전용 131㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

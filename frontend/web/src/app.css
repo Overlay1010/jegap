@@ -147,7 +147,7 @@ button, input, select { font: inherit; color: inherit; }
 .ai-title { font-size: 16px; margin: 0 28px 4px 0; }
 .ai-open { width: 100%; margin: 6px 0 12px; }
 .ai-place { margin-top: 10px; }
-.ai-answer { line-height: 1.7; margin: 12px 0 6px; }
+.ai-answer { line-height: 1.7; margin: 12px 0 6px; white-space: pre-line; }
 .ai-chips .chip { font-size: 12px; }
 .votes { display: flex; gap: 8px; margin: 8px 0; } .votes .link { font-size: 18px; }
 .ai-notice { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }

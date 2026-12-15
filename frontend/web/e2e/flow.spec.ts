@@ -278,7 +278,7 @@ test('AI 패널 — 왜 이 가격 답과 근거 칩', async ({ page }) => {
   await page.getByRole('button', { name: T.qWhy }).click()
   await expect(page.locator('.ai-answer')).toContainText(aiAnswer.text)
   for (const c of aiAnswer.chips) await expect(page.locator('.ai-chips')).toContainText(`${c.label} ${c.value}`)
-  await expect(page.getByText(T.whyNotice, { exact: true })).toBeVisible()   // AI가 쓴 글이 아니다 — 안내에 'AI 답변'을 쓰지 않고 의견도 받지 않는다
+  await expect(page.getByText(T.serverNotice, { exact: true })).toBeVisible()   // AI가 쓴 글이 아니다 — 안내에 'AI 답변'을 쓰지 않고 의견도 받지 않는다
   await expect(page.locator('.votes')).toHaveCount(0)
   const body = sent.find((x) => x.path === '/api/ai/answer')!.body
   expect(body).toMatchObject({ complex_id: ids.helio, area: ids.area, question: 'why_price' })
@@ -336,18 +336,20 @@ test('직장 넣고 B → B 답 아래 통근 카드 · B 요청 본문에 직�
   await page.getByRole('button', { name: T.qNewlywed }).click()
   await expect(page.locator('.ai-answer')).toContainText(F('ai-newlywed').text)
   await expect(page.locator('.ai-answer ~ .commute')).toContainText(aiCommute.place_name)
+  await expect(page.locator('.votes')).toHaveCount(0)
+  await expect(page.getByText(T.serverNotice, { exact: true })).toBeVisible()
   const b = sent.find((x) => x.path === '/api/ai/answer' && x.body.question === 'newlywed')!.body
   expect(JSON.stringify(b)).not.toContain('판교')
 })
 
 test('좋아요를 누르면 feedback 요청 한 번', async ({ page }) => {
-  await openAi(page)
+  await openAi(page, { newlywed: 'ai-written' })   // AI가 쓴 답(answer_id 있음)에만 의견 버튼이 있다
   await page.getByRole('button', { name: T.qNewlywed }).click()
   await expect(page.getByText(T.aiNotice)).toBeVisible()
   await page.getByRole('button', { name: T.voteUp }).click()
   await expect(page.getByText(T.voteThanks)).toBeVisible()
   await expect(page.getByRole('button', { name: T.voteUp })).toHaveCount(0)   // 한 번 누르면 버튼이 사라져 두 번 보내지 않는다
-  expect(sent.filter((x) => x.path === '/api/ai/feedback')).toEqual([{ path: '/api/ai/feedback', body: { answer_id: F('ai-newlywed').answer_id, vote: 1 } }])
+  expect(sent.filter((x) => x.path === '/api/ai/feedback')).toEqual([{ path: '/api/ai/feedback', body: { answer_id: F('ai-written').answer_id, vote: 1 } }])
 })
 
 test('질문을 빨리 바꾸면 늦게 온 앞 질문 답이 화면을 덮지 않는다', async ({ page }) => {

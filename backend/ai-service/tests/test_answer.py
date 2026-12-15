@@ -6,6 +6,7 @@ import pytest
 from fake_analysis import Fake
 from fake_claude import FakeClaude
 from fastapi.testclient import TestClient
+from jegap_ai import config
 from jegap_ai.analysis import Analysis
 from jegap_ai.guard import allowed_numbers, unmatched_numbers
 from jegap_ai.main import app
@@ -24,6 +25,7 @@ def svc(store):
         app.state.client = FakeClaude("ok")
         app.state.tracer = None
         app.state.today = lambda: TODAY
+        app.state.cfg = dataclasses.replace(app.state.cfg, newlywed_by_ai=True)  # 지금은 꺼 둔 AI 길 — 자유 질문에서 다시 쓴다
         yield c
 
 
@@ -36,7 +38,7 @@ def _ask(c, body=None, ip="1.1.1.1"):
 
 def test_answer_ok(svc, store):
     r = _ask(svc)
-    assert r["cached"] is False and r["text"].startswith("배정 초등학교는") and r["chips"] and r["answer_id"]
+    assert r["cached"] is False and r["text"].startswith("신혼부부라면") and r["chips"] and r["answer_id"]
     assert (r["version"], r["base_date"]) == ("2026-12", "2026-12-04") and len(r["prompt_version"]) == 12
     assert [c["outcome"] for c in store.calls()] == ["ok"]
     day, month = store.spent(TODAY)
@@ -146,6 +148,17 @@ def test_analysis_error_falls_back(svc, store, fail):
 def test_why_price_analysis_error(svc, store):
     app.state.analysis = Analysis("http://analysis", transport=Fake("500").transport())
     assert _ask(svc, WHY) == {"fallback": "error"} and [c["outcome"] for c in store.calls()] == ["error"]
+
+
+def test_newlywed_is_server_text_by_default(svc, store):
+    """AI가 없는 장점을 덧붙여(평가 90개 중 4개) 서버 문장으로 — 사용자 결정 2026-12-16."""
+    app.state.cfg = config.load()
+    store.add_cost(TODAY, 0.19)  # AI 비용 상한에도 막히지 않는다
+    r = _ask(svc)
+    assert r["text"].startswith("신혼부부라면 이런 점이 맞습니다.") and [c["target"] for c in r["chips"]] == ["school", "fair"]
+    assert (r["version"], r["base_date"], r["cached"]) == ("2026-12", "2026-12-04", False) and "answer_id" not in r
+    assert app.state.client.calls == []
+    assert [(c["question"], c["model"], c["outcome"], float(c["cost_usd"])) for c in store.calls()] == [("newlywed", "server", "ok", 0.0)]
 
 
 def test_bad_question_422(svc):

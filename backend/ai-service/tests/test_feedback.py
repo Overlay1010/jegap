@@ -1,3 +1,4 @@
+import dataclasses
 import os
 
 import pytest
@@ -32,6 +33,7 @@ def svc(store):
         app.state.client = FakeClaude("ok")
         app.state.tracer = FakeTracer()
         app.state.today = lambda: TODAY
+        app.state.cfg = dataclasses.replace(app.state.cfg, newlywed_by_ai=True)
         yield c
 
 

@@ -7,62 +7,26 @@
    "value": "서울덕수초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "0.5%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "12개"
+   "value": "전용 14㎡"
   }
  ],
  "facts": {
-  "area_m2": 14,
-  "areas": [
-   14,
-   15,
-   18,
-   19,
-   20,
-   22,
-   23,
-   24,
-   27,
-   28,
-   32,
-   37
-  ],
-  "assigned_school": "서울덕수초등학교",
-  "assigned_school_m": 697,
-  "base_date": "2026-12-04",
+  "check": [],
   "complex": {
-   "built_year": 2020,
    "dong": "정동",
    "gu": "중구",
-   "households": 168,
    "name": "삼정아트테라스정동"
   },
-  "gu_sale_4w_pct": 0.5,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [
+   "아이가 생기면 배정되는 서울덕수초등학교까지 697m"
   ],
-  "nearest_school": "서울미동초등학교",
-  "nearest_school_m": 537,
-  "station_exit_m": 240,
-  "tags": [
-   "준신축",
-   "소형 위주",
-   "역 출입구 250m 이내"
+  "good": [
+   "역 출입구가 240m로 가깝습니다",
+   "2020년에 지은 준신축 단지입니다"
   ],
+  "space": "전용 14㎡는 정부 최저주거기준에서 부부 두 사람에게 필요한 최소 면적(26㎡)에 못 미칩니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

@@ -7,52 +7,25 @@
    "value": "서울남사초등학교"
   },
   {
-   "label": "구 최근 4주 집값 변화",
-   "target": "flow",
-   "value": "0.0%"
-  },
-  {
    "label": "평형",
    "target": "fair",
-   "value": "1개"
+   "value": "전용 18㎡"
   }
  ],
  "facts": {
-  "area_m2": 18,
-  "areas": [
-   18
-  ],
-  "assigned_school": "서울남사초등학교",
-  "assigned_school_m": 266,
-  "base_date": "2026-12-04",
+  "check": [],
   "complex": {
-   "built_year": 2026,
    "dong": "사당동",
    "gu": "동작구",
-   "households": 162,
    "name": "스타팰리스이수"
   },
-  "gu_sale_4w_pct": 0.0,
-  "gu_week": "2026-11-23",
-  "links": [
-   {
-    "name": "주택도시기금",
-    "url": "https://nhuf.molit.go.kr/"
-   },
-   {
-    "name": "청약홈",
-    "url": "https://www.applyhome.co.kr/"
-   }
+  "distance": [],
+  "good": [
+   "역 출입구가 104m로 가깝습니다",
+   "아이가 생기면 배정되는 서울남사초등학교가 266m로 가깝습니다",
+   "2026년에 지은 신축 단지입니다"
   ],
-  "nearest_school": "서울남사초등학교",
-  "nearest_school_m": 266,
-  "station_exit_m": 104,
-  "tags": [
-   "신축",
-   "소형 위주",
-   "역 출입구 250m 이내",
-   "배정 초등학교 300m 이내"
-  ],
+  "space": "전용 18㎡는 정부 최저주거기준에서 부부 두 사람에게 필요한 최소 면적(26㎡)에 못 미칩니다",
   "unknown": [
    "대규모 점포까지 거리",
    "학원 수",

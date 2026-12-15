@@ -1,7 +1,7 @@
 import pytest
 from fake_analysis import Fake
 from jegap_ai.analysis import Analysis, Unavailable
-from jegap_ai.evidence import asking_sentence, change_text, newlywed, why_price
+from jegap_ai.evidence import asking_sentence, change_text, newlywed, newlywed_text, space_sentence, why_price
 
 HELIO, REF = "11710-8865", "11710-13243"
 
@@ -60,15 +60,93 @@ def test_floor_defaults_to_middle():
     assert newlywed(_a(Fake()), HELIO, 85, None).floor == 18  # 35개 층의 가운데 (floors[35 // 2])
 
 
-def test_newlywed_facts_and_unknown():
-    ev = newlywed(_a(Fake()), HELIO, 85, None)
-    f = ev.facts
-    assert (f["assigned_school"], f["assigned_school_m"]) == ("서울가락초등학교", 293) and f["station_exit_m"] == 496
-    assert "대단지" in f["tags"] and 85 in f["areas"] and f["gu_sale_4w_pct"] == -1.4
-    assert f["unknown"] == ["대규모 점포까지 거리", "학원 수", "유치원", "어린이집", "소아과"]
-    assert [x["name"] for x in f["links"]] == ["주택도시기금", "청약홈"]
-    assert not any(k in str(f) for k in ("직장", "commute", "place"))
-    assert ev.question == "newlywed"
+def _newlywed(area=85, **complex_):
+    """헬리오시티 근거에서 단지 값만 바꿔 본다."""
+    a = _a(Fake())
+    prof = a.profile(HELIO)
+    prof["complex"] |= complex_
+    a.profile = lambda *_: prof
+    fair = a.fair_price(HELIO, 85) | {"area_m2": area}
+    a.fair_price = lambda *_: fair
+    return newlywed(a, HELIO, area, None)
+
+
+def test_newlywed_good_points():
+    ev = _newlywed()
+    assert ev.question == "newlywed" and ev.facts == {
+        "complex": {"name": "헬리오시티", "gu": "송파구", "dong": "가락동"},
+        "good": [
+            "역 출입구가 496m로 가깝습니다",
+            "아이가 생기면 배정되는 서울가락초등학교가 293m로 가깝습니다",
+            "2018년에 지은 준신축 단지입니다",
+        ],
+        "check": [],
+        "distance": [],
+        "space": "전용 85㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다",
+        "unknown": ["대규모 점포까지 거리", "학원 수", "유치원", "어린이집", "소아과"],
+    }
+    assert [(c["label"], c["value"], c["target"]) for c in ev.chips] == [("배정 초등학교", "서울가락초등학교", "school"), ("평형", "전용 85㎡", "fair")]
+
+
+def test_newlywed_check_points():
+    f = _newlywed(
+        42, station_exit_m=620.4, assigned_school_m=468.0, built_year=1994, households=120, tags="소규모 단지 · 재건축 연한 도달 · 재건축 추진 중"
+    ).facts
+    assert f["good"] == []
+    assert f["check"] == [
+        "1994년에 지어 재건축 연한이 된 단지라 집 안 상태를 직접 확인하는 것이 좋습니다",
+        "재건축이 추진 중이라 지금 어느 단계인지 확인하는 것이 좋습니다",
+        "120세대로, 관리사무소 같은 전문 관리를 의무로 두는 규모(150세대 이상)가 아니라서 관리를 어떻게 하는지 확인하는 것이 좋습니다",
+    ]
+    # 멀다고 단점으로 말하지 않는다 (사용자 결정 2026-12-16): 거리만
+    assert f["distance"] == ["역 출입구까지 620m", "아이가 생기면 배정되는 서울가락초등학교까지 468m"]
+
+
+@pytest.mark.parametrize("m,near", [(500.0, True), (500.4, False)])
+def test_newlywed_station_boundary(m, near):
+    f = _newlywed(station_exit_m=m).facts
+    assert any("역 출입구" in x for x in f["good"]) is near and any("역 출입구" in x for x in f["distance"]) is not near
+
+
+@pytest.mark.parametrize(
+    "area,tail",
+    [
+        (18, "부부 두 사람에게 필요한 최소 면적(26㎡)에 못 미칩니다"),
+        (26, "부부 두 사람에게 필요한 최소 면적(26㎡)과 비슷합니다"),
+        (30, "부부 두 사람에게 필요한 최소 면적(26㎡)은 넘고, 부부와 자녀 1명의 최소 면적(36㎡)에는 못 미칩니다"),
+        (36, "부부와 자녀 1명에게 필요한 최소 면적(36㎡)과 비슷합니다"),
+        (42, "부부와 자녀 1명에게 필요한 최소 면적(36㎡)은 넘고, 부부와 자녀 2명의 최소 면적(43㎡)에는 못 미칩니다"),
+        (43, "부부와 자녀 2명에게 필요한 최소 면적(43㎡)과 비슷합니다"),
+        (44, "부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다"),
+    ],
+)
+def test_space_sentence(area, tail):
+    assert space_sentence(area) == f"전용 {area}㎡는 정부 최저주거기준에서 {tail}"
+
+
+def test_newlywed_text():
+    assert newlywed_text(_newlywed().facts) == (
+        "신혼부부라면 이런 점이 맞습니다. 역 출입구가 496m로 가깝습니다. 아이가 생기면 배정되는 서울가락초등학교가 293m로 가깝습니다. "
+        "2018년에 지은 준신축 단지입니다.\n\n"
+        "전용 85㎡는 정부 최저주거기준에서 부부와 자녀 2명에게 필요한 최소 면적(43㎡)을 넘습니다.\n\n"
+        "대규모 점포까지 거리, 학원 수, 유치원, 어린이집, 소아과는 자료가 없습니다."
+    )
+
+
+def test_newlywed_text_without_good_points():
+    f = _newlywed(42, station_exit_m=1150.4, assigned_school_m=468.0, households=2174, built_year=1994, tags="대단지 · 재건축 연한 도달").facts
+    assert newlywed_text(f) == (
+        "지금 있는 자료에서는 신혼부부에게 맞는 점으로 꼽을 것이 없습니다.\n\n"
+        "계약 전에 확인해 보세요. 1994년에 지어 재건축 연한이 된 단지라 집 안 상태를 직접 확인하는 것이 좋습니다.\n\n"
+        "전용 42㎡는 정부 최저주거기준에서 부부와 자녀 1명에게 필요한 최소 면적(36㎡)은 넘고, 부부와 자녀 2명의 최소 면적(43㎡)에는 못 미칩니다. "
+        "거리는 역 출입구까지 1,150m, 아이가 생기면 배정되는 서울가락초등학교까지 468m입니다.\n\n"
+        "대규모 점포까지 거리, 학원 수, 유치원, 어린이집, 소아과는 자료가 없습니다."
+    )
+
+
+def test_newlywed_missing_values():
+    f = _newlywed(assigned_school=None, assigned_school_m=None, station_exit_m=None, households=None, built_year=None, tags="").facts
+    assert (f["good"], f["check"], f["distance"]) == ([], [], []) and f["unknown"][:2] == ["역 출입구까지 거리", "배정 초등학교"]
 
 
 def test_all_calls_record_false():

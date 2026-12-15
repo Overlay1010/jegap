@@ -55,6 +55,7 @@ def test_numbers_inside_evidence_strings_are_allowed():
 def test_banned_words_whole_list_words_only():
     assert banned_words("지금 사세요, 저평가입니다") == ["사세요", "저평가"]
     assert banned_words("비싸지 않은") == []
+    assert banned_words("아이가 생기면 좁을 수 있어 추천하지 않습니다") == ["추천", "좁"]  # 근거 없이 크기를 판단하는 말 (2026-12-16)
     assert banned_words("예상 거래가 범위 안입니다") == []
 
 

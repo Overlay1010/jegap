@@ -12,6 +12,7 @@ eq "첫 화면" "$(code /)" 200
 meta=$(curl -s -m 10 "$U/api/meta"); has "분석 API 기준일" "$meta" '"base_date":"2026-12-04"'
 has "지도 자료" "$(curl -s -m 20 "$U/api/map?kind=apartment" | head -c 400)" '"base_date":"2026-12-04"'
 has "왜 이 가격(서버 문장)" "$(why)" '"text":"계산에 쓴 마지막 거래는'
+has "신혼부부(서버 문장)" "$(curl -s -m 10 -X POST "$U/api/ai/answer" -H 'content-type: application/json' -d '{"complex_id":"11710-8865","area":85,"floor":18,"question":"newlywed"}')" '"text":"신혼부부라면 이런 점이 맞습니다'
 eq "API 문서가 밖에 안 보임" "$(code /docs) $(code /openapi.json)" "404 404"
 if [ "${RESTART:-0}" = 1 ]; then
   kubectl -n jegap delete pod --all --wait=true >/dev/null

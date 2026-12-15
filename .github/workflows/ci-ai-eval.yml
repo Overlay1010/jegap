@@ -4,15 +4,16 @@
 name: ci-ai-eval
 
 on:
-  push:
-    branches: [develop]
-    paths:
-      - "backend/ai-service/prompts/**"
-      - "backend/ai-service/ai_config.toml"
-      - "backend/ai-service/eval/**"
-      - "backend/ai-service/jegap_ai/llm.py"
-      - "backend/ai-service/jegap_ai/guard.py"
-      - ".github/workflows/ci-ai-eval.yml"
+  # 2026-12-16: 지금 서비스에는 AI가 쓰는 답이 없어 자동 실행을 껐다 (docs/ai-design.md 4-3). AI 답을 다시 켤 때 아래를 되살린다.
+  # push:
+  #   branches: [develop]
+  #   paths:
+  #     - "backend/ai-service/prompts/**"
+  #     - "backend/ai-service/ai_config.toml"
+  #     - "backend/ai-service/eval/**"
+  #     - "backend/ai-service/jegap_ai/llm.py"
+  #     - "backend/ai-service/jegap_ai/guard.py"
+  #     - ".github/workflows/ci-ai-eval.yml"
   workflow_dispatch:
 
 permissions:
