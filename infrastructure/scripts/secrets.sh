@@ -21,5 +21,6 @@ for p in JEGAP_API_DB_PASSWORD JEGAP_AI_DB_PASSWORD; do   # 접속 문자열에 
 done
 add JEGAP_API_DB "host=postgres dbname=jegap user=jegap_api password=$(env_val "$F" JEGAP_API_DB_PASSWORD)"
 add JEGAP_AI_DB "host=postgres dbname=jegap user=jegap_ai password=$(env_val "$F" JEGAP_AI_DB_PASSWORD)"
+kubectl get namespace "$NS" >/dev/null 2>&1 || kubectl create namespace "$NS"
 printf 'apiVersion: v1\nkind: Secret\nmetadata: { name: jegap-secrets, namespace: %s }\ndata:\n%s' "$NS" "$body" | kubectl apply -f -
 [ -z "$miss" ] || echo "넣지 않은 이름:$miss"

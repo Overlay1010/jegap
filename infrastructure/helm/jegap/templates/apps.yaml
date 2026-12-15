@@ -15,7 +15,7 @@ spec:
   strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # 새 파드가 준비될 때까지 옛 파드가 계속 낸다
   selector: { matchLabels: { app: {{ $name }} } }
   template:
-    metadata: { labels: { app: {{ $name }} } }
+    metadata: { labels: { app: {{ $name }} }, annotations: { secrets-rev: {{ $.Values.secretsRev | quote }} } }
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false

@@ -4,8 +4,9 @@ image:
   tag: ""          # 반드시 넘긴다 (git SHA). latest를 쓰지 않는다
   pullPolicy: IfNotPresent
 host: ""           # 비우면 모든 주소 (PC 예행)
+secretsRev: ""     # 비밀값의 판 번호 — 바뀌면 파드가 다시 뜬다 (deploy.sh가 넘김)
 tls:
-  issuer: ""       # cert-manager ClusterIssuer 이름. 비우면 http만
+  issuer: ""       # cert-manager ClusterIssuer 이름. 비우면 http만, 있으면 http를 https로 보낸다
 rateLimit:         # IP별, /api만. 화면 파일은 안 건다 — 첫 방문에 33개를 받고, 통신사 IP 하나를 여러 사람이 함께 쓴다
   perMinute: 500   # 빠른 정상 사용(5초마다 단지 하나) 분당 약 100번의 5배. 0이면 끔 (부하 시험 때)
   burst: 200

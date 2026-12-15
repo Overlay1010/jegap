@@ -20,3 +20,25 @@
 - DB 접속: 파이프라인 `jegap`(쓰기, `JEGAP_DB_PASSWORD`), API `jegap_api`(읽기 + `events_daily` · `judgment_events` 쓰기만, `JEGAP_API_DB_PASSWORD` — 파이프라인이 스키마를 만들 때 넣음). 다른 DB는 `JEGAP_DB` · `JEGAP_API_DB`(접속 문자열)
 - 메모리 (2026-12-02 실측, Windows 최대 작업 집합): 공시가격 호 단위 원본이 있으면 **5.3GiB**(원본 읽는 순간 — 공시 원본 2.1GiB · 전월세 원본 2.0GiB), 없으면(커밋된 중간 표, `sources.read(..., official_raw=False)`) **3.3GiB** — 두 경우 Feature는 같다. Feature 계산은 최대치를 올리지 않는다
 - 배포 때 (설계 web-design 5-3): 브이월드에 서비스 주소 등록 · 호출 한도 확인 (2026-12-06 시험에서는 요청 출처를 검사하지 않았음)
+
+# 데모 서버 배포 (계획 `docs/superpowers/plans/2026-12-15-deploy-demo.md`)
+
+PC의 Git Bash, 저장소 루트에서. 도구: terraform · helm · kubectl · ssh. 연습은 `bash infrastructure/tests/server.sh <git SHA>`(가짜 서버, 0원)
+
+| 단계 | 명령 | 비고 |
+|---|---|---|
+| 0. 이미지 | `gh workflow run images --ref develop` | 태그 = git SHA |
+| 1. 서버 | `cd infrastructure/terraform/aws` → `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 채움 → `terraform init` → `terraform plan` → **확인 뒤** `terraform apply` | **크레딧이 줄기 시작한다.** 출력 `ip` · `bucket` |
+| 2. 주소 | DuckDNS에 `ip` 넣기 · ODsay에 `ip` 등록 | 손으로 |
+| 3. 비밀값 파일 | `bash infrastructure/scripts/make-env-prod.sh` → `DISCORD_WEBHOOK_URL` 확인 | `.env.prod` (Git 제외). 잃어버리면 DB 비밀번호를 서버에서 다시 꺼내야 한다 |
+| 4. 설치 | `export SSH_OPTS="-i ~/.ssh/jegap" H=ubuntu@<ip>` → `bash infrastructure/scripts/server-up.sh $H s3://<bucket> .env.prod` | 약 2분 |
+| 5. 비밀값 | `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/secrets.sh .env.prod` | 값은 화면에 안 나온다 |
+| 6. 배포 | `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/deploy.sh <git SHA> <이름>.duckdns.org` | 처음에는 "DB가 비어 있습니다"가 정상 |
+| 7. 데이터 | `bash infrastructure/scripts/db-dump.sh /tmp/jegap.dump` → `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/db-load.sh /tmp/jegap.dump` | 처음 한 번 |
+| 8. 인증서 | 시험용 인증서가 `True`인지: `bash infrastructure/scripts/remote.sh $H kubectl -n jegap get certificate` → `ISSUER=letsencrypt`를 앞에 붙여 6을 다시 | 운영용은 실패 횟수 제한이 있다 |
+| 9. 확인 | `bash infrastructure/tests/cluster.sh https://<이름>.duckdns.org` | |
+
+- 새 버전: 0 → 6. 키를 바꿨을 때: 5 → 6 (파드가 알아서 다시 뜬다)
+- 되돌리기: `bash infrastructure/scripts/remote.sh $H helm rollback jegap -n jegap`
+- 가동 알림: 저장소 변수 `DEMO_URL`에 주소를 넣으면 `uptime`이 1시간마다 확인해 디스코드로 알린다. 서버를 일부러 끌 때는 비운다
+- 백업: 매일 04:00(한국 시간) `jegap-backup.timer`. 3번 모두 실패하면 디스코드로 알린다

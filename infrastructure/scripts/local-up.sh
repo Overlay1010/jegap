@@ -16,7 +16,6 @@ for _ in $(seq 1 60); do [[ "$(docker exec jegap-k3s kubectl get nodes 2>/dev/nu
 docker exec jegap-k3s cat /etc/rancher/k3s/k3s.yaml | sed 's/127.0.0.1:6443/127.0.0.1:16443/' > "$KUBECONFIG"
 docker save --platform linux/amd64 jegap-analysis:"$TAG" jegap-ai:"$TAG" jegap-web:"$TAG" | docker exec -i jegap-k3s ctr -n k8s.io images import - >/dev/null
 kubectl apply -f "$D/k3s/traefik-config.yaml"
-kubectl create namespace jegap
 E=$(mktemp); trap 'rm -f "$E"' EXIT
 for k in JEGAP_DB_PASSWORD JEGAP_API_DB_PASSWORD JEGAP_AI_DB_PASSWORD JEGAP_AI_IP_SALT; do echo "$k=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')"; done > "$E"
 ALLOW_MISSING=1 bash "$D/scripts/secrets.sh" "$E"

@@ -1,6 +1,8 @@
 [Unit]
 Description=JeGap DB 백업
 After=k3s.service
+# 끝내 실패하면 디스코드로 — 모르고 7일이 지나면 매일 백업이 다 사라진다
+OnFailure=jegap-alert.service
 # 실패하면 5분 뒤 다시, 모두 3번까지
 StartLimitIntervalSec=1h
 StartLimitBurst=3

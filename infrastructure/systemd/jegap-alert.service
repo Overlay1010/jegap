@@ -1,0 +1,6 @@
+[Unit]
+Description=JeGap 백업 실패 알림
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/jegap/alert.env
+ExecStart=/usr/bin/env bash /opt/jegap/scripts/alert.sh "제값 서버: 백업이 3번 모두 실패했습니다. 서버에서 journalctl -u jegap-backup 을 보세요."

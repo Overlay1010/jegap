@@ -1,0 +1,33 @@
+# 1시간마다 데모가 살아 있는지 보고, 아니면 디스코드로. 저장소 변수 DEMO_URL이 비어 있으면 쉰다 (서버를 일부러 끌 때 비운다)
+name: uptime
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: vars.DEMO_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 화면 · 데이터가 나오는지 (몇 분 끊긴 것은 넘어간다)
+        env:
+          URL: ${{ vars.DEMO_URL }}
+        run: |
+          for path in / /api/meta; do
+            curl -fsS -m 10 --retry 5 --retry-delay 20 --retry-all-errors -o /dev/null "$URL$path"
+          done
+      - name: 디스코드로 알림
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MSG: "제값 데모가 열리지 않습니다: ${{ vars.DEMO_URL }} — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: bash infrastructure/scripts/alert.sh "$MSG"

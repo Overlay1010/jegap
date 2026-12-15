@@ -1,5 +1,15 @@
 {{- /* 한도를 /api에만 걸려고 둘로 나눈다. 인증서는 web 쪽만 요청하고 둘이 같이 쓴다 */}}
 {{- $limit := gt (int .Values.rateLimit.perMinute) 0 }}
+{{- $https := list }}
+{{- if .Values.tls.issuer }}
+{{- $https = list (printf "%s-https-only@kubernetescrd" .Release.Namespace) }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: https-only }
+spec:
+  redirectScheme: { scheme: https, permanent: true }
+---
+{{- end }}
 {{- if $limit }}
 apiVersion: traefik.io/v1alpha1
 kind: Middleware
@@ -14,8 +24,10 @@ kind: Ingress
 metadata:
   name: {{ $part }}
   annotations:
-    {{- if and $limit (eq $part "api") }}
-    traefik.ingress.kubernetes.io/router.middlewares: {{ $.Release.Namespace }}-api-limit@kubernetescrd
+    {{- $mw := $https }}
+    {{- if and $limit (eq $part "api") }}{{ $mw = append $mw (printf "%s-api-limit@kubernetescrd" $.Release.Namespace) }}{{ end }}
+    {{- with $mw }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ join "," . }}
     {{- end }}
     {{- if and $.Values.tls.issuer (eq $part "web") }}
     cert-manager.io/cluster-issuer: {{ $.Values.tls.issuer }}

@@ -6,7 +6,7 @@
 
 **Architecture:** 서버 1대(AWS EC2) 위 k3s에 Helm 차트 하나(Postgres · analysis · ai · web)를 올린다. 같은 주소에서 Traefik이 `/api/ai` → ai, `/api` → analysis, 나머지 → web으로 나눈다. **1부는 전부 PC 안에서(0원) 예행하고, 2부에서만 AWS를 만든다** — 무료 크레딧이 계정을 만든 날부터 줄기 때문이다.
 
-**Tech Stack:** Docker · k3d(PC 예행) · k3s v1.37.3+k3s1 · Helm · Traefik(k3s 기본) · cert-manager + Let's Encrypt · Terraform · GitHub Actions · GHCR · k6.
+**Tech Stack:** Docker · k3s 컨테이너(PC 예행) · k3s v1.37.3+k3s1 · Helm · Traefik(k3s 기본) · cert-manager + Let's Encrypt · Terraform · GitHub Actions · GHCR · k6.
 
 **Spec:** [docs/v4-design.md](../../v4-design.md) 3-4 · 5장(5-0 ~ 5-10), 개인정보는 6-6 ④와 [docs/ai-design.md](../../ai-design.md) 8장.
 
@@ -23,7 +23,6 @@
 | **정함 (2026-12-15)** | 주소 = DuckDNS로 시작 | DuckDNS 무료 주소(`○○.duckdns.org`). `duckdns.org`는 공용 접미사 목록(2026-12-13판)에 있어 인증서 발급 한도를 다른 사람과 나누지 않는다. `sslip.io`는 목록에 없어 제외. 도메인을 사면 보기 좋지만 돈이 든다(연 1~2만 원대 추정). 무료 주소는 DuckDNS가 멈추면 같이 멈춘다 |
 | **정함 (2026-12-15)** | 접속 기록을 아예 남기지 않기 | 개인정보 안내는 "접속 기록 7일"이라고 쓴다. 남기지 않으면 가격 비교 기록과 IP를 이어 볼 길이 없다 → 안내에서 그 말을 뺀다 (Task 4). 대신 문제가 생겨도 누가 접속했는지 볼 수 없다 |
 | Task 6 | GitHub Secrets에 `VWORLD_API_KEY` 추가 | 지도 키. 빌드에 들어가고 브라우저에도 보인다(브이월드 방식) |
-| Task 6 뒤 | GitHub에서 패키지 3개(`jegap-analysis` · `jegap-ai` · `jegap-web`)를 **공개**로 바꾸기 | 처음에는 비공개로 올라가 서버가 못 받는다 |
 | Task 9 전 | AWS 계정 만들기(**무료 플랜**) · 2단계 인증 · 배포용 자격 증명을 PC에만 저장 | 카드 · 비밀번호 입력은 직접. 1부가 끝난 뒤에 만든다 |
 | Task 9 전 | DuckDNS 가입 · 주소 만들기 | 서버 IP를 넣는 것도 여기서 |
 | Task 10 | ODsay(lab.odsay.com)에 서버 IP 등록, 브이월드에 서비스 주소 등록 | 등록 전에는 통근 카드가 실패한다 |
@@ -72,7 +71,16 @@
 
 ---
 
-# 1부 — PC에서 예행 (0원)
+# 1부 — PC에서 예행 (0원) — 끝 (2026-12-15, `0922259`)
+
+> **실행하며 바꾼 것**
+> - k3d 대신 순수 k3s 컨테이너(`local-up.sh`): k3d가 CoreDNS 설정을 잃어 재시작 뒤 DNS가 안 떴다. 순수 k3s는 21~25초 뒤 정상. 아래 글의 k3d는 이것으로 읽는다
+> - `restore.sh`를 따로 만들지 않음: `db-load.sh`가 백업 파일도 그대로 넣는다
+> - IP로 만든 하루 한도 값은 새벽 백업 직전에 지운다: 앱만으로는 다음 요청이 올 때까지 남았다
+> - 매달 백업에서 가격 비교 기록을 뺀다: 12개월 보관 약속이 백업 때문에 약 24개월이 됐다
+> - 지도 응답을 압축해 담아 둠(`analysis-service`): p95 183 → 25ms
+> - 요청 한도는 `/api`에만: 분당 500 · 한꺼번에 200
+> - GHCR 이미지 3개는 처음부터 로그인 없이 받아진다 — 공개로 바꾸는 일은 필요 없었다
 
 ### Task 1: 서비스 이미지 2개 (analysis · ai)
 
@@ -84,16 +92,16 @@
 **Interfaces:**
 - Produces: 이미지 `jegap-analysis`(8000) · `jegap-ai`(8001), 빌드 위치는 저장소 루트. 환경 변수: analysis `JEGAP_API_DB`, ai `JEGAP_AI_DB` · `JEGAP_ANALYSIS_URL` · `JEGAP_AI_IP_SALT` · `ANTHROPIC_API_KEY` · `LANGFUSE_*` · `KAKAO_REST_API_KEY` · `ODSAY_API_KEY`
 
-- [ ] **Step 1:** `.gitignore`를 고치고 `git check-ignore .env.prod infrastructure/terraform/aws/terraform.tfstate` → 두 경로가 모두 출력되는지 본다
-- [ ] **Step 2: 실패하는 시험 쓰기** — `images.sh <이미지 태그>`가 확인할 것:
+- [x] **Step 1:** `.gitignore`를 고치고 `git check-ignore .env.prod infrastructure/terraform/aws/terraform.tfstate` → 두 경로가 모두 출력되는지 본다
+- [x] **Step 2: 실패하는 시험 쓰기** — `images.sh <이미지 태그>`가 확인할 것:
   - 로컬 Postgres에 붙여 `GET /api/meta` → 200, `"base_date":"2026-12-04"`
   - `POST /api/ai/answer` (`why_price`, `11710-8865`, 85, 18층) → `text`가 "계산에 쓴 마지막 거래는"으로 시작 (AI 호출 없음)
   - `ANTHROPIC_API_KEY` 없이 `newlywed` → `{"fallback":"limit"}`
   - 이미지 안에 `.env` · `data/` 없음, 실행 계정이 root가 아님, analysis에 `lightgbm` 없음
-- [ ] **Step 3:** 실행 → 이미지가 없어 실패
-- [ ] **Step 4: Dockerfile 쓰기** — `python:3.13-slim`, 작업 폴더 `/srv`, `uv sync --frozen --no-dev --package <이름>`(analysis는 위 8개 `--no-install-package`), 소스는 `/srv/backend/<서비스>/`. 실행:
+- [x] **Step 3:** 실행 → 이미지가 없어 실패
+- [x] **Step 4: Dockerfile 쓰기** — `python:3.13-slim`, 작업 폴더 `/srv`, `uv sync --frozen --no-dev --package <이름>`(analysis는 위 8개 `--no-install-package`), 소스는 `/srv/backend/<서비스>/`. 실행:
   `uvicorn … --host 0.0.0.0 --no-access-log --proxy-headers --forwarded-allow-ips 10.42.0.0/16` (k3s 파드 대역만 믿는다. `*`는 쓰지 않는다)
-- [ ] **Step 5:** 실행 → 모두 통과. 이미지 크기를 적어 둔다
+- [x] **Step 5:** 실행 → 모두 통과. 이미지 크기를 적어 둔다
 
 ### Task 2: 웹 이미지
 
@@ -104,10 +112,10 @@
 **Interfaces:**
 - Produces: 이미지 `jegap-web`(8080), 빌드 인자 `VITE_VWORLD_KEY`
 
-- [ ] **Step 1: 시험 추가** — `/` 200 · `/boundary/seoul_gu.geojson` 200 · 없는 파일 404 · `index.html`은 `Cache-Control: no-cache`, `/assets/*`는 1년 · nginx 접속 기록 꺼짐 · root 아님
-- [ ] **Step 2:** 실행 → 실패
-- [ ] **Step 3:** Node 24.21.0으로 빌드하고 `nginx-unprivileged`로 내보낸다. 빌드가 `data/external/boundary`를 복사하므로 `.dockerignore`에서 그 폴더를 연다
-- [ ] **Step 4:** 실행 → 통과
+- [x] **Step 1: 시험 추가** — `/` 200 · `/boundary/seoul_gu.geojson` 200 · 없는 파일 404 · `index.html`은 `Cache-Control: no-cache`, `/assets/*`는 1년 · nginx 접속 기록 꺼짐 · root 아님
+- [x] **Step 2:** 실행 → 실패
+- [x] **Step 3:** Node 24.21.0으로 빌드하고 `nginx-unprivileged`로 내보낸다. 빌드가 `data/external/boundary`를 복사하므로 `.dockerignore`에서 그 폴더를 연다
+- [x] **Step 4:** 실행 → 통과
 
 ### Task 3: Helm 차트 + PC 안 k3s에서 전체 켜기
 
@@ -119,12 +127,12 @@
 - Consumes: Task 1 · 2의 이미지와 환경 변수
 - Produces: 네임스페이스 `jegap`, 서비스 `postgres:5432` · `analysis:8000` · `ai:8001` · `web:8080`, 비밀값 `jegap-secrets`. `secrets.sh <env 파일>`은 값을 화면에 찍지 않고 빠진 이름이 있으면 실패한다
 
-- [ ] **Step 1: 시험 쓰기** — `cluster.sh <주소>`: 화면 200, `/api/meta` 200, `/api/ai/answer`(`why_price`) 문장, `/docs` · `/openapi.json`은 API 문서가 아님, 파드를 모두 지운 뒤 다시 떠도 `/api/meta` 값이 같음(데이터 유지)
-- [ ] **Step 2:** k3d 클러스터(k3s v1.37.3+k3s1)에서 실행 → 실패
-- [ ] **Step 3: 차트 쓰기** — 앱은 `RollingUpdate` · `maxUnavailable: 0`, 준비 확인은 analysis `/api/meta` · ai TCP 8001 · web `/`. Postgres는 StatefulSet + `local-path` 10Gi. 메모리 상한을 모든 파드에 둔다
-- [ ] **Step 4:** `helm upgrade --install` → 시험 통과 (DB는 Task 5 전이라 로컬 덤프를 손으로 넣는다)
-- [ ] **Step 5: 켜지지 않는 이미지 시험** — 없는 태그로 올린다 → 옛 파드가 계속 200, `helm rollback` 뒤 정상
-- [ ] **Step 6: 키 빠짐 시험** — AI · 카카오 · ODsay 키 없이 → "신혼부부" · 통근은 안내 문구, "왜 이 가격이에요?"와 단지 화면은 정상
+- [x] **Step 1: 시험 쓰기** — `cluster.sh <주소>`: 화면 200, `/api/meta` 200, `/api/ai/answer`(`why_price`) 문장, `/docs` · `/openapi.json`은 API 문서가 아님, 파드를 모두 지운 뒤 다시 떠도 `/api/meta` 값이 같음(데이터 유지)
+- [x] **Step 2:** k3d 클러스터(k3s v1.37.3+k3s1)에서 실행 → 실패
+- [x] **Step 3: 차트 쓰기** — 앱은 `RollingUpdate` · `maxUnavailable: 0`, 준비 확인은 analysis `/api/meta` · ai TCP 8001 · web `/`. Postgres는 StatefulSet + `local-path` 10Gi. 메모리 상한을 모든 파드에 둔다
+- [x] **Step 4:** `helm upgrade --install` → 시험 통과 (DB는 Task 5 전이라 로컬 덤프를 손으로 넣는다)
+- [x] **Step 5: 켜지지 않는 이미지 시험** — 없는 태그로 올린다 → 옛 파드가 계속 200, `helm rollback` 뒤 정상
+- [x] **Step 6: 키 빠짐 시험** — AI · 카카오 · ODsay 키 없이 → "신혼부부" · 통근은 안내 문구, "왜 이 가격이에요?"와 단지 화면은 정상
 
 ### Task 4: 사용자 IP와 접속 기록
 
@@ -136,13 +144,13 @@
 **Interfaces:**
 - Consumes: Task 3의 클러스터. 판정은 `ai.usage_daily`의 `ip:%` 키 수로 한다(원문 IP는 없음)
 
-- [ ] **Step 1: 시험 쓰기** — 통근 요청은 외부 API를 부르므로 카카오 · ODsay 키를 비우고 쓴다(0원, 횟수는 호출 전에 센다):
+- [x] **Step 1: 시험 쓰기** — 통근 요청은 외부 API를 부르므로 카카오 · ODsay 키를 비우고 쓴다(0원, 횟수는 호출 전에 센다):
   - 서로 다른 컨테이너 2개에서 요청 → 키 2개
   - 한 곳에서 `X-Forwarded-For: 1.2.3.4`를 꾸며 3번 요청 → 키가 늘지 않음
   - 단지 화면 · AI 요청 뒤 모든 파드와 Traefik 로그에 요청한 쪽 IP와 단지 번호가 없음
-- [ ] **Step 2:** 실행 → 실패하는지 본다(기본 설정에서는 모두 같은 IP로 보일 것으로 예상)
-- [ ] **Step 3:** Traefik 설정을 넣는다 → 통과. **k3d에서 통과해도 EC2에서 다시 한다**(앞단 구성이 다르다, Task 10)
-- [ ] **Step 4:** 문구를 바꾸고 웹 테스트(단위 14 · 브라우저 98)를 돌린다 → 통과
+- [x] **Step 2:** 실행 → 실패하는지 본다(기본 설정에서는 모두 같은 IP로 보일 것으로 예상)
+- [x] **Step 3:** Traefik 설정을 넣는다 → 통과. **k3d에서 통과해도 EC2에서 다시 한다**(앞단 구성이 다르다, Task 10)
+- [x] **Step 4:** 문구를 바꾸고 웹 테스트(단위 14 · 브라우저 98)를 돌린다 → 통과
 
 ### Task 5: 데이터 옮기기
 
@@ -153,9 +161,9 @@
 **Interfaces:**
 - Produces: `db-dump.sh <파일>`(`ai.*` · `judgment_events` · `events_daily`의 **내용**은 뺌), `db-load.sh <파일>`(계정 `jegap_api` · `jegap_ai`를 비밀값의 비밀번호로 먼저 만들고 되살린다. 이미 데이터가 있으면 멈춘다)
 
-- [ ] **Step 1: 시험 쓰기** — 빈 DB에 넣은 뒤: 표별 행 수가 원본과 같음, 시험 기록 0행, `jegap_api`로 조회 성공 · `serving.complex` 쓰기 거부 · `judgment_events` 쓰기 성공, `jegap_ai`로 `ai.call` 쓰기 성공 · `serving` 조회 거부, 두 번째 실행은 멈춤
-- [ ] **Step 2:** 실행 → 실패 → 스크립트를 쓰고 → 통과
-- [ ] **Step 3:** Task 3 클러스터를 새로 만들어 이 스크립트로 채우고 `cluster.sh` 통과
+- [x] **Step 1: 시험 쓰기** — 빈 DB에 넣은 뒤: 표별 행 수가 원본과 같음, 시험 기록 0행, `jegap_api`로 조회 성공 · `serving.complex` 쓰기 거부 · `judgment_events` 쓰기 성공, `jegap_ai`로 `ai.call` 쓰기 성공 · `serving` 조회 거부, 두 번째 실행은 멈춤
+- [x] **Step 2:** 실행 → 실패 → 스크립트를 쓰고 → 통과
+- [x] **Step 3:** Task 3 클러스터를 새로 만들어 이 스크립트로 채우고 `cluster.sh` 통과
 
 ### Task 6: 이미지 자동 빌드 · 올리기
 
@@ -165,19 +173,19 @@
 **Interfaces:**
 - Produces: `ghcr.io/overlay1010/jegap-{analysis,ai,web}:<git SHA>` (amd64 · arm64, 공개)
 
-- [ ] **Step 1:** 손으로 실행(`workflow_dispatch`)하는 작업으로 쓴다. x64 · arm64 러너에서 각각 빌드해 `images.sh`의 "DB 없이 되는 항목"을 돌리고 하나로 묶는다. `VWORLD_API_KEY`가 없으면 실패
-- [ ] **Step 2: 승인 뒤** 커밋 · push하고 한 번 실행 → 3개 이미지가 두 아키텍처로 올라감
-- [ ] **Step 3:** k3d에서 로컬 이미지 대신 GHCR 이미지로 `cluster.sh` 통과
+- [x] **Step 1:** 손으로 실행(`workflow_dispatch`)하는 작업으로 쓴다. x64 · arm64 러너에서 각각 빌드해 `images.sh`의 "DB 없이 되는 항목"을 돌리고 하나로 묶는다. `VWORLD_API_KEY`가 없으면 실패
+- [x] **Step 2: 승인 뒤** 커밋 · push하고 한 번 실행 → 3개 이미지가 두 아키텍처로 올라감
+- [x] **Step 3:** k3d에서 로컬 이미지 대신 GHCR 이미지로 `cluster.sh` 통과
 
 ### Task 7: 부하 시험 · 요청 한도
 
 **Files:**
 - Create: `infrastructure/k6/flow.js`, 차트에 Traefik `rateLimit` 미들웨어
 
-- [ ] **Step 1:** 첫 화면 → 검색 → 단지 → 가격 비교 한 번에 요청이 몇 개 나가는지 센다
-- [ ] **Step 2:** k6로 초당 10요청 5분 → p95 200ms 이하 · 실패 0. 이때 파드별 최대 메모리도 잰다(v4-design 5-1의 "앱 3개 약 0.5GiB"는 추정값)
-- [ ] **Step 3:** IP별 한도 = 정상 흐름 분당 요청 수의 5배로 걸고, 정상 흐름은 통과 · 넘기면 429인지 확인. AI 실제 답은 부르지 않는다
-- [ ] **Step 4:** 측정값을 `docs/v4-design.md` 3-4 · 5-1에 적는다
+- [x] **Step 1:** 첫 화면 → 검색 → 단지 → 가격 비교 한 번에 요청이 몇 개 나가는지 센다
+- [x] **Step 2:** k6로 초당 10요청 5분 → p95 200ms 이하 · 실패 0. 이때 파드별 최대 메모리도 잰다(v4-design 5-1의 "앱 3개 약 0.5GiB"는 추정값)
+- [x] **Step 3:** IP별 한도 = 정상 흐름 분당 요청 수의 5배로 걸고, 정상 흐름은 통과 · 넘기면 429인지 확인. AI 실제 답은 부르지 않는다
+- [x] **Step 4:** 측정값을 `docs/v4-design.md` 3-4 · 5-1에 적는다
 
 ### Task 8: 백업과 복구 시험
 
@@ -187,13 +195,19 @@
 **Interfaces:**
 - Produces: `backup.sh` — 전체 DB(사용자 기록 포함)를 `s3://<버킷>/daily/`와 매달 1일 `monthly/`로. 저장소 주소는 환경 변수라 Oracle에서도 같은 스크립트를 쓴다. 매일 04:00 KST
 
-- [ ] **Step 1:** PC에서는 파일 폴더로 내보내 시험한다: 가격 비교 기록 1건을 넣고 → 백업 → 클러스터 삭제 → 새로 만들기 → 복구 → 그 1건이 있고 `cluster.sh` 통과
-- [ ] **Step 2:** 걸린 시간을 `docs/v4-design.md` 5-4에 적는다
-- [ ] **Step 3: 1부 끝** — 전체 테스트 · 비밀값 스캔 · 문서 정리 뒤 사용자에게 보고. 말씀이 있으면 커밋 · push
+- [x] **Step 1:** PC에서는 파일 폴더로 내보내 시험한다: 가격 비교 기록 1건을 넣고 → 백업 → 클러스터 삭제 → 새로 만들기 → 복구 → 그 1건이 있고 `cluster.sh` 통과
+- [x] **Step 2:** 걸린 시간을 `docs/v4-design.md` 5-4에 적는다
+- [x] **Step 3: 1부 끝** — 전체 테스트 · 비밀값 스캔 · 문서 정리 뒤 사용자에게 보고. 말씀이 있으면 커밋 · push
 
 ---
 
 # 2부 — AWS에 올리기 (크레딧 사용, 시작 전 승인)
+
+> **계정 없이 하는 준비 — 끝 (2026-12-15, 0원).** 명령 순서는 `infrastructure/README.md`
+> - Terraform 코드 + 계정 없이 도는 시험(`terraform test`, 포트 · SSH · 파드가 서버 권한을 못 얻음 · 백업 보관 · 알림)
+> - 설치 · 터널 · 배포 · 알림 스크립트를 **가짜 서버**(SSH로 붙는 우분투 24.04 컨테이너)에서 전체 순서로 확인: `infrastructure/tests/server.sh`. 설치 약 2분, https 이동, 백업, 백업 실패 알림, 키 교체, 틀린 AI 키, 서버 재시작 21초
+> - 연습에서 찾아 고친 것: 터널용 SSH가 명령의 입력을 먹음 · 설치 스크립트가 마지막 줄에서 실패로 끝남
+> - 가짜 서버로 **확인 못 하는 것**: `terraform apply` 자체, Let's Encrypt 발급, S3에 올리는 권한, 사용자 IP, AWS 첫 부팅
 
 ### Task 9: 서버 만들기 (Terraform)
 
@@ -203,7 +217,7 @@
 **Interfaces:**
 - Produces: 고정 IP, SSH 접속, 백업 버킷 이름(출력값)
 
-- [ ] **Step 1: 코드 쓰기** — 서울, `m7i-flex.large`, Ubuntu 24.04 amd64, 암호화 디스크 30GB, 고정 IP, 보안 그룹(80 · 443 전체, 22는 `my_ip`), 비공개 버킷(daily 7일 · monthly 365일 뒤 삭제), 그 버킷에만 쓰는 서버 권한(키 없음), IMDSv2 강제, Budgets 메일 알림
+- [x] **Step 1: 코드 쓰기** — 서울, `m7i-flex.large`, Ubuntu 24.04 amd64, 암호화 디스크 30GB, 고정 IP, 보안 그룹(80 · 443 전체, 22는 `my_ip`), 비공개 버킷(daily 7일 · monthly 365일 뒤 삭제), 그 버킷에만 쓰는 서버 권한(키 없음), IMDSv2 강제, Budgets 메일 알림
 - [ ] **Step 2:** `terraform fmt -check` · `validate` · `plan` → 만들 목록과 예상 비용을 사용자에게 보인다
 - [ ] **Step 3: 승인 뒤** `apply`. 무료 플랜이 막는 자원이 있으면 유료로 바꾸지 말고 멈춰서 보고한다
 - [ ] **Step 4:** 밖에서 22 · 80 · 443만 열려 있고 6443 · 5432는 닫혀 있는지 확인
