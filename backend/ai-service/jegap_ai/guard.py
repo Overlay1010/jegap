@@ -7,7 +7,7 @@
 - 금액은 억 · 만을 만원으로 합치고(28억 4,939만 = 284939), km는 m로. 소수 표기는 허용 값을 그 자리수로 반올림해 같으면 통과, 정수는 정확히
 - %는 방향도 본다: 앞에 '-'가 있거나 뒤에 내려 · 하락 · 낮 · 빠지 · 줄면 음수, 올라 · 상승 · 높 · 더하면 양수 — 근거 값의 부호와 같아야 통과,
   방향 말이 없으면 크기만 본다
-- 빈칸 기호 ○가 남아 있으면 근거에 없는 숫자로 본다
+- 빈칸 기호 ○나 근거의 영어 칸 이름(area_m2)이 남아 있으면 근거에 없는 숫자로 본다
 (리뷰 지적 2026-12-14: 처음에는 값만 봐서 29층 · 31일 · 세대수 값으로 틀린 % · 연 · 거리가 통과했다)
 """
 
@@ -26,6 +26,7 @@ TOKEN = re.compile(rf"(-\s*)?({NUM})\s*(km|%|m(?![a-zA-Z²])|m²|개월|세대|�
 DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 WEEKS_KEY = re.compile(r"_(\d+)w(?:_|$)")
 BLANK = re.compile("○+")  # 지시문의 "○○구 · ○%"를 채우지 않고 옮겨 쓴 것
+FIELD = re.compile(r"[a-z]+_[a-z0-9_]+")  # 근거의 칸 이름을 그대로 쓴 것 (단지 · 학교 이름에는 밑줄이 없다)
 DOWN = re.compile(r"^\S{0,4}\s*(?:를|을)?\s*(?:내려|내렸|하락|낮|빠지|빠졌|줄|떨어|감소)")
 UP = re.compile(r"^\S{0,4}\s*(?:를|을)?\s*(?:올라|올랐|상승|높|더해|더하|더한|늘|증가)")
 
@@ -158,7 +159,9 @@ def _match(value: Decimal, mult: Decimal, places: int, allowed: list[Decimal]) -
 
 
 def unmatched_numbers(text: str, allowed: Allowed) -> list[str]:
-    """근거에 없는 숫자 표기와 안 채운 빈칸(○) 목록 (빈 목록 = 통과)."""
+    """근거에 없는 숫자 표기와 안 채운 빈칸(○) · 영어 칸 이름 목록 (빈 목록 = 통과)."""
+    names = FIELD.findall(text)
+    text = FIELD.sub(" ", text)  # area_m2의 2를 숫자로 읽지 않게
     al = {k: [Decimal(str(a)) for a in vs] for k, vs in allowed.items()}
     every = [a.copy_abs() for vs in al.values() for a in vs]
     bad = []
@@ -172,7 +175,7 @@ def unmatched_numbers(text: str, allowed: Allowed) -> list[str]:
             pool = al.get(kind, [])
         if not _match(value, mult, places, pool):
             bad.append(raw)
-    return bad + BLANK.findall(text)
+    return bad + BLANK.findall(text) + names
 
 
 @cache

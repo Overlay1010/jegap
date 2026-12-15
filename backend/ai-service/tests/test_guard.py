@@ -104,3 +104,10 @@ def test_blank_placeholder_is_not_a_number_in_evidence(text, bad):
 def test_prompts_have_no_blank_placeholder():
     # 지시문에 있으면 모델이 채우지 않고 옮겨 쓴다
     assert [p.name for p in PROMPTS.glob("*.md") if "○" in p.read_text(encoding="utf-8")] == []
+
+
+def test_field_name_is_rejected():
+    """근거의 칸 이름을 그대로 쓴 답 (첫 CI 평가 2026-12-15, 90개 중 1개)."""
+    al = allowed_numbers({"area_m2": 183})
+    assert unmatched_numbers("질문하신 area_m2 기준으로는 183㎡입니다.", al) == ["area_m2"]
+    assert unmatched_numbers("e편한세상 183㎡, 주택도시기금(nhuf.molit.go.kr)", al) == []
