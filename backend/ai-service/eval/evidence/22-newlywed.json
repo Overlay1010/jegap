@@ -1,0 +1,69 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울면동초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "1.1%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "2개"
+  }
+ ],
+ "facts": {
+  "area_m2": 60,
+  "areas": [
+   60,
+   85
+  ],
+  "assigned_school": "서울면동초등학교",
+  "assigned_school_m": 475,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 1993,
+   "dong": "면목동",
+   "gu": "중랑구",
+   "households": 122,
+   "name": "두산1"
+  },
+  "gu_sale_4w_pct": 1.1,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울면동초등학교",
+  "nearest_school_m": 475,
+  "station_exit_m": 394,
+  "tags": [
+   "소규모 단지",
+   "재건축 연한 도달",
+   "소형 위주",
+   "역 출입구 500m 이내"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 8,
+ "pyeong": 60,
+ "question": "newlywed",
+ "version": "2026-12"
+}

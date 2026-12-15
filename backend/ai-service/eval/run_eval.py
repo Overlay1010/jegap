@@ -7,7 +7,7 @@
 채점(답함 · 자연스러움 · 원인 단정)은 같은 모델에 judge.md로 묻는다. 숫자 · 금지 표현은 서비스와 같은 guard 함수.
 
 돈이 드는 실행이다: 사용자 승인 뒤에만 돌리고(--max-usd를 넘으면 멈춤), CI 게이트는 프롬프트 · 설정 · 평가 파일이 바뀐 push에서만.
-  uv run --no-sync python backend/ai-service/eval/run_eval.py --n 15 --repeat 3 --out <path>
+  uv run --no-sync python backend/ai-service/eval/run_eval.py --n 30 --repeat 3 --out <path>
 """
 
 from __future__ import annotations
@@ -156,7 +156,7 @@ def make_client():
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--items", type=Path, default=ITEMS)
-    ap.add_argument("--n", type=int, default=20)
+    ap.add_argument("--n", type=int, default=30)
     ap.add_argument("--repeat", type=int, default=3)
     ap.add_argument("--model", default=None)
     ap.add_argument("--max-usd", type=float, default=0.5)

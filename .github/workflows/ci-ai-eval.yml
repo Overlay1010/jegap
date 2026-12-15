@@ -1,4 +1,4 @@
-# AI 답 품질 게이트 (docs/ai-design.md 9-1 · v4-design 4-5). 돈이 든다 — 실제 Haiku로 15문항 × 3회 (추정 약 $0.03, 멈춤 $0.50).
+# AI 답 품질 게이트 (docs/ai-design.md 9-1 · v4-design 4-5). 돈이 든다 — 실제 Haiku로 30문항 × 3회 (추정 약 $0.05, 멈춤 $0.50).
 # 프롬프트 · 모델 설정 · 평가 세트 · 생성 · 검사 코드가 바뀐 push에서만 돈다. 근거는 eval/evidence/에 저장돼 DB · 분석 API가 필요 없다.
 # 저장소 설정 Secrets에 ANTHROPIC_API_KEY를 넣기 전에는 "키 없음"으로 실패한다 (eval/README.md).
 name: ci-ai-eval
@@ -41,10 +41,10 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           test -n "$ANTHROPIC_API_KEY" || { echo "키 없음 - 저장소 Secrets에 ANTHROPIC_API_KEY를 넣어 주세요"; exit 1; }
-      - name: 평가 (15문항 × 3회)
+      - name: 평가 (30문항 × 3회)
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: uv run --no-sync python eval/run_eval.py --n 15 --repeat 3 --max-usd 0.5 --out eval-result.json
+        run: uv run --no-sync python eval/run_eval.py --n 30 --repeat 3 --max-usd 0.5 --out eval-result.json
       - if: always()
         uses: actions/upload-artifact@v7
         with:

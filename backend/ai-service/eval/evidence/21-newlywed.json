@@ -1,0 +1,72 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울압구정초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "-1.3%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "4개"
+  }
+ ],
+ "facts": {
+  "area_m2": 145,
+  "areas": [
+   144,
+   145,
+   157,
+   197
+  ],
+  "assigned_school": "서울압구정초등학교",
+  "assigned_school_m": 264,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 1978,
+   "dong": "압구정동",
+   "gu": "강남구",
+   "households": 1340,
+   "name": "현대6차(78~81,83,84,86,87동)"
+  },
+  "gu_sale_4w_pct": -1.3,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울압구정초등학교",
+  "nearest_school_m": 264,
+  "station_exit_m": 218,
+  "tags": [
+   "대단지",
+   "재건축 연한 도달",
+   "대형 위주",
+   "역 출입구 250m 이내",
+   "배정 초등학교 300m 이내"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 8,
+ "pyeong": 145,
+ "question": "newlywed",
+ "version": "2026-12"
+}

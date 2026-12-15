@@ -1,0 +1,66 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울신곡초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "0.7%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "1개"
+  }
+ ],
+ "facts": {
+  "area_m2": 83,
+  "areas": [
+   83
+  ],
+  "assigned_school": "서울신곡초등학교",
+  "assigned_school_m": 484,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 2004,
+   "dong": "등촌동",
+   "gu": "강서구",
+   "households": 16,
+   "name": "정우아파트(570-11)"
+  },
+  "gu_sale_4w_pct": 0.7,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울신곡초등학교",
+  "nearest_school_m": 485,
+  "station_exit_m": 1173,
+  "tags": [
+   "소규모 단지",
+   "대형 위주"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 4,
+ "pyeong": 83,
+ "question": "newlywed",
+ "version": "2026-12"
+}

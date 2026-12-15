@@ -1,7 +1,7 @@
-"""평가 문항 만들기 (0원): 로컬 DB에서 단지 15곳을 고르고 로컬 분석 API(:8000)로 근거 묶음을 만들어 evidence/에 저장한다.
+"""평가 문항 만들기 (0원): 로컬 DB에서 단지 30곳을 고르고 로컬 분석 API(:8000)로 근거 묶음을 만들어 evidence/에 저장한다.
 평가 때는 이 파일만 읽어 분석 API · DB 없이 돈다. 판이 바뀌면 다시 만든다 (근거 숫자가 판마다 다르다).
 
-단지 15곳 = 비교 가능 고가 3 · 중저가 3 · 신축(2020년+) 3 · 100세대 미만 3 · 비교하기 어려운 집 3 (ai-design 9-1).
+단지 30곳 = 비교 가능 고가 6 · 중저가 6 · 신축(2020년+) 6 · 100세대 미만 6 · 비교하기 어려운 집 6 (ai-design 9-1).
 순서는 종류를 섞는다. "왜 이 가격이에요?"는 서버 문장이라 평가하지 않는다 (2026-12-15).
   uv run --no-sync python backend/ai-service/eval/build_items.py
 """
@@ -20,7 +20,7 @@ from jegap_pipeline import db
 HERE = Path(__file__).resolve().parent
 BASE = """SELECT a.complex_id, a.pyeong, c.households, c.built_year, a.total, a.judgeable
           FROM serving.area_version a JOIN serving.serving_current s USING (version, base_date) JOIN serving.complex c USING (complex_id)
-          WHERE a.is_default AND {where} ORDER BY {order} LIMIT 3"""
+          WHERE a.is_default AND {where} ORDER BY {order} LIMIT 6"""
 KINDS = {
     "고가": ("a.judgeable AND a.n1 >= 5", "a.total DESC"),
     "중저가": ("a.judgeable AND a.n1 >= 5 AND a.total < 80000", "md5(a.complex_id)"),
@@ -39,7 +39,7 @@ def pick() -> list[dict]:
             ]
             for k, (w, o) in KINDS.items()
         }
-    return [by[k][i] for i in range(3) for k in KINDS]  # 종류를 돌아가며
+    return [by[k][i] for i in range(6) for k in KINDS]  # 종류를 돌아가며
 
 
 def main() -> None:

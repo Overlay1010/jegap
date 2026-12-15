@@ -13,3 +13,18 @@
 {"id": "13-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11740-5199", "area": 60, "evidence": "evidence/13-newlywed.json"}
 {"id": "14-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11740-222", "area": 84, "evidence": "evidence/14-newlywed.json"}
 {"id": "15-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11620-4553", "area": 67, "evidence": "evidence/15-newlywed.json"}
+{"id": "16-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-472", "area": 145, "evidence": "evidence/16-newlywed.json"}
+{"id": "17-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11590-75", "area": 48, "evidence": "evidence/17-newlywed.json"}
+{"id": "18-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11440-6074", "area": 46, "evidence": "evidence/18-newlywed.json"}
+{"id": "19-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11500-6654", "area": 22, "evidence": "evidence/19-newlywed.json"}
+{"id": "20-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11500-5263", "area": 83, "evidence": "evidence/20-newlywed.json"}
+{"id": "21-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-420", "area": 145, "evidence": "evidence/21-newlywed.json"}
+{"id": "22-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11260-5", "area": 60, "evidence": "evidence/22-newlywed.json"}
+{"id": "23-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11530-4466", "area": 32, "evidence": "evidence/23-newlywed.json"}
+{"id": "24-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11650-835", "area": 108, "evidence": "evidence/24-newlywed.json"}
+{"id": "25-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11500-5256", "area": 53, "evidence": "evidence/25-newlywed.json"}
+{"id": "26-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-415", "area": 131, "evidence": "evidence/26-newlywed.json"}
+{"id": "27-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11320-40", "area": 60, "evidence": "evidence/27-newlywed.json"}
+{"id": "28-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11140-1361", "area": 14, "evidence": "evidence/28-newlywed.json"}
+{"id": "29-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11710-291", "area": 124, "evidence": "evidence/29-newlywed.json"}
+{"id": "30-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11590-113", "area": 106, "evidence": "evidence/30-newlywed.json"}
