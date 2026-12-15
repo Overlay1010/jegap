@@ -1,0 +1,136 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "target": "fair",
+   "value": "69억 515만"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "target": "trades",
+   "value": "5건"
+  },
+  {
+   "label": "구 집값 변화",
+   "target": "flow",
+   "value": "-1.3%"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "target": "similar",
+   "value": "3곳"
+  }
+ ],
+ "facts": {
+  "area_m2": 144,
+  "base_date": "2026-12-04",
+  "cancelled_count": 1,
+  "complex": {
+   "built_year": 1979,
+   "dong": "압구정동",
+   "gu": "강남구",
+   "households": 1340,
+   "name": "현대7차(73~77,82,85동)"
+  },
+  "explain": {
+   "adjusted_price": 661417,
+   "adjusted_price_text": "66억 1,417만",
+   "fair_price": 690515,
+   "fair_price_text": "69억 515만",
+   "index_change_pct": -1.3,
+   "last_contract_date": "2026-10-28",
+   "last_floor": 14,
+   "last_price": 670000,
+   "last_price_text": "67억",
+   "model_adjust_pct": 4.4
+  },
+  "fair_price": 690515,
+  "fair_price_text": "69억 515만",
+  "floor": 8,
+  "range": {
+   "high": 725362,
+   "high_text": "72억 5,362만",
+   "low": 635311,
+   "low_text": "63억 5,311만",
+   "meaning": "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+  },
+  "similar": [
+   {
+    "area_m2": 145,
+    "assigned_school": "서울압구정초등학교",
+    "built_year": 1978,
+    "households": 1340,
+    "name": "현대6차(78~81,83,84,86,87동)",
+    "rebuild_stage": "없음",
+    "station_exit_m": 218,
+    "value_per_3_3m2": 15003.4,
+    "value_per_3_3m2_text": "1억 5,003만"
+   },
+   {
+    "area_m2": 109,
+    "assigned_school": "서울신구초등학교",
+    "built_year": 1982,
+    "households": 600,
+    "name": "신현대9차",
+    "rebuild_stage": "없음",
+    "station_exit_m": 333,
+    "value_per_3_3m2": 17762.4,
+    "value_per_3_3m2_text": "1억 7,762만"
+   },
+   {
+    "area_m2": 108,
+    "assigned_school": "서울압구정초등학교",
+    "built_year": 1983,
+    "households": 234,
+    "name": "현대13차(208~211동)",
+    "rebuild_stage": "없음",
+    "station_exit_m": 346,
+    "value_per_3_3m2": 18625.3,
+    "value_per_3_3m2_text": "1억 8,625만"
+   }
+  ],
+  "trades": [
+   {
+    "contract_date": "2026-10-28",
+    "floor": 14,
+    "not_in_model": false,
+    "price": 670000,
+    "price_text": "67억"
+   },
+   {
+    "contract_date": "2026-07-06",
+    "floor": 10,
+    "not_in_model": false,
+    "price": 749000,
+    "price_text": "74억 9,000만"
+   },
+   {
+    "contract_date": "2026-05-23",
+    "floor": 6,
+    "not_in_model": false,
+    "price": 710000,
+    "price_text": "71억"
+   },
+   {
+    "contract_date": "2026-05-07",
+    "floor": 5,
+    "not_in_model": false,
+    "price": 710000,
+    "price_text": "71억"
+   },
+   {
+    "contract_date": "2026-02-20",
+    "floor": 1,
+    "not_in_model": false,
+    "price": 780000,
+    "price_text": "78억"
+   }
+  ]
+ },
+ "floor": 8,
+ "pyeong": 144,
+ "question": "why_price",
+ "stage": "none",
+ "version": "2026-12"
+}

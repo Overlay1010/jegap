@@ -7,6 +7,7 @@ import { area as areaText, parseAsking, won } from '../format.ts'
 import { href } from '../route.ts'
 import { Footer } from '../Footer.tsx'
 import { linkTo, Status, swap, useLoad } from '../load.tsx'
+import AiPanel from './AiPanel.tsx'
 
 type Props = { id: string; area?: number; floor?: number; onClose: () => void }
 
@@ -46,7 +47,7 @@ function ProfileHead({ p }: { p: Profile }) {
       </p>
       {c.tags && <ul className="tags">{c.tags.split(' · ').map((t) => <li key={t}>{t}</li>)}{c.rebuild_stage && <li>{c.rebuild_stage}</li>}</ul>}
       {/* 배정 초등학교 카드: 학구도 배정 학교를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04). 이름을 누르면 그 학교 배정 단지 */}
-      <div className="school-card">
+      <div className="school-card" id="cx-school">
         <span className="school-title">{T.schoolTitle}</span>
         {c.assigned_school && c.school_zone_date ? (
           <>
@@ -74,25 +75,38 @@ function AreaBody({ id, p, area, floor }: { id: string; p: Profile; area: number
       <div className="chips" role="group" aria-label={T.area}>
         {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x)}</button>)}
       </div>
-      {!fp.data ? <Status error={fp.error} reload={fp.reload} /> : <AreaDetail id={id} gu={p.complex.gu} f={fp.data} floor={floor} />}
+      {!fp.data ? <Status error={fp.error} reload={fp.reload} /> : <AreaDetail id={id} name={p.complex.name} gu={p.complex.gu} f={fp.data} floor={floor} />}
     </>
   )
 }
 
-function AreaDetail({ id, gu, f, floor }: { id: string; gu: string; f: FairPrice; floor?: number }) {
+function AreaDetail({ id, name, gu, f, floor }: { id: string; name: string; gu: string; f: FairPrice; floor?: number }) {
   const [fl, setFl] = useState<number | undefined>(floor && f.floors.some((r) => r.floor === floor) ? floor : undefined)
+  const [asking, setAsking] = useState<number | undefined>()   // 비교 결과가 보이는 호가만 AI에 넘긴다 (입력을 바꾸면 빠짐)
+  const [ai, setAi] = useState(false)
+  const aiButton = useRef<HTMLButtonElement>(null)
   const reason = f.floors.find((r) => !r.judgeable)?.reference_reason
+  const closeAi = (target?: string) => {
+    setAi(false)
+    // 근거 칩을 누르면 단지 패널의 그 칸으로, 그냥 닫으면 AI 버튼으로 초점을 돌려준다
+    requestAnimationFrame(() => {
+      const el = target ? document.getElementById(`cx-${target}`) : null
+      if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }) } else aiButton.current?.focus()
+    })
+  }
   return (
     <>
-      <div className="summary">
+      <div className="summary" id="cx-fair" tabIndex={-1}>
         <p className="muted">{T.fairOf(f.area_m2)}</p>
         <p className="big">{won(f.total)}</p>
         <p>{T.perPyeongAbout(won(f.value))}{reason && <span className="tag-ref"> {T.referenceTag}</span>}</p>
       </div>
       {reason && <p className="note">{reason}</p>}
       <FloorDrawing rows={f.floors} selected={fl} />
-      <JudgeForm id={id} gu={gu} area={f.area_m2} floors={f.floors} floor={fl} setFloor={setFl} />
+      <JudgeForm id={id} gu={gu} area={f.area_m2} floors={f.floors} floor={fl} setFloor={setFl} onJudged={setAsking} />
       <TradesList id={id} area={f.area_m2} />
+      <button ref={aiButton} className="primary ai-open" onClick={() => setAi(true)}>{T.aiOpen}</button>
+      {ai && <AiPanel id={id} name={name} area={f.area_m2} floor={fl} asking={asking} onClose={closeAi} />}
     </>
   )
 }
@@ -141,13 +155,16 @@ function FloorDrawing({ rows, selected }: { rows: FloorRow[]; selected?: number 
   )
 }
 
-function JudgeForm({ id, gu, area, floors, floor, setFloor }: { id: string; gu: string; area: number; floors: FloorRow[]; floor?: number; setFloor: (f: number) => void }) {
+type JudgeProps = { id: string; gu: string; area: number; floors: FloorRow[]; floor?: number; setFloor: (f: number) => void; onJudged: (asking?: number) => void }
+function JudgeForm({ id, gu, area, floors, floor, setFloor, onJudged }: JudgeProps) {
   const [text, setText] = useState('')
   const [result, setResult] = useState<{ key: string; r: Judgment } | null>(null)
   const [failed, setFailed] = useState(false)
   const asking = useMemo(() => parseAsking(text), [text])
   // 층은 기본값 없이 고르게 한다: 1층과 가운데 층의 예상 거래가 차이가 범위 반폭보다 큰 면적이 58.5% (2026-12-02 실측)
   const key = `${area}|${floor}|${asking}`   // 입력이 바뀌면 옛 결과 카드를 숨긴다
+  const shown = result?.key === key ? result.r.asking_price : undefined
+  useEffect(() => { onJudged(shown) }, [shown, onJudged])
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!asking || !floor) return
@@ -216,7 +233,7 @@ function TradesList({ id, area }: { id: string; area: number }) {
 
 function TradesView({ t }: { t: Trades }) {
   return (
-    <section className="card">
+    <section className="card" id="cx-trades" tabIndex={-1}>
       <h2>{T.tradesTitle}</h2>
       {t.trades.length === 0 ? <p>{T.tradesNone}</p> : (
         <ul className="list">
@@ -243,7 +260,7 @@ function FlowCard({ gu }: { gu: string }) {
   const w = d.weeks[0]
   const pct = (v: number | null) => (v == null ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
   return (
-    <section className="card">
+    <section className="card" id="cx-flow" tabIndex={-1}>
       <h2>{T.flowTitle(gu)}</h2>
       {w && (
         <>
@@ -273,7 +290,7 @@ function SimilarCard({ p }: { p: Profile }) {
   const [scope, setScope] = useState<'same_gu' | 'seoul'>('same_gu')
   const items = p.similar[scope]
   return (
-    <section className="card">
+    <section className="card" id="cx-similar" tabIndex={-1}>
       <h2>{T.similarTitle}</h2>
       <p className="muted small">{T.similarNote}</p>
       <div role="tablist" className="tabs">

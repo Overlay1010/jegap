@@ -1,0 +1,70 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울용산초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "0.0%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "2개"
+  }
+ ],
+ "facts": {
+  "area_m2": 54,
+  "areas": [
+   50,
+   54
+  ],
+  "assigned_school": "서울용산초등학교",
+  "assigned_school_m": 802,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 1993,
+   "dong": "한강로3가",
+   "gu": "용산구",
+   "households": 67,
+   "name": "전자타운한신(A)"
+  },
+  "gu_sale_4w_pct": 0.0,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울남정초등학교",
+  "nearest_school_m": 211,
+  "station_exit_m": 133,
+  "tags": [
+   "소규모 단지",
+   "재건축 연한 도달",
+   "소형 위주",
+   "역 출입구 250m 이내"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 4,
+ "pyeong": 54,
+ "question": "newlywed",
+ "stage": "none",
+ "version": "2026-12"
+}

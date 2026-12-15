@@ -1,0 +1,30 @@
+{
+ "answer_id": 7,
+ "text": "마지막 거래는 2026-10-31 29층의 28억 4,000만이었습니다. 그 뒤 구 집값이 1.4% 내려 이 값을 반영하면 27억 9,955만이 되고, 층과 단지 특성으로 1.8%를 더해 예상 거래가는 28억 4,939만입니다.",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "value": "28억 4,939만",
+   "target": "fair"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "value": "5건",
+   "target": "trades"
+  },
+  {
+   "label": "구 집값 변화",
+   "value": "-1.4%",
+   "target": "flow"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "value": "3곳",
+   "target": "similar"
+  }
+ ],
+ "cached": false,
+ "prompt_version": "abc123def456",
+ "version": "2026-12",
+ "base_date": "2026-12-04"
+}

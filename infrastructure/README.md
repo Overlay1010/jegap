@@ -4,13 +4,14 @@
 
 | 단계 | 명령 (저장소 루트 기준) | 시간 (2026-12-01 실측, 8코어 x64) |
 |---|---|---|
-| 0. 비밀번호 | 저장소 루트 `.env`(gitignore)에 `JEGAP_DB_PASSWORD=…` · `JEGAP_API_DB_PASSWORD=…` (아무 긴 무작위 값) | — |
+| 0. 비밀번호 | 저장소 루트 `.env`(gitignore)에 `JEGAP_DB_PASSWORD=…` · `JEGAP_API_DB_PASSWORD=…` · `JEGAP_AI_DB_PASSWORD=…` · `JEGAP_AI_IP_SALT=…` (아무 긴 무작위 값) | — |
 | 1. 서빙 DB | `docker compose --env-file .env -f infrastructure/compose.yaml up -d --wait` | 몇 초 (Postgres 17.12, 127.0.0.1:5432, 비밀번호 인증) |
 | 2. 패키지 | `uv sync --all-packages` (저장소 루트 `.venv`, 잠금 파일 `uv.lock` 그대로) · `cd frontend/web && npm install` | — |
 | 3. 일괄 예측 · 서빙 표 | `cd backend/pipeline && uv run python -m jegap_pipeline.run --day 2026-08-07` | 약 5분 (입력 표 114초 · 예측 · 범위 132초 · 단지 18초 · 쓰기 27초, 2026-12-02) |
 | 3b. 최신 판 (대신 쓸 때) | `cd backend/pipeline && uv run python -m jegap_pipeline.collect --day 2026-12-04` → `uv run python -m jegap_pipeline.monthly --day 2026-12-04` (`--no-publish`면 결과 파일만). 키는 `.env`(용도 주석) | 수집: 실거래 전부 다시 받기 포함 수십 분(구 × 월 호출, 끊기면 다시 실행하면 이어 받음). 계산: 첫 실행 약 25분(OOF용 재학습 4회 + 12월 모델), 모델이 `work/models/`에 있으면 약 6분 (2026-12-04) |
 | 4. API | `cd backend/analysis-service && uv run uvicorn app.main:app --port 8000` | — |
-| 5. 화면 | `cd frontend/web && npm run dev` → http://localhost:5173 (`/api`는 :8000으로 프록시, 다른 포트면 `JEGAP_API_URL=http://127.0.0.1:8001 npm run dev`). 배경지도 키는 루트 `.env`의 `VWORLD_API_KEY`(경계 수집과 같은 키, 빌드에 들어가 브라우저에 보임 — 브이월드 방식). 키가 없으면 경계만 그린 지도 | — |
+| 4b. AI 상담 | `cd backend/ai-service && uv run uvicorn jegap_ai.main:app --port 8001` — 분석 API(:8000)를 부른다(`JEGAP_ANALYSIS_URL`). 키는 루트 `.env`의 `ANTHROPIC_API_KEY` · `LANGFUSE_*` · `KAKAO_REST_API_KEY` · `ODSAY_API_KEY`(없으면 AI 버튼은 "한도 소진", 추적은 안 함). **실제 답은 돈이 든다** — 하루 상한 `ai_config.toml` | — |
+| 5. 화면 | `cd frontend/web && npm run dev` → http://localhost:5173 (`/api/ai`는 :8001, 나머지 `/api`는 :8000으로 프록시, 다른 포트면 `JEGAP_API_URL=http://127.0.0.1:8002 npm run dev` · `JEGAP_AI_URL`). 배경지도 키는 루트 `.env`의 `VWORLD_API_KEY`(경계 수집과 같은 키, 빌드에 들어가 브라우저에 보임 — 브이월드 방식). 키가 없으면 경계만 그린 지도 | — |
 
 - 기준일 2026-08-07(금요일): V2 저장 모델(2026-06 거래까지 학습)로 쓸 수 있는 판. 이 날짜는 '그날 공표분 원본 = 전체 원본'이 확인돼 있다 (apt-core `test_as_of_serving_month_equals_full_data`)
 - 최신 판: 입력은 수집 폴더 `work/collect/<기준일>/`(gitignore), 모델 · OOF는 `work/models/<버전>/` — 저장소 `data/`는 바꾸지 않는다 (설계 5-10 2-1 결과)

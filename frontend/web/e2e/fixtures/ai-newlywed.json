@@ -1,0 +1,15 @@
+{
+ "answer_id": 8,
+ "text": "배정 초등학교는 서울가락초등학교로 293m 거리입니다. 대규모 점포까지 거리, 학원 수, 유치원, 어린이집, 소아과는 자료가 없습니다.",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "value": "서울가락초등학교",
+   "target": "school"
+  }
+ ],
+ "cached": false,
+ "prompt_version": "abc123def456",
+ "version": "2026-12",
+ "base_date": "2026-12-04"
+}

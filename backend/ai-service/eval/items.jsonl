@@ -1,0 +1,30 @@
+{"id": "01-why_price", "question": "why_price", "kind": "고가", "complex_id": "11680-425", "area": 183, "asking": null, "evidence": "evidence/01-why_price.json"}
+{"id": "01-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-425", "area": 183, "asking": null, "evidence": "evidence/01-newlywed.json"}
+{"id": "02-why_price", "question": "why_price", "kind": "중저가", "complex_id": "11530-4350", "area": 60, "asking": 80234, "evidence": "evidence/02-why_price.json"}
+{"id": "02-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11530-4350", "area": 60, "asking": 80234, "evidence": "evidence/02-newlywed.json"}
+{"id": "03-why_price", "question": "why_price", "kind": "신축", "complex_id": "11740-4804", "area": 50, "asking": null, "evidence": "evidence/03-why_price.json"}
+{"id": "03-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11740-4804", "area": 50, "asking": null, "evidence": "evidence/03-newlywed.json"}
+{"id": "04-why_price", "question": "why_price", "kind": "100세대 미만", "complex_id": "11710-298", "area": 85, "asking": 179336, "evidence": "evidence/04-why_price.json"}
+{"id": "04-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11710-298", "area": 85, "asking": 179336, "evidence": "evidence/04-newlywed.json"}
+{"id": "05-why_price", "question": "why_price", "kind": "비교 어려움", "complex_id": "11590-6105", "area": 18, "asking": null, "evidence": "evidence/05-why_price.json"}
+{"id": "05-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11590-6105", "area": 18, "asking": null, "evidence": "evidence/05-newlywed.json"}
+{"id": "06-why_price", "question": "why_price", "kind": "고가", "complex_id": "11680-426", "area": 170, "asking": 890323, "evidence": "evidence/06-why_price.json"}
+{"id": "06-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-426", "area": 170, "asking": 890323, "evidence": "evidence/06-newlywed.json"}
+{"id": "07-why_price", "question": "why_price", "kind": "중저가", "complex_id": "11350-209", "area": 31, "asking": null, "evidence": "evidence/07-why_price.json"}
+{"id": "07-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11350-209", "area": 31, "asking": null, "evidence": "evidence/07-newlywed.json"}
+{"id": "08-why_price", "question": "why_price", "kind": "신축", "complex_id": "11230-4328", "area": 60, "asking": 145644, "evidence": "evidence/08-why_price.json"}
+{"id": "08-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11230-4328", "area": 60, "asking": 145644, "evidence": "evidence/08-newlywed.json"}
+{"id": "09-why_price", "question": "why_price", "kind": "100세대 미만", "complex_id": "11170-31", "area": 54, "asking": null, "evidence": "evidence/09-why_price.json"}
+{"id": "09-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11170-31", "area": 54, "asking": null, "evidence": "evidence/09-newlywed.json"}
+{"id": "10-why_price", "question": "why_price", "kind": "비교 어려움", "complex_id": "11545-171", "area": 56, "asking": null, "evidence": "evidence/10-why_price.json"}
+{"id": "10-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11545-171", "area": 56, "asking": null, "evidence": "evidence/10-newlywed.json"}
+{"id": "11-why_price", "question": "why_price", "kind": "고가", "complex_id": "11680-421", "area": 144, "asking": null, "evidence": "evidence/11-why_price.json"}
+{"id": "11-newlywed", "question": "newlywed", "kind": "고가", "complex_id": "11680-421", "area": 144, "asking": null, "evidence": "evidence/11-newlywed.json"}
+{"id": "12-why_price", "question": "why_price", "kind": "중저가", "complex_id": "11320-146", "area": 85, "asking": 63500, "evidence": "evidence/12-why_price.json"}
+{"id": "12-newlywed", "question": "newlywed", "kind": "중저가", "complex_id": "11320-146", "area": 85, "asking": 63500, "evidence": "evidence/12-newlywed.json"}
+{"id": "13-why_price", "question": "why_price", "kind": "신축", "complex_id": "11740-5199", "area": 60, "asking": null, "evidence": "evidence/13-why_price.json"}
+{"id": "13-newlywed", "question": "newlywed", "kind": "신축", "complex_id": "11740-5199", "area": 60, "asking": null, "evidence": "evidence/13-newlywed.json"}
+{"id": "14-why_price", "question": "why_price", "kind": "100세대 미만", "complex_id": "11740-222", "area": 84, "asking": 97506, "evidence": "evidence/14-why_price.json"}
+{"id": "14-newlywed", "question": "newlywed", "kind": "100세대 미만", "complex_id": "11740-222", "area": 84, "asking": 97506, "evidence": "evidence/14-newlywed.json"}
+{"id": "15-why_price", "question": "why_price", "kind": "비교 어려움", "complex_id": "11620-4553", "area": 67, "asking": null, "evidence": "evidence/15-why_price.json"}
+{"id": "15-newlywed", "question": "newlywed", "kind": "비교 어려움", "complex_id": "11620-4553", "area": 67, "asking": null, "evidence": "evidence/15-newlywed.json"}

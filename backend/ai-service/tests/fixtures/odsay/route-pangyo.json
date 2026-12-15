@@ -1,0 +1,62 @@
+{
+ "result": {
+  "searchType": 0,
+  "path": [
+   {
+    "pathType": 1,
+    "info": {
+     "totalTime": 42,
+     "payment": 1650,
+     "subwayTransitCount": 2,
+     "busTransitCount": 0,
+     "totalWalk": 610,
+     "firstStartStation": "송파",
+     "lastEndStation": "판교"
+    },
+    "subPath": [
+     {
+      "trafficType": 3,
+      "distance": 400,
+      "sectionTime": 6
+     },
+     {
+      "trafficType": 1,
+      "sectionTime": 8,
+      "stationCount": 4,
+      "lane": [
+       {
+        "name": "수도권 8호선",
+        "subwayCode": 8
+       }
+      ],
+      "startName": "송파",
+      "endName": "잠실"
+     },
+     {
+      "trafficType": 3,
+      "distance": 0,
+      "sectionTime": 0
+     },
+     {
+      "trafficType": 1,
+      "sectionTime": 25,
+      "stationCount": 6,
+      "lane": [
+       {
+        "name": "신분당선",
+        "subwayCode": 109
+       }
+      ],
+      "startName": "강남",
+      "endName": "판교"
+     },
+     {
+      "trafficType": 3,
+      "distance": 210,
+      "sectionTime": 3
+     }
+    ]
+   }
+  ]
+ }
+}

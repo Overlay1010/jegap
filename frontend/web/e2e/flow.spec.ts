@@ -10,7 +10,10 @@ const map = F('map'), fair = F('fair'), judge = F('judge')
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const EMPTY = { items: [], regions: [], schools: [] }
 
-async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok') {
+type Ai = { answer?: string; newlywed?: string; commute?: string; slowWhy?: number }
+let sent: { path: string; body: Record<string, unknown> }[] = []   // AI 요청 본문 (직장이 B 요청에 섞이지 않는지 보려고)
+
+async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
   await page.route('https://api.vworld.kr/**', (r) => (tiles === 'ok' ? r.fulfill({ body: PNG, contentType: 'image/png' }) : r.abort()))
   await page.route('**/api/**', (r) => {
     const u = new URL(r.request().url())
@@ -25,6 +28,16 @@ async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok') {
     if (p.startsWith('/api/regions/')) return json(F('flow'))
     if (p === '/api/judgments') return json(judge)
     if (p.startsWith('/api/schools/')) return json(F('school'))
+    if (p.startsWith('/api/ai/')) {
+      const body = JSON.parse(r.request().postData() ?? '{}')
+      sent.push({ path: p, body })
+      if (p === '/api/ai/answer' && body.question === 'why_price' && ai.slowWhy) {
+        return new Promise<void>((done) => setTimeout(() => r.fulfill({ json: F(ai.answer ?? 'ai-answer') }).then(done, done), ai.slowWhy))
+      }
+      if (p === '/api/ai/answer') return json(F(body.question === 'newlywed' ? (ai.newlywed ?? 'ai-newlywed') : (ai.answer ?? 'ai-answer')))
+      if (p === '/api/ai/commute') return json(F(ai.commute ?? 'ai-commute'))
+      if (p === '/api/ai/feedback') return json({ ok: true })
+    }
     return r.fulfill({ status: 404, json: { detail: 'not recorded' } })
   })
 }
@@ -32,6 +45,7 @@ async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok') {
 let errors: string[] = []
 test.beforeEach(async ({ page }) => {
   errors = []
+  sent = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
 })
@@ -39,7 +53,7 @@ test.afterEach(() => { expect(errors, '콘솔 오류 0').toEqual([]) })
 
 const wide = (page: Page) => (page.viewportSize()?.width ?? 0) >= 960
 
-test('첫 화면 → 지역 검색 → 단지 → 층 · 호가 → 결과 카드', async ({ page }) => {
+test('첫 화면 → 지역 검색 → 단지 → 층 · 매물 가격 → 결과 카드', async ({ page }) => {
   await fake(page)
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: T.homeTitle })).toBeVisible()
@@ -248,4 +262,98 @@ test('단지 패널의 배정 초등학교 카드', async ({ page }) => {
   await expect(card).toContainText(T.schoolNote(cx.school_zone_date))
   await card.getByRole('link', { name: cx.assigned_school }).click()
   await expect(page).toHaveURL(new RegExp(`#/school/${encodeURIComponent(cx.assigned_school)}$`))
+})
+
+// ---- S4 AI 상담 1단계 (docs/ai-design.md 4장) ----
+async function openAi(page: Page, ai: Ai = {}) {
+  await fake(page, 'ok', ai)
+  await page.goto(`/#/c/${ids.helio}?area=${ids.area}`)
+  await page.getByRole('button', { name: T.aiOpen }).click()
+  await expect(page.locator('.ai-panel')).toBeVisible()
+}
+const aiAnswer = F('ai-answer'), aiCommute = F('ai-commute')
+
+test('AI 패널 — 왜 이 가격 답과 근거 칩', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await expect(page.locator('.ai-answer')).toContainText(aiAnswer.text)
+  for (const c of aiAnswer.chips) await expect(page.locator('.ai-chips')).toContainText(`${c.label} ${c.value}`)
+  await expect(page.getByText(T.aiNotice)).toBeVisible()
+  const body = sent.find((x) => x.path === '/api/ai/answer')!.body
+  expect(body).toMatchObject({ complex_id: ids.helio, area: ids.area, question: 'why_price' })
+})
+
+test('한도 소진이면 안내 문구 · 단지 패널 숫자 그대로', async ({ page }) => {
+  await openAi(page, { answer: 'ai-limit' })
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await expect(page.locator('.ai-panel')).toContainText(T.aiLimit)
+  await expect(page.locator('.summary .big')).toHaveText(won(fair.total))
+})
+
+test('숫자 검사 실패 안내', async ({ page }) => {
+  await openAi(page, { answer: 'ai-check-failed' })
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await expect(page.locator('.ai-panel')).toContainText(T.aiFailed)
+})
+
+test('통근 카드 · 경로 없음 안내', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qCommute }).click()
+  await page.getByLabel(T.workplaceLabel).fill('판교역')
+  await page.getByRole('button', { name: T.workplaceOk }).click()
+  await expect(page.locator('.commute')).toContainText(aiCommute.place_name)
+  await expect(page.locator('.commute')).toContainText(T.commuteLine(42, 1, 9))
+  expect(sent.find((x) => x.path === '/api/ai/commute')!.body).toEqual({ complex_id: ids.helio, place: '판교역' })
+  await page.unroute('**/api/**')
+  await fake(page, 'ok', { commute: 'ai-no-route' })
+  await page.getByLabel(T.workplaceLabel).fill('송파역')
+  await page.getByRole('button', { name: T.workplaceOk }).click()
+  await expect(page.locator('.ai-panel')).toContainText(F('ai-no-route').message)
+})
+
+test('닫으면 단지 패널로 · 초점 돌아옴', async ({ page }) => {
+  await openAi(page)
+  await page.locator('.ai-panel').getByRole('button', { name: T.close }).click()
+  await expect(page.locator('.ai-panel')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: T.aiOpen })).toBeFocused()
+})
+
+test('근거 칩 → 단지 패널 그 칸', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await page.locator('.ai-chips').getByRole('button', { name: /같은 평형 최근 거래/ }).click()
+  await expect(page.locator('.ai-panel')).toHaveCount(0)
+  await expect(page.locator('#cx-trades')).toBeInViewport()
+})
+
+test('직장 넣고 B → B 답 아래 통근 카드 · B 요청 본문에 직장 없음', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qCommute }).click()
+  await page.getByLabel(T.workplaceLabel).fill('판교역')
+  await page.getByRole('button', { name: T.workplaceOk }).click()
+  await expect(page.locator('.commute')).toBeVisible()
+  await page.getByRole('button', { name: T.qNewlywed }).click()
+  await expect(page.locator('.ai-answer')).toContainText(F('ai-newlywed').text)
+  await expect(page.locator('.ai-answer ~ .commute')).toContainText(aiCommute.place_name)
+  const b = sent.find((x) => x.path === '/api/ai/answer' && x.body.question === 'newlywed')!.body
+  expect(JSON.stringify(b)).not.toContain('판교')
+})
+
+test('좋아요를 누르면 feedback 요청 한 번', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await page.getByRole('button', { name: T.voteUp }).click()
+  await expect(page.getByText(T.voteThanks)).toBeVisible()
+  await expect(page.getByRole('button', { name: T.voteUp })).toHaveCount(0)   // 한 번 누르면 버튼이 사라져 두 번 보내지 않는다
+  expect(sent.filter((x) => x.path === '/api/ai/feedback')).toEqual([{ path: '/api/ai/feedback', body: { answer_id: aiAnswer.answer_id, vote: 1 } }])
+})
+
+test('질문을 빨리 바꾸면 늦게 온 앞 질문 답이 화면을 덮지 않는다', async ({ page }) => {
+  await openAi(page, { slowWhy: 1500 })
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await page.getByRole('button', { name: T.qNewlywed }).click()
+  await expect(page.locator('.ai-answer')).toContainText(F('ai-newlywed').text)
+  await page.waitForTimeout(2000)   // 늦은 A 응답이 도착한 뒤
+  await expect(page.locator('.ai-answer')).toContainText(F('ai-newlywed').text)
+  await expect(page.getByRole('button', { name: T.qNewlywed })).toHaveClass(/on/)
 })

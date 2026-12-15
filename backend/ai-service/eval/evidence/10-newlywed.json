@@ -1,0 +1,70 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울금천초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "1.0%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "3개"
+  }
+ ],
+ "facts": {
+  "area_m2": 56,
+  "areas": [
+   56,
+   65,
+   67
+  ],
+  "assigned_school": "서울금천초등학교",
+  "assigned_school_m": 277,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 2004,
+   "dong": "시흥동",
+   "gu": "금천구",
+   "households": 15,
+   "name": "신화아파트(200-4)"
+  },
+  "gu_sale_4w_pct": 1.0,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울금천초등학교",
+  "nearest_school_m": 277,
+  "station_exit_m": 1499,
+  "tags": [
+   "소규모 단지",
+   "중형 위주",
+   "배정 초등학교 300m 이내"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 4,
+ "pyeong": 56,
+ "question": "newlywed",
+ "stage": "none",
+ "version": "2026-12"
+}

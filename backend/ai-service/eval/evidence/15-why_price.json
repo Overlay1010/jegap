@@ -1,0 +1,28 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "비교하기 어려운 이유",
+   "target": "fair",
+   "value": "이 평형은 최근 1년 거래가 없어 예상 거래가가 덜 정확해요"
+  }
+ ],
+ "facts": {
+  "area_m2": 67,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 2009,
+   "dong": "봉천동",
+   "gu": "관악구",
+   "households": 19,
+   "name": "에이스인헌"
+  },
+  "floor": 4,
+  "reference_reason": "이 평형은 최근 1년 거래가 없어 예상 거래가가 덜 정확해요"
+ },
+ "floor": 4,
+ "pyeong": 67,
+ "question": "why_price",
+ "stage": "none",
+ "version": "2026-12"
+}

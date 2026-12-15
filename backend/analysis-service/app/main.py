@@ -151,7 +151,7 @@ def _group_or_404(cur: dict, cid: str, area: float) -> dict:
 
 
 @app.get("/api/complexes/{cid}")
-def complex_profile(cid: str):
+def complex_profile(cid: str, record: bool = True):
     cur = current()
     cx = complex_or_404(cid)
     groups = _areas(cur, cid)
@@ -164,7 +164,8 @@ def complex_profile(cid: str):
     # 처음 보여 줄 평형 = 기준일 전 1년 해제 아닌 거래가 가장 많은 평형(같으면 5년 거래 수 · 최근 거래), 거래가 없으면 가장 작은 평형 (area_version).
     # 2026-12-02 실측은 평형으로 묶기 전(소수점 면적 단위) 값: 첫 화면 면적이 판정 가능한 단지 83.1% · 5년 기준 78.9% · 목록 가운데 67.6%
     default = next((k for k, g in groups.items() if g["is_default"]), None)
-    count_event("complex_view", cid)
+    if record:  # ai-service는 false로 불러 조회 수가 부풀지 않게 (ai-design 5장)
+        count_event("complex_view", cid)
     return {
         **cur,
         "complex": cx,
@@ -256,6 +257,7 @@ class JudgmentIn(BaseModel):
     floor: int = Field(ge=1, le=120)
     asking_price: int = Field(gt=0, lt=10_000_000, description="만원")
     session_id: str = Field(default_factory=lambda: secrets.token_hex(8), max_length=40)
+    record: bool = True  # false = 판정 기록 · 집계를 남기지 않는 조회 (ai-service, ai-design 5장)
 
 
 @app.post("/api/judgments")
@@ -304,6 +306,8 @@ def judge(body: JudgmentIn):
             "adjusted_price": row["last_price_adjusted"],
             "model_adjust_pct": (row["fair_price"] / row["last_price_adjusted"] - 1) * 100,
         }
+    if not body.record:
+        return out
     hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     with pool.connection() as conn:
         conn.execute(

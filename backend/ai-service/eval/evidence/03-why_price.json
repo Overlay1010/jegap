@@ -1,0 +1,136 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "target": "fair",
+   "value": "10억 4,136만"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "target": "trades",
+   "value": "5건"
+  },
+  {
+   "label": "구 집값 변화",
+   "target": "flow",
+   "value": "-0.0%"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "target": "similar",
+   "value": "3곳"
+  }
+ ],
+ "facts": {
+  "area_m2": 50,
+  "base_date": "2026-12-04",
+  "cancelled_count": 0,
+  "complex": {
+   "built_year": 2021,
+   "dong": "강일동",
+   "gu": "강동구",
+   "households": null,
+   "name": "강동리버스트8단지"
+  },
+  "explain": {
+   "adjusted_price": 100980,
+   "adjusted_price_text": "10억 980만",
+   "fair_price": 104136,
+   "fair_price_text": "10억 4,136만",
+   "index_change_pct": -0.0,
+   "last_contract_date": "2026-10-28",
+   "last_floor": 4,
+   "last_price": 101000,
+   "last_price_text": "10억 1,000만",
+   "model_adjust_pct": 3.1
+  },
+  "fair_price": 104136,
+  "fair_price_text": "10억 4,136만",
+  "floor": 12,
+  "range": {
+   "high": 112399,
+   "high_text": "11억 2,399만",
+   "low": 97723,
+   "low_text": "9억 7,723만",
+   "meaning": "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+  },
+  "similar": [
+   {
+    "area_m2": 50,
+    "assigned_school": "서울강빛초등학교",
+    "built_year": 2020,
+    "households": null,
+    "name": "강동리버스트4단지",
+    "rebuild_stage": "없음",
+    "station_exit_m": 1735,
+    "value_per_3_3m2": 6960.5,
+    "value_per_3_3m2_text": "6,960만"
+   },
+   {
+    "area_m2": 50,
+    "assigned_school": "서울강솔초등학교",
+    "built_year": 2021,
+    "households": 943,
+    "name": "강동리엔파크14단지",
+    "rebuild_stage": "없음",
+    "station_exit_m": 781,
+    "value_per_3_3m2": 6140.6,
+    "value_per_3_3m2_text": "6,141만"
+   },
+   {
+    "area_m2": 85,
+    "assigned_school": "서울강빛초등학교",
+    "built_year": 2023,
+    "households": null,
+    "name": "힐스테이트리슈빌강일",
+    "rebuild_stage": "없음",
+    "station_exit_m": 1789,
+    "value_per_3_3m2": 6097.1,
+    "value_per_3_3m2_text": "6,097만"
+   }
+  ],
+  "trades": [
+   {
+    "contract_date": "2026-10-28",
+    "floor": 4,
+    "not_in_model": false,
+    "price": 101000,
+    "price_text": "10억 1,000만"
+   },
+   {
+    "contract_date": "2026-09-15",
+    "floor": 4,
+    "not_in_model": false,
+    "price": 104500,
+    "price_text": "10억 4,500만"
+   },
+   {
+    "contract_date": "2026-08-28",
+    "floor": 18,
+    "not_in_model": false,
+    "price": 103800,
+    "price_text": "10억 3,800만"
+   },
+   {
+    "contract_date": "2026-08-08",
+    "floor": 4,
+    "not_in_model": false,
+    "price": 102000,
+    "price_text": "10억 2,000만"
+   },
+   {
+    "contract_date": "2026-08-01",
+    "floor": 6,
+    "not_in_model": false,
+    "price": 100000,
+    "price_text": "10억"
+   }
+  ]
+ },
+ "floor": 12,
+ "pyeong": 50,
+ "question": "why_price",
+ "stage": "none",
+ "version": "2026-12"
+}

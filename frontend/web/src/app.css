@@ -142,6 +142,17 @@ button, input, select { font: inherit; color: inherit; }
 .back { display: inline-block; margin-top: 4px; }
 
 /* 좁은 화면: 패널 = 아래 시트 (끌어 올리지 않아도 스크롤로 전체를 볼 수 있게 높이 60%) */
+/* AI 상담 (docs/ai-design.md 4-1): 단지 패널 위에 겹치는 패널 — 좁은 화면은 아래 .panel 규칙으로 아래 시트 */
+.ai-panel { z-index: 700; overflow-y: auto; padding: 18px 18px 12px; }
+.ai-title { font-size: 16px; margin: 0 28px 4px 0; }
+.ai-open { width: 100%; margin: 6px 0 12px; }
+.ai-place { margin-top: 10px; }
+.ai-answer { line-height: 1.7; margin: 12px 0 6px; }
+.ai-chips .chip { font-size: 12px; }
+.votes { display: flex; gap: 8px; margin: 8px 0; } .votes .link { font-size: 18px; }
+.ai-notice { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.commute { margin-top: 10px; }
+
 @media (max-width: 959px) {
   /* 휴대폰: 서울 전체가 폭 300px 남짓이라 구 · 동 말풍선을 작게, 단위 줄은 범례 제목으로 (겹치면 숨기므로 작을수록 많이 보임) */
   .pin.area { padding: 2px 6px 3px; border-radius: 8px; border-width: 1.5px; }

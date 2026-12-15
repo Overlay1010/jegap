@@ -386,3 +386,44 @@ def test_map_refreshes_when_same_version_is_rewritten(client):
                 "UPDATE serving.area_version SET total = total - 1 WHERE version = %s AND base_date = %s AND complex_id = %s AND is_default", (*cur, cid)
             )
             conn.execute("UPDATE serving.model_version SET published_at = %s WHERE version = %s", (old_pub, cur[0]))
+
+
+def _record_counts(cid: str) -> tuple[int, int, int]:
+    with psycopg.connect(OWNER) as conn:
+        ev = dict(
+            conn.execute(
+                "SELECT kind, coalesce(sum(count), 0) FROM serving.events_daily WHERE complex_id = %s AND kind IN ('complex_view', 'judgment') GROUP BY kind",
+                (cid,),
+            ).fetchall()
+        )
+        n = conn.execute("SELECT count(*) FROM serving.judgment_events WHERE complex_id = %s AND session_id = 'pytest'", (cid,)).fetchone()[0]
+    return int(ev.get("complex_view", 0)), int(ev.get("judgment", 0)), n
+
+
+def _judge_body(row, record=None):
+    body = {"complex_id": row["complex_id"], "area": float(row["area"]), "floor": row["floor"], "asking_price": row["fair"], "session_id": "pytest"}
+    return body if record is None else {**body, "record": record}
+
+
+def test_record_false_writes_nothing(client):
+    # ai-service가 같은 조회를 다시 불러도 판정 기록 · 조회 수가 부풀지 않게 (ai-design 5장)
+    row = _row(True)
+    cid = row["complex_id"]
+    plain_profile = client.get(f"/api/complexes/{cid}").json()
+    plain_judge = client.post("/api/judgments", json=_judge_body(row)).json()
+    before = _record_counts(cid)
+    quiet_profile = client.get(f"/api/complexes/{cid}?record=false")
+    quiet_judge = client.post("/api/judgments", json=_judge_body(row, False))
+    assert quiet_profile.status_code == quiet_judge.status_code == 200
+    assert quiet_profile.json() == plain_profile
+    assert quiet_judge.json() == plain_judge and quiet_judge.json()["explain"] is not None
+    assert _record_counts(cid) == before
+
+
+def test_record_default_still_writes(client):
+    row = _row(True)
+    cid = row["complex_id"]
+    v, j, n = _record_counts(cid)
+    client.get(f"/api/complexes/{cid}")
+    client.post("/api/judgments", json=_judge_body(row))
+    assert _record_counts(cid) == (v + 1, j + 1, n + 1)

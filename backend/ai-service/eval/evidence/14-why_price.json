@@ -1,0 +1,142 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "target": "fair",
+   "value": "9억 2,055만"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "target": "trades",
+   "value": "5건"
+  },
+  {
+   "label": "구 집값 변화",
+   "target": "flow",
+   "value": "4.2%"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "target": "similar",
+   "value": "3곳"
+  }
+ ],
+ "facts": {
+  "area_m2": 84,
+  "asking": {
+   "asking_price": 97506,
+   "asking_price_text": "9억 7,506만",
+   "diff_pct": 5.9,
+   "judgment": "in_range"
+  },
+  "base_date": "2026-12-04",
+  "cancelled_count": 0,
+  "complex": {
+   "built_year": 2003,
+   "dong": "길동",
+   "gu": "강동구",
+   "households": 78,
+   "name": "우림루미아트"
+  },
+  "explain": {
+   "adjusted_price": 88560,
+   "adjusted_price_text": "8억 8,560만",
+   "fair_price": 92055,
+   "fair_price_text": "9억 2,055만",
+   "index_change_pct": 4.2,
+   "last_contract_date": "2026-05-23",
+   "last_floor": 5,
+   "last_price": 85000,
+   "last_price_text": "8억 5,000만",
+   "model_adjust_pct": 3.9
+  },
+  "fair_price": 92055,
+  "fair_price_text": "9억 2,055만",
+  "floor": 7,
+  "range": {
+   "high": 99359,
+   "high_text": "9억 9,359만",
+   "low": 86386,
+   "low_text": "8억 6,386만",
+   "meaning": "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+  },
+  "similar": [
+   {
+    "area_m2": 81,
+    "assigned_school": "서울신명초등학교",
+    "built_year": 1999,
+    "households": 95,
+    "name": "신동아4",
+    "rebuild_stage": "없음",
+    "station_exit_m": 529,
+    "value_per_3_3m2": 3011.1,
+    "value_per_3_3m2_text": "3,011만"
+   },
+   {
+    "area_m2": 80,
+    "assigned_school": "서울천동초등학교",
+    "built_year": 2002,
+    "households": 31,
+    "name": "다성씨티아파트",
+    "rebuild_stage": "없음",
+    "station_exit_m": 355,
+    "value_per_3_3m2": 2915.9,
+    "value_per_3_3m2_text": "2,916만"
+   },
+   {
+    "area_m2": 61,
+    "assigned_school": "서울길동초등학교",
+    "built_year": 2006,
+    "households": 47,
+    "name": "SM해그린12차",
+    "rebuild_stage": "없음",
+    "station_exit_m": 578,
+    "value_per_3_3m2": 3845.0,
+    "value_per_3_3m2_text": "3,845만"
+   }
+  ],
+  "trades": [
+   {
+    "contract_date": "2026-05-23",
+    "floor": 5,
+    "not_in_model": false,
+    "price": 85000,
+    "price_text": "8억 5,000만"
+   },
+   {
+    "contract_date": "2026-04-22",
+    "floor": 4,
+    "not_in_model": false,
+    "price": 90000,
+    "price_text": "9억"
+   },
+   {
+    "contract_date": "2026-04-15",
+    "floor": 5,
+    "not_in_model": false,
+    "price": 80800,
+    "price_text": "8억 800만"
+   },
+   {
+    "contract_date": "2026-01-14",
+    "floor": 9,
+    "not_in_model": false,
+    "price": 82000,
+    "price_text": "8억 2,000만"
+   },
+   {
+    "contract_date": "2025-10-19",
+    "floor": 6,
+    "not_in_model": false,
+    "price": 72000,
+    "price_text": "7억 2,000만"
+   }
+  ]
+ },
+ "floor": 7,
+ "pyeong": 84,
+ "question": "why_price",
+ "stage": "in_range",
+ "version": "2026-12"
+}

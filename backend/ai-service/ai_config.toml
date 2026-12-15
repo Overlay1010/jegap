@@ -1,0 +1,27 @@
+# ai-service 설정 한 곳 (v4-design 7-4: 모델 · effort · 가격표 · 한도는 설정 파일, 바뀌면 CI 평가 게이트)
+model = "claude-haiku-5-5"
+effort = "low"            # 평가를 통과하는 가장 낮은 값부터 (v4-design 4-5)
+max_tokens = 4000
+timeout_s = 30
+max_retries = 2           # SDK 기본 재시도만 (ai-design 6장)
+
+[limits]                  # v4-design 4-1 · 4-4, ai-design 4-4
+daily_usd = 0.19
+monthly_usd = 5.7
+ip_daily = 63
+odsay_daily = 900
+
+# USD / 100만 토큰 (공식 가격, 2026-12-10 재확인). long_over: 프롬프트(캐시 포함)가 이 토큰 수를 넘으면 요청 전체가 long_multiplier배
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write = 0.125
+cache_read = 0.01
+output = 0.50
+long_over = 100000
+long_multiplier = 5
+
+[prices."claude-sonnet-5-5"]
+input = 2.00
+cache_write = 2.50
+cache_read = 0.10
+output = 10.00

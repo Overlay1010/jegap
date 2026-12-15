@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jegap-ai"
+version = "0.1.0"
+description = "JeGap ai-service (설계 docs/ai-design.md) — 버튼 답 · 통근 카드 · 한도 · 추적. 숫자는 분석 API에서만"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "psycopg[binary]==3.3.9",
+    "psycopg-pool==3.3.3",
+    "python-dotenv==1.2.3",
+    "anthropic==2.20.0",
+    "langfuse==5.3.0",
+]
+
+[dependency-groups]
+# jegap-pipeline: 테스트가 ai 스키마를 적용하고 비우는 파이프라인 계정 접속 정보 (분석 API 테스트와 같은 방식)
+dev = ["pytest>=8", "ruff>=0.17.6", "httpx2==2.12.0", "jegap-pipeline"]
+
+[tool.setuptools]
+packages = ["jegap_ai"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

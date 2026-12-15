@@ -1,0 +1,70 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "배정 초등학교",
+   "target": "school",
+   "value": "서울신명초등학교"
+  },
+  {
+   "label": "구 최근 4주 집값 변화",
+   "target": "flow",
+   "value": "-0.0%"
+  },
+  {
+   "label": "평형",
+   "target": "fair",
+   "value": "3개"
+  }
+ ],
+ "facts": {
+  "area_m2": 84,
+  "areas": [
+   81,
+   84,
+   85
+  ],
+  "assigned_school": "서울신명초등학교",
+  "assigned_school_m": 198,
+  "base_date": "2026-12-04",
+  "complex": {
+   "built_year": 2003,
+   "dong": "길동",
+   "gu": "강동구",
+   "households": 78,
+   "name": "우림루미아트"
+  },
+  "gu_sale_4w_pct": -0.0,
+  "gu_week": "2026-11-23",
+  "links": [
+   {
+    "name": "주택도시기금",
+    "url": "https://nhuf.molit.go.kr/"
+   },
+   {
+    "name": "청약홈",
+    "url": "https://www.applyhome.co.kr/"
+   }
+  ],
+  "nearest_school": "서울신명초등학교",
+  "nearest_school_m": 198,
+  "station_exit_m": 567,
+  "tags": [
+   "소규모 단지",
+   "중형 위주",
+   "배정 초등학교 300m 이내"
+  ],
+  "unknown": [
+   "대규모 점포까지 거리",
+   "학원 수",
+   "유치원",
+   "어린이집",
+   "소아과"
+  ]
+ },
+ "floor": 7,
+ "pyeong": 84,
+ "question": "newlywed",
+ "stage": "none",
+ "version": "2026-12"
+}

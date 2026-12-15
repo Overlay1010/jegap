@@ -1,0 +1,10 @@
+{
+ "text": "근거에 있는 사실만으로 설명합니다. 자세한 숫자는 단지 화면에서 보실 수 있어요.",
+ "stop_reason": "end_turn",
+ "usage": {
+  "input_tokens": 1800,
+  "output_tokens": 120,
+  "cache_read_input_tokens": 900,
+  "cache_creation_input_tokens": 0
+ }
+}

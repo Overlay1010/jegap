@@ -2,7 +2,7 @@
 # 잠금 파일(uv.lock) 하나로 고정해 개발 PC와 CI가 같은 버전을 쓴다. 노트북 환경(requirements.txt)과는 별개다.
 #   uv sync --all-packages     # 세 패키지 + 테스트 도구를 저장소 루트 .venv에 설치
 [tool.uv.workspace]
-members = ["packages/apt-core", "backend/pipeline", "backend/analysis-service"]
+members = ["packages/apt-core", "backend/pipeline", "backend/analysis-service", "backend/ai-service"]
 
 [tool.uv.sources]
 apt-core = { workspace = true }

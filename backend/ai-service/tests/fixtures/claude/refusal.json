@@ -1,0 +1,10 @@
+{
+ "text": "",
+ "stop_reason": "refusal",
+ "usage": {
+  "input_tokens": 1800,
+  "output_tokens": 5,
+  "cache_read_input_tokens": 900,
+  "cache_creation_input_tokens": 0
+ }
+}

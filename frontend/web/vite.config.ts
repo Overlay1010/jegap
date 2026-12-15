@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     define: { 'import.meta.env.VITE_VWORLD_KEY': JSON.stringify(env.VITE_VWORLD_KEY ?? env.VWORLD_API_KEY ?? '') },
-    server: { proxy: { '/api': env.JEGAP_API_URL ?? 'http://127.0.0.1:8000' } },   // 로컬 API 주소를 바꿀 때 JEGAP_API_URL
+    // 로컬 API 주소를 바꿀 때 JEGAP_API_URL · JEGAP_AI_URL. /api/ai를 /api보다 먼저 (ai-service :8001)
+    server: { proxy: { '/api/ai': env.JEGAP_AI_URL ?? 'http://127.0.0.1:8001', '/api': env.JEGAP_API_URL ?? 'http://127.0.0.1:8000' } },
   }
 })

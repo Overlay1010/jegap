@@ -1,0 +1,126 @@
+// AI 상담 1단계 (docs/ai-design.md 4장): 버튼 A · B는 ai-service가 근거로 쓴 글, C(통근)는 AI 없는 카드.
+// 단지 패널 위에 겹치는 오른쪽 패널(좁은 화면은 같은 클래스로 아래 시트). 숫자는 ai-service가 검사한 글 그대로 보여 준다.
+import { useEffect, useRef, useState } from 'react'
+import { api, type AiAnswer, type AiChip, type AiFallback, type AiQuestion, type Commute, type CommuteFallback } from '../api.ts'
+import { T } from '../copy.ts'
+import { area as areaText } from '../format.ts'
+
+type Props = { id: string; name: string; area: number; floor?: number; asking?: number; onClose: (chip?: AiChip['target']) => void }
+type Answer = { q: AiQuestion; r?: AiAnswer | AiFallback; failed?: boolean }
+type Card = { r?: Commute | CommuteFallback; failed?: boolean }
+const WORK = 'jegap_workplace'   // 같은 탭 안에서 다시 묻지 않게 — 서버 · 기록에는 남기지 않는다 (설계 4-4 · 8장)
+
+export default function AiPanel({ id, name, area, floor, asking, onClose }: Props) {
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const [askPlace, setAskPlace] = useState(false)
+  const [place, setPlace] = useState(() => sessionStorage.getItem(WORK) ?? '')
+  const [card, setCard] = useState<Card | null>(null)
+  const [voted, setVoted] = useState(false)
+  const title = useRef<HTMLHeadingElement>(null)
+  // 마지막으로 보낸 요청의 응답만 반영 — 질문을 빨리 바꾸면 늦게 온 앞 응답이 화면을 덮었다 (리뷰 I3)
+  const askSeq = useRef(0)
+  const cardSeq = useRef(0)
+  useEffect(() => { title.current?.focus() }, [])
+
+  const commute = (p: string) => {
+    const n = ++cardSeq.current
+    setCard({})
+    api.ai.commute({ complex_id: id, place: p }).then(
+      (r) => n === cardSeq.current && setCard({ r }),
+      () => n === cardSeq.current && setCard({ failed: true }),
+    )
+  }
+  const ask = (q: AiQuestion) => {
+    const n = ++askSeq.current
+    setAnswer({ q }); setVoted(false)
+    if (q === 'why_price') { cardSeq.current++; setCard(null) }
+    // 직장 정보는 B 요청에 넣지 않는다 — 넣었으면 B 답 아래에 통근 카드를 따로 (설계 4-3)
+    else if (sessionStorage.getItem(WORK)) commute(sessionStorage.getItem(WORK)!)
+    api.ai.answer({ complex_id: id, area, floor, asking_price: asking, question: q }).then(
+      (r) => n === askSeq.current && setAnswer({ q, r }),
+      () => n === askSeq.current && setAnswer({ q, failed: true }),
+    )
+  }
+  const submitPlace = (e: React.FormEvent) => {
+    e.preventDefault()
+    const p = place.trim()
+    if (!p) return
+    sessionStorage.setItem(WORK, p)
+    askSeq.current++
+    setAnswer(null)
+    commute(p)
+  }
+  const vote = (v: 1 | -1) => {
+    if (voted || !answer?.r || 'fallback' in answer.r) return
+    setVoted(true)
+    api.ai.feedback({ answer_id: answer.r.answer_id, vote: v }).catch(() => {})
+  }
+
+  return (
+    <aside className="panel panel-right ai-panel" aria-label={T.aiOpen}>
+      <button className="close" onClick={() => onClose()} aria-label={T.close}>×</button>
+      <h1 ref={title} tabIndex={-1} className="ai-title">{T.aiTitle(name, areaText(area))}</h1>
+      <div className="chips" role="group" aria-label={T.aiOpen}>
+        <button className={answer?.q === 'why_price' ? 'chip on' : 'chip'} onClick={() => ask('why_price')}>{T.qWhy}</button>
+        <button className={answer?.q === 'newlywed' ? 'chip on' : 'chip'} onClick={() => ask('newlywed')}>{T.qNewlywed}</button>
+        <button className={askPlace ? 'chip on' : 'chip'} onClick={() => setAskPlace(true)} aria-expanded={askPlace}>{T.qCommute}</button>
+      </div>
+      {askPlace && (
+        <form className="form ai-place" onSubmit={submitPlace}>
+          <label htmlFor="ai-place" className="label">{T.workplaceLabel}</label>
+          <input id="ai-place" value={place} maxLength={60} placeholder={T.workplacePlaceholder} onChange={(e) => setPlace(e.target.value)} />
+          <button type="submit" className="primary" disabled={!place.trim()}>{T.workplaceOk}</button>
+        </form>
+      )}
+      <div aria-live="polite">
+        {answer && <AnswerView a={answer} onChip={(t) => onClose(t)} />}
+        {answer?.r && !('fallback' in answer.r) && (
+          <div className="votes">
+            {voted ? <span className="muted small">{T.voteThanks}</span> : (
+              <>
+                <button className="link" onClick={() => vote(1)} aria-label={T.voteUp}>👍</button>
+                <button className="link" onClick={() => vote(-1)} aria-label={T.voteDown}>👎</button>
+              </>
+            )}
+          </div>
+        )}
+        {answer?.q === 'newlywed' && answer.r && !('fallback' in answer.r) && (
+          <p className="small">{T.linksTitle}: {T.links.map(([n, u], i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noreferrer">{n}</a></span>)}</p>
+        )}
+        {card && <CommuteView c={card} />}
+      </div>
+      <p className="muted small ai-notice">{T.aiNotice}</p>
+    </aside>
+  )
+}
+
+function AnswerView({ a, onChip }: { a: Answer; onChip: (t: AiChip['target']) => void }) {
+  if (a.failed) return <p role="alert">{T.aiFailed}</p>
+  if (!a.r) return <div className="skeleton" aria-busy="true" aria-label={T.loading}><i /><i /><i /></div>
+  if ('fallback' in a.r) return <p role="alert" className="note">{a.r.fallback === 'limit' ? T.aiLimit : T.aiFailed}</p>
+  return (
+    <>
+      <p className="ai-answer">{a.r.text}</p>
+      <div className="chips ai-chips" role="group" aria-label={T.aiChips}>
+        {a.r.chips.map((c) => <button key={c.label} className="chip" onClick={() => onChip(c.target)}>{c.label} {c.value}</button>)}
+      </div>
+    </>
+  )
+}
+
+function CommuteView({ c }: { c: Card }) {
+  if (c.failed) return <p role="alert" className="commute">{T.commuteError}</p>
+  if (!c.r) return <div className="skeleton" aria-busy="true" aria-label={T.loading}><i /><i /></div>
+  if ('fallback' in c.r) {
+    const m = { not_found: T.commuteNotFound, no_route: c.r.message ?? T.commuteError, limit: T.commuteLimit, error: T.commuteError }[c.r.fallback]
+    return <p role="alert" className="note">{m}</p>
+  }
+  return (
+    <div className="card commute">
+      <p><strong>{c.r.place_name}</strong> <span className="muted small">{c.r.address}</span></p>
+      <p>{T.commuteLine(c.r.minutes, c.r.transfers, c.r.walk_minutes)}</p>
+      {c.r.lines.length > 0 && <p className="muted small">{c.r.lines.join(' → ')}</p>}
+      <p className="muted small">{T.commuteNote}</p>
+    </div>
+  )
+}

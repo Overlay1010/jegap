@@ -1,0 +1,56 @@
+# ai-service (docs/ai-design.md 9-2). 분석 API · Claude · 카카오 · ODsay는 녹화 응답이라 비용 0, 일괄 예측도 돌리지 않는다.
+# 한도 · 답 저장 · 호출 기록은 Postgres ai 스키마라 DB만 띄운다 (스키마는 파이프라인 schema.sql).
+name: ci-ai-service
+
+on:
+  push:
+    branches: [develop]
+    paths:
+      - "backend/ai-service/**"
+      - "backend/pipeline/jegap_pipeline/schema.sql"
+      - "backend/pipeline/jegap_pipeline/serving.py"
+      - "uv.lock"
+      - "pyproject.toml"
+      - "ruff.toml"
+      - ".github/workflows/ci-ai-service.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-service-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12   # = infrastructure/compose.yaml
+        env:
+          POSTGRES_DB: jegap
+          POSTGRES_USER: jegap
+          POSTGRES_PASSWORD: ci-only-pipeline
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U jegap -d jegap" --health-interval 2s --health-retries 30
+    env:
+      # 이 작업 안에서만 사는 빈 DB의 임시 값 — 실제 비밀값이 아니다
+      JEGAP_DB_PASSWORD: ci-only-pipeline
+      JEGAP_AI_DB_PASSWORD: ci-only-ai
+      JEGAP_AI_IP_SALT: ci-only-salt
+    defaults:
+      run:
+        working-directory: backend/ai-service
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen   # 테스트 도구에 jegap-pipeline 포함 (스키마 적용)
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest -q -rfEs   # CI에서는 DB가 없으면 건너뛰지 않고 실패

@@ -24,6 +24,8 @@ def apply_schema(conn: psycopg.Connection) -> None:
     # API 계정 비밀번호는 저장소에 두지 않고 환경 변수에서 (5-3). 없으면 로그인할 수 없는 계정으로 남는다
     if pw := os.environ.get("JEGAP_API_DB_PASSWORD"):
         conn.execute(sql.SQL("ALTER ROLE jegap_api PASSWORD {}").format(sql.Literal(pw)))
+    if pw := os.environ.get("JEGAP_AI_DB_PASSWORD"):  # ai-service 계정 (ai-design 7장)
+        conn.execute(sql.SQL("ALTER ROLE jegap_ai PASSWORD {}").format(sql.Literal(pw)))
 
 
 def _nan_none(v):

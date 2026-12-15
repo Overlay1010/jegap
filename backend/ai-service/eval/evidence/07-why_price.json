@@ -1,0 +1,136 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "target": "fair",
+   "value": "3억 1,711만"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "target": "trades",
+   "value": "5건"
+  },
+  {
+   "label": "구 집값 변화",
+   "target": "flow",
+   "value": "1.5%"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "target": "similar",
+   "value": "3곳"
+  }
+ ],
+ "facts": {
+  "area_m2": 31,
+  "base_date": "2026-12-04",
+  "cancelled_count": 0,
+  "complex": {
+   "built_year": 2001,
+   "dong": "공릉동",
+   "gu": "노원구",
+   "households": 175,
+   "name": "풍림아파트B"
+  },
+  "explain": {
+   "adjusted_price": 32483,
+   "adjusted_price_text": "3억 2,483만",
+   "fair_price": 31711,
+   "fair_price_text": "3억 1,711만",
+   "index_change_pct": 1.5,
+   "last_contract_date": "2026-10-06",
+   "last_floor": 6,
+   "last_price": 32000,
+   "last_price_text": "3억 2,000만",
+   "model_adjust_pct": -2.4
+  },
+  "fair_price": 31711,
+  "fair_price_text": "3억 1,711만",
+  "floor": 10,
+  "range": {
+   "high": 35277,
+   "high_text": "3억 5,277만",
+   "low": 29466,
+   "low_text": "2억 9,466만",
+   "meaning": "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+  },
+  "similar": [
+   {
+    "area_m2": 40,
+    "assigned_school": "서울용원초등학교",
+    "built_year": 1994,
+    "households": 300,
+    "name": "시영2단지(라이프)아파트",
+    "rebuild_stage": "없음",
+    "station_exit_m": 531,
+    "value_per_3_3m2": 3901.8,
+    "value_per_3_3m2_text": "3,902만"
+   },
+   {
+    "area_m2": 50,
+    "assigned_school": "서울공연초등학교",
+    "built_year": 1994,
+    "households": 525,
+    "name": "삼익4단지아파트",
+    "rebuild_stage": "없음",
+    "station_exit_m": 390,
+    "value_per_3_3m2": 4029.1,
+    "value_per_3_3m2_text": "4,029만"
+   },
+   {
+    "area_m2": 50,
+    "assigned_school": "서울녹천초등학교",
+    "built_year": 1995,
+    "households": 713,
+    "name": "성원(사슴4)",
+    "rebuild_stage": "없음",
+    "station_exit_m": 470,
+    "value_per_3_3m2": 4331.4,
+    "value_per_3_3m2_text": "4,331만"
+   }
+  ],
+  "trades": [
+   {
+    "contract_date": "2026-11-13",
+    "floor": 10,
+    "not_in_model": true,
+    "price": 34000,
+    "price_text": "3억 4,000만"
+   },
+   {
+    "contract_date": "2026-11-13",
+    "floor": 5,
+    "not_in_model": true,
+    "price": 33000,
+    "price_text": "3억 3,000만"
+   },
+   {
+    "contract_date": "2026-11-10",
+    "floor": 13,
+    "not_in_model": true,
+    "price": 37000,
+    "price_text": "3억 7,000만"
+   },
+   {
+    "contract_date": "2026-10-06",
+    "floor": 6,
+    "not_in_model": false,
+    "price": 32000,
+    "price_text": "3억 2,000만"
+   },
+   {
+    "contract_date": "2026-08-14",
+    "floor": 14,
+    "not_in_model": false,
+    "price": 31800,
+    "price_text": "3억 1,800만"
+   }
+  ]
+ },
+ "floor": 10,
+ "pyeong": 31,
+ "question": "why_price",
+ "stage": "none",
+ "version": "2026-12"
+}

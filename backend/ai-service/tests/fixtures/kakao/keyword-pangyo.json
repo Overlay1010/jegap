@@ -1,0 +1,28 @@
+{
+ "documents": [
+  {
+   "address_name": "경기 성남시 분당구 백현동 19-2",
+   "category_group_code": "SW8",
+   "category_group_name": "지하철역",
+   "category_name": "교통,수송 > 지하철,전철 > 신분당선",
+   "distance": "",
+   "id": "21161059",
+   "phone": "031-8018-7750",
+   "place_name": "판교역 신분당선",
+   "place_url": "http://place.map.kakao.com/21161059",
+   "road_address_name": "경기 성남시 분당구 판교역로 지하 160",
+   "x": "127.11119782955879",
+   "y": "37.39477752734142"
+  }
+ ],
+ "meta": {
+  "is_end": false,
+  "pageable_count": 45,
+  "same_name": {
+   "keyword": "판교역",
+   "region": [],
+   "selected_region": ""
+  },
+  "total_count": 256
+ }
+}

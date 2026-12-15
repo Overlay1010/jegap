@@ -186,3 +186,73 @@ END $$;
 GRANT USAGE ON SCHEMA serving TO jegap_api;
 GRANT SELECT ON ALL TABLES IN SCHEMA serving TO jegap_api;
 GRANT INSERT, UPDATE ON serving.events_daily, serving.judgment_events TO jegap_api;
+
+-- AI 상담 (docs/ai-design.md 7장, 2026-12-14): 한도 · 답 저장 · 호출 기록 · 피드백. ai-service 전용 계정 jegap_ai만 쓴다 (serving 권한 없음)
+CREATE SCHEMA IF NOT EXISTS ai;
+CREATE TABLE IF NOT EXISTS ai.usage_daily (
+    day       date NOT NULL,
+    key       text NOT NULL,                       -- 'cost' · 'ip:<솔트 해시>' · 'odsay'
+    count     integer NOT NULL DEFAULT 0,
+    cost_usd  numeric(12, 6) NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, key)
+);
+CREATE TABLE IF NOT EXISTS ai.answer (            -- 같은 판 · 단지 · 평형 · 층 · 비교 단계 · 질문이면 다시 부르지 않는다
+    answer_id       bigserial PRIMARY KEY,
+    cache_key       text UNIQUE NOT NULL,
+    question        text NOT NULL,
+    text            text NOT NULL,
+    chips           jsonb NOT NULL,
+    prompt_version  text NOT NULL,
+    model           text NOT NULL,
+    trace_id        text,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS ai.call (              -- 호출마다 한 줄, 원문 없음
+    id                  bigserial PRIMARY KEY,
+    at                  timestamptz NOT NULL DEFAULT now(),
+    question            text NOT NULL,
+    prompt_version      text NOT NULL,
+    model               text NOT NULL,
+    outcome             text NOT NULL,            -- ok · cached · number_mismatch · banned · refusal · error · limit
+    cost_usd            numeric(12, 6) NOT NULL DEFAULT 0,
+    latency_ms          integer,
+    input_tokens        integer,
+    output_tokens       integer,
+    cache_read_tokens   integer,
+    cache_write_tokens  integer
+);
+CREATE TABLE IF NOT EXISTS ai.feedback (          -- 세션 id 없음
+    answer_id  bigint NOT NULL REFERENCES ai.answer,
+    vote       smallint NOT NULL CHECK (vote IN (1, -1)),
+    at         timestamptz NOT NULL DEFAULT now()
+);
+-- 하루 요약 (ai-design 7장): (날짜 · prompt_version · 모델 · 질문)별 호출 수 · 비용 · 지연 · 결과별 수 · 좋아요 / 싫어요
+CREATE OR REPLACE VIEW ai.daily_summary AS
+WITH c AS (
+    SELECT (at AT TIME ZONE 'Asia/Seoul')::date AS day, prompt_version, model, question,
+           count(*) AS calls, sum(cost_usd) AS cost_usd,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS latency_p50_ms,
+           percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS latency_p95_ms,
+           count(*) FILTER (WHERE outcome = 'ok') AS ok,
+           count(*) FILTER (WHERE outcome = 'cached') AS cached,
+           count(*) FILTER (WHERE outcome IN ('number_mismatch', 'banned')) AS check_failed,
+           count(*) FILTER (WHERE outcome IN ('refusal', 'error')) AS failed,
+           count(*) FILTER (WHERE outcome = 'limit') AS limited
+    FROM ai.call GROUP BY 1, 2, 3, 4
+), f AS (
+    SELECT (f.at AT TIME ZONE 'Asia/Seoul')::date AS day, a.prompt_version, a.model, a.question,
+           count(*) FILTER (WHERE f.vote = 1) AS up, count(*) FILTER (WHERE f.vote = -1) AS down
+    FROM ai.feedback f JOIN ai.answer a USING (answer_id) GROUP BY 1, 2, 3, 4
+)
+SELECT day, prompt_version, model, question,
+       coalesce(c.calls, 0) AS calls, coalesce(c.cost_usd, 0) AS cost_usd, c.latency_p50_ms, c.latency_p95_ms,
+       coalesce(c.ok, 0) AS ok, coalesce(c.cached, 0) AS cached, coalesce(c.check_failed, 0) AS check_failed,
+       coalesce(c.failed, 0) AS failed, coalesce(c.limited, 0) AS limited, coalesce(f.up, 0) AS up, coalesce(f.down, 0) AS down
+FROM c FULL JOIN f USING (day, prompt_version, model, question);
+
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'jegap_ai') THEN CREATE ROLE jegap_ai LOGIN; END IF;
+END $$;
+GRANT USAGE ON SCHEMA ai TO jegap_ai;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ai TO jegap_ai;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA ai TO jegap_ai;

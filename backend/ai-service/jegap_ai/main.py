@@ -1,0 +1,182 @@
+"""ai-service (docs/ai-design.md 5장). 버튼 답 · 통근 카드 · 피드백. 숫자는 분석 API에서만 받는다.
+
+배포에서는 인그레스 뒤라 uvicorn --proxy-headers로 실제 클라이언트 IP를 받는다 (배포 단계 몫).
+"""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from . import commute, config, evidence, llm, tracing
+from .analysis import Analysis, Unavailable
+from .guard import allowed_numbers, banned_words, unmatched_numbers
+from .store import Store, ip_key
+
+KST = timezone(timedelta(hours=9))  # 한국은 서머타임이 없다
+
+
+def seoul_today() -> date:
+    return datetime.now(KST).date()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    if not os.environ.get("JEGAP_AI_IP_SALT"):
+        raise RuntimeError("JEGAP_AI_IP_SALT가 없습니다 (.env 또는 Secret) — IP를 원문으로 셀 수 없어 서비스를 띄우지 않는다")
+    app.state.cfg = config.load()
+    own = app.state.store = Store()  # 테스트가 바꿔 끼워도 lifespan이 만든 것을 닫는다
+    app.state.analysis = Analysis()
+    app.state.today = seoul_today
+    app.state.tracer = tracing.make()
+    app.state.client = None
+    app.state.commute = commute.Commute()
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        import anthropic
+
+        app.state.client = anthropic.Anthropic(max_retries=app.state.cfg.max_retries, timeout=app.state.cfg.timeout_s)
+    yield
+    own.close()
+
+
+app = FastAPI(title="JeGap ai-service", lifespan=lifespan)
+
+
+class AnswerIn(BaseModel):
+    complex_id: str = Field(max_length=20)
+    area: float = Field(gt=0, lt=400)
+    floor: int | None = Field(default=None, ge=1, le=120)
+    asking_price: int | None = Field(default=None, gt=0, lt=10_000_000)
+    question: Literal["why_price", "newlywed"]
+
+
+def _trace(st, **kw) -> str | None:
+    """추적 실패는 답을 막지 않는다 (ai-design 7장 — 기록은 ai.call에 그대로 남는다)."""
+    try:
+        return st.tracer.record(**kw) if st.tracer else None
+    except Exception:
+        return None
+
+
+@app.post("/api/ai/answer")
+def answer(body: AnswerIn, request: Request):
+    st = request.app.state
+    cfg, store, today = st.cfg, st.store, st.today()
+    pv = config.prompt_version(body.question)
+    # ① 근거 묶음
+    try:
+        if body.question == "why_price":
+            ev = evidence.why_price(st.analysis, body.complex_id, body.area, body.floor, body.asking_price)
+        else:
+            ev = evidence.newlywed(st.analysis, body.complex_id, body.area, body.floor)
+    except Unavailable:
+        store.log_call(body.question, pv, cfg.model, "error")
+        return {"fallback": "error"}
+    meta = {"prompt_version": pv, "version": ev.version, "base_date": ev.base_date}
+    # ② 저장된 답 (한도 · 비용 없음)
+    # 호가 금액도 키에 — 답에 호가 · 차이 %가 들어가 단계만 같은 남의 답을 주면 숫자가 틀린다 (리뷰 C1, ai-design 6장 "단계만"을 고침)
+    asking = body.asking_price if body.question == "why_price" and body.asking_price else ""
+    key = f"{ev.version}|{ev.base_date}|{body.complex_id}|{ev.pyeong}|{ev.floor}|{ev.stage}|{asking}|{body.question}|{pv}|{cfg.model}"
+    if hit := store.get_answer(key):
+        store.log_call(body.question, pv, cfg.model, "cached")
+        return {"answer_id": hit["answer_id"], "text": hit["text"], "chips": hit["chips"], "cached": True, **meta}
+    # ③ 한도
+    store.drop_old_ip(today)
+    ipk = ip_key(request.client.host if request.client else "", today, os.environ["JEGAP_AI_IP_SALT"])
+    spent_day, spent_month = store.spent(today)
+    if spent_day >= cfg.daily_usd or spent_month >= cfg.monthly_usd or store.count(today, ipk) >= cfg.ip_daily or st.client is None:
+        store.log_call(body.question, pv, cfg.model, "limit")
+        return {"fallback": "limit"}
+    # ④ Claude
+    try:
+        reply = llm.generate(st.client, cfg, body.question, ev.facts)
+    except Exception:  # SDK 오류 · 시간 초과 — 재시도는 SDK 기본만 (ai-design 6장)
+        store.log_call(body.question, pv, cfg.model, "error")
+        return {"fallback": "error"}
+    # ⑤ 돈은 썼으므로 검사 전에 더한다
+    cost = config.cost_usd(reply.usage, cfg.prices[cfg.model])
+    store.add_cost(today, cost)
+    store.bump(today, ipk)
+    log = dict(cost_usd=cost, latency_ms=reply.latency_ms, usage=reply.usage)
+    trace = dict(question=body.question, prompt_version=pv, model=cfg.model, facts=ev.facts, text=reply.text, usage=reply.usage, cost_usd=cost)
+    if reply.stop_reason != "end_turn":
+        outcome = "refusal" if reply.stop_reason == "refusal" else "error"
+        if outcome == "refusal":
+            _trace(st, **trace, latency_ms=reply.latency_ms, outcome=outcome)
+        store.log_call(body.question, pv, cfg.model, outcome, **log)
+        return {"fallback": "error"}
+    # ⑥ 검사 (100%)
+    outcome = "ok"
+    if unmatched_numbers(reply.text, allowed_numbers(ev.facts)):
+        outcome = "number_mismatch"
+    elif banned_words(reply.text):
+        outcome = "banned"
+    trace_id = _trace(st, **trace, latency_ms=reply.latency_ms, outcome=outcome)
+    store.log_call(body.question, pv, cfg.model, outcome, **log)
+    if outcome != "ok":
+        return {"fallback": "check_failed"}
+    # ⑦ 저장
+    aid = store.put_answer(key, body.question, reply.text, ev.chips, pv, cfg.model, trace_id)
+    return {"answer_id": aid, "text": reply.text, "chips": ev.chips, "cached": False, **meta}
+
+
+class CommuteIn(BaseModel):
+    complex_id: str = Field(max_length=20)
+    place: str = Field(min_length=1, max_length=60)
+
+
+@app.post("/api/ai/commute")
+def commute_card(body: CommuteIn, request: Request):
+    """AI 없음 · 비용 0. 입력한 장소 · 좌표는 응답을 만든 뒤 버린다 (로그 · DB · 추적 없음, ai-design 8장)."""
+    st = request.app.state
+    today = st.today()
+    try:
+        cx = st.analysis.profile(body.complex_id)["complex"]
+        start = (float(cx["lon"]), float(cx["lat"]))
+    except (Unavailable, KeyError, TypeError, ValueError):
+        return {"fallback": "error"}
+    # 한도는 카카오 · ODsay를 부르기 전에 (리뷰 I2): ODsay 하루 900, IP별 하루는 답과 같은 수를 따로 센다 ("ip:c:" — 하루 지나면 지움)
+    st.store.drop_old_ip(today)
+    ipk = "ip:c:" + ip_key(request.client.host if request.client else "", today, os.environ["JEGAP_AI_IP_SALT"])[3:]
+    if st.store.count(today, "odsay") >= st.cfg.odsay_daily or st.store.count(today, ipk) >= st.cfg.ip_daily:
+        return {"fallback": "limit"}
+    st.store.bump(today, ipk)
+    try:
+        place = st.commute.find_place(body.place)
+    except commute.NotFound:
+        return {"fallback": "not_found"}
+    except commute.Failed:
+        return {"fallback": "error"}
+    st.store.bump(today, "odsay")  # 무료 하루 1,000건 — 우리 쪽은 900에서 멈춘다 (ai-design 4-4)
+    try:
+        r = st.commute.route(*start, place["x"], place["y"])
+    except commute.NoRoute as e:
+        return {"fallback": "no_route", "message": e.message}
+    except commute.Failed:
+        return {"fallback": "error"}
+    return {"place_name": place["name"], "address": place["address"], **r}
+
+
+class FeedbackIn(BaseModel):
+    answer_id: int
+    vote: Literal[1, -1]
+
+
+@app.post("/api/ai/feedback")
+def feedback(body: FeedbackIn, request: Request):
+    st = request.app.state
+    found, trace_id = st.store.answer_trace(body.answer_id)
+    if not found:
+        raise HTTPException(404, "답을 찾을 수 없습니다")
+    st.store.put_feedback(body.answer_id, body.vote)
+    if trace_id and st.tracer:
+        try:
+            st.tracer.score(trace_id, body.vote)
+        except Exception:
+            pass  # 점수 전송 실패는 저장을 막지 않는다
+    return {"ok": True}

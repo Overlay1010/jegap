@@ -1,0 +1,136 @@
+{
+ "base_date": "2026-12-04",
+ "chips": [
+  {
+   "label": "예상 거래가",
+   "target": "fair",
+   "value": "14억 7,157만"
+  },
+  {
+   "label": "같은 평형 최근 거래",
+   "target": "trades",
+   "value": "5건"
+  },
+  {
+   "label": "구 집값 변화",
+   "target": "flow",
+   "value": "3.9%"
+  },
+  {
+   "label": "비교해 볼 만한 단지",
+   "target": "similar",
+   "value": "3곳"
+  }
+ ],
+ "facts": {
+  "area_m2": 60,
+  "base_date": "2026-12-04",
+  "cancelled_count": 2,
+  "complex": {
+   "built_year": 2023,
+   "dong": "둔촌동",
+   "gu": "강동구",
+   "households": 195,
+   "name": "더샵파크솔레이유"
+  },
+  "explain": {
+   "adjusted_price": 150398,
+   "adjusted_price_text": "15억 398만",
+   "fair_price": 147157,
+   "fair_price_text": "14억 7,157만",
+   "index_change_pct": 3.9,
+   "last_contract_date": "2026-06-04",
+   "last_floor": 9,
+   "last_price": 144800,
+   "last_price_text": "14억 4,800만",
+   "model_adjust_pct": -2.2
+  },
+  "fair_price": 147157,
+  "fair_price_text": "14억 7,157만",
+  "floor": 6,
+  "range": {
+   "high": 158833,
+   "high_text": "15억 8,833만",
+   "low": 138094,
+   "low_text": "13억 8,094만",
+   "meaning": "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+  },
+  "similar": [
+   {
+    "area_m2": 46,
+    "assigned_school": "서울천동초등학교",
+    "built_year": 2023,
+    "households": 40,
+    "name": "다성이즈빌",
+    "rebuild_stage": "없음",
+    "station_exit_m": 263,
+    "value_per_3_3m2": 5034.1,
+    "value_per_3_3m2_text": "5,034만"
+   },
+   {
+    "area_m2": 39,
+    "assigned_school": "서울천동초등학교",
+    "built_year": 2017,
+    "households": 27,
+    "name": "다성이즈빌(121-32)",
+    "rebuild_stage": "없음",
+    "station_exit_m": 407,
+    "value_per_3_3m2": 3275.4,
+    "value_per_3_3m2_text": "3,275만"
+   },
+   {
+    "area_m2": 85,
+    "assigned_school": "서울신암초등학교",
+    "built_year": 2009,
+    "households": 127,
+    "name": "한솔솔파크",
+    "rebuild_stage": "없음",
+    "station_exit_m": 383,
+    "value_per_3_3m2": 5854.7,
+    "value_per_3_3m2_text": "5,855만"
+   }
+  ],
+  "trades": [
+   {
+    "contract_date": "2026-06-04",
+    "floor": 9,
+    "not_in_model": false,
+    "price": 144800,
+    "price_text": "14억 4,800만"
+   },
+   {
+    "contract_date": "2026-05-29",
+    "floor": 7,
+    "not_in_model": false,
+    "price": 142000,
+    "price_text": "14억 2,000만"
+   },
+   {
+    "contract_date": "2026-04-24",
+    "floor": 10,
+    "not_in_model": false,
+    "price": 142000,
+    "price_text": "14억 2,000만"
+   },
+   {
+    "contract_date": "2026-03-21",
+    "floor": 9,
+    "not_in_model": false,
+    "price": 143500,
+    "price_text": "14억 3,500만"
+   },
+   {
+    "contract_date": "2026-03-07",
+    "floor": 8,
+    "not_in_model": false,
+    "price": 143000,
+    "price_text": "14억 3,000만"
+   }
+  ]
+ },
+ "floor": 6,
+ "pyeong": 60,
+ "question": "why_price",
+ "stage": "none",
+ "version": "2026-12"
+}
