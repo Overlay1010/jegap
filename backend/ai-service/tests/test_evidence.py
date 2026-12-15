@@ -16,7 +16,9 @@ def test_why_price_text():
     assert r["text"] == (
         "계산에 쓴 마지막 거래는 2026년 10월 31일 29층, 28억 4,000만입니다. 그 뒤 송파구 집값은 1.4% 내려갔습니다. "
         "층과 단지 특성을 반영해 1.8%를 더했습니다. 그래서 예상 거래가는 28억 4,939만입니다. "
-        "비슷한 집 10건 중 8건은 25억 8,721만에서 29억 7,179만 사이에 거래됐습니다."
+        "비슷한 집 10건 중 8건은 25억 8,721만에서 29억 7,179만 사이에 거래됐습니다. "
+        "비교해 볼 만한 잠실엘스(85㎡)는 3.3㎡(평)당 예상 거래가 1억 2,688만, 2008년 준공, 5,678세대이고, "
+        "이 단지(85㎡)는 1억 1,084만, 2018년 준공, 9,510세대입니다."
     )
     assert (r["version"], r["base_date"]) == ("2026-12", "2026-12-04") and "answer_id" not in r
     assert [(c["label"], c["value"], c["target"]) for c in r["chips"]] == [
@@ -102,3 +104,48 @@ def test_asking_sentence(judgment, diff, tail):
 def test_change_text_zero_has_no_number():
     assert change_text("강동구", 0.04, -0.04) == ("그 뒤 강동구 집값은 거의 변하지 않았습니다", "층과 단지 특성으로 더하거나 뺀 것은 거의 없습니다")
     assert change_text("구로구", 0.8, -3.4) == ("그 뒤 구로구 집값은 0.8% 올랐습니다", "층과 단지 특성을 반영해 3.4%를 뺐습니다")
+
+
+def _two(**change):
+    """비교 단지 앞 두 곳: 값을 바꿔 건너뛰는지 본다."""
+    a = _a(Fake())
+    profile, fair = a.profile, a.fair_price
+    a.profile = lambda cid: profile(cid) | change.get("profile", {}).get(cid, {})
+    a.fair_price = lambda cid, area: fair(cid, area) | change.get("fair", {}).get(cid, {})
+    return a
+
+
+def test_compare_skips_uncertain_complex_and_missing_fields():
+    first, me = "11710-6346", HELIO
+    a = _two()
+    off = [f | {"judgeable": False} for f in a.fair_price(first, 85)["floors"]]
+    # 첫 단지가 비교하기 어려운 집이면 다음 단지로
+    assert "비교해 볼 만한 송파시그니처롯데캐슬(85㎡)는" in why_price(_two(fair={first: {"floors": off}}), me, 85, 18, None)["text"]
+    # 한쪽이라도 세대수가 없으면 두 단지 모두 뺀다
+    cx = a.profile(me)["complex"] | {"households": None}
+    assert why_price(_two(profile={me: {"complex": cx}}), me, 85, 18, None)["text"].endswith("2008년 준공이고, 이 단지(85㎡)는 1억 1,084만, 2018년 준공입니다.")
+    # 비교할 단지가 없으면 문장도 없다
+    none = why_price(_two(profile={me: {"similar": {"same_gu": [], "seoul": []}}}), me, 85, 18, None)
+    assert none["text"].endswith("사이에 거래됐습니다.")
+
+
+def test_compare_uses_closest_area():
+    a = _two(profile={"11710-6346": {"areas": [33, 85, 120]}})
+    asked = []
+    fair = a.fair_price
+    a.fair_price = lambda cid, area: asked.append((cid, area)) or fair(cid, 85)
+    why_price(a, HELIO, 85, 18, None)
+    assert ("11710-6346", 85) in asked
+
+
+def test_compare_failure_does_not_block_answer():
+    a = _two()
+    profile = a.profile
+
+    def broken(cid):
+        if cid != HELIO:
+            raise Unavailable("비교 단지 없음")
+        return profile(cid)
+
+    a.profile = broken
+    assert why_price(a, HELIO, 85, 18, None)["text"].endswith("사이에 거래됐습니다.")

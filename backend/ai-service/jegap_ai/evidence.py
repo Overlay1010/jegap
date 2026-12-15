@@ -75,6 +75,29 @@ def change_text(gu: str, index_pct: float, adjust_pct: float) -> tuple[str, str]
     return f"그 뒤 {gu} 집값은 {moved}", adjusted
 
 
+def compare_sentence(a: Analysis, prof: dict, fair: dict) -> str:
+    """같은 구의 비슷한 단지 한 곳과 사실 차이. 예상 거래가가 덜 정확한 집은 건너뛰고, 한쪽에 없는 값은 둘 다 뺀다."""
+    for s in prof["similar"]["same_gu"][:3]:
+        try:
+            p = a.profile(s["complex_id"])
+            other = a.fair_price(s["complex_id"], min(p["areas"], key=lambda m: abs(m - fair["area_m2"])))
+            if not _pick_floor(other, None)["judgeable"]:
+                continue
+        except (Unavailable, ValueError):  # ValueError = 평형 목록이 비어 있음
+            continue
+        them, us = [won(other["value"])], [won(fair["value"])]
+        for key, text in (("built_year", "{}년 준공"), ("households", "{:,}세대")):
+            x, y = p["complex"].get(key), prof["complex"].get(key)
+            if x and y:
+                them.append(text.format(x))
+                us.append(text.format(y))
+        return (
+            f"비교해 볼 만한 {p['complex']['name']}({other['area_m2']}㎡)는 3.3㎡(평)당 예상 거래가 {', '.join(them)}이고, "
+            f"이 단지({fair['area_m2']}㎡)는 {', '.join(us)}입니다."
+        )
+    return ""
+
+
 def _base(prof: dict, fair: dict) -> dict:
     c = prof["complex"]
     return {
@@ -110,6 +133,8 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
     else:
         text = f"예상 거래가는 {price}입니다. 계산 과정을 나눠 보여 드릴 자료가 없습니다."
     text += f" 비슷한 집 10건 중 8건은 {won(row['range_low'])}에서 {won(row['range_high'])} 사이에 거래됐습니다."
+    if compare := compare_sentence(a, prof, fair):
+        text += " " + compare
     if asking is not None:
         j = a.judge(cid, fair["area_m2"], row["floor"], asking)
         text += " " + asking_sentence(asking, j["judgment"], j["diff_pct"])
