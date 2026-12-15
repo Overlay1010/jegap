@@ -361,3 +361,64 @@ test('질문을 빨리 바꾸면 늦게 온 앞 질문 답이 화면을 덮지 �
   await expect(page.locator('.ai-answer')).toContainText(F('ai-newlywed').text)
   await expect(page.getByRole('button', { name: T.qNewlywed })).toHaveClass(/on/)
 })
+
+// ---- 창 배치 (사용자 2026-12-16 "짤려서 나와": AI 창이 스크롤되는 단지 창 안에 있어 함께 밀리고 잘렸다. 보이는지만 보던 테스트가 놓침) ----
+test('AI 창은 잘리지 않고 화면을 채우며 질문 버튼 · 닫기가 늘 보인다', async ({ page }) => {
+  await openAi(page)
+  await page.getByRole('button', { name: T.qNewlywed }).click()
+  await expect(page.locator('.ai-answer')).toBeVisible()
+  const { width, height } = page.viewportSize()!
+  const box = (await page.locator('.ai-panel').boundingBox())!
+  if (width < 960) expect(box).toEqual({ x: 0, y: 0, width, height })
+  else expect([box.x + box.width, box.y + box.height]).toEqual([width - 12, height - 12])
+  await page.locator('.ai-panel .ai-notice').scrollIntoViewIfNeeded()   // 끝까지 내려도
+  for (const name of [T.close, T.qWhy, T.qNewlywed, T.qCommute]) await expect(page.locator('.ai-panel').getByRole('button', { name })).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.ai-notice')).toBeInViewport({ ratio: 1 })
+})
+
+test('단지 창: 끝까지 내려도 닫기 · 가격 비교 · AI 버튼이 보인다', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.summary .big')).toBeVisible()
+  const bar = [T.close, T.aiOpen, T.judgeOpen]
+  for (const name of bar) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  await page.locator('#cx-similar').scrollIntoViewIfNeeded()
+  for (const name of bar) await expect(page.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: T.judgeOpen, exact: true }).click()
+  await expect(page.locator('#cx-judge h2')).toBeInViewport({ ratio: 1 })
+})
+
+test('휴대폰: 손잡이로 창을 키우고 줄인다', async ({ page }) => {
+  test.skip(page.viewportSize()!.width >= 960, '넓은 화면에는 손잡이가 없다')
+  await fake(page)
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.summary .big')).toBeVisible()
+  const h = async () => (await page.locator('.panel-right').boundingBox())!.height
+  const half = await h()
+  await page.getByRole('button', { name: T.sheetGrow }).click()
+  await expect.poll(h).toBeGreaterThan(half + 100)
+  await page.getByRole('button', { name: T.sheetShrink }).click()
+  await expect.poll(h).toBeLessThan(half + 2)
+  const g = (await page.getByRole('button', { name: T.sheetGrow }).boundingBox())!
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down(); await page.mouse.move(g.x + g.width / 2, g.y - 150, { steps: 5 }); await page.mouse.up()
+  await expect.poll(h).toBeGreaterThan(half + 100)
+})
+
+test('AI 창에서 뒤로 가기는 AI 창만 닫는다', async ({ page }) => {
+  await openAi(page)
+  await page.goBack()
+  await expect(page.locator('.ai-panel')).toHaveCount(0)
+  await expect(page.locator('.summary .big')).toBeVisible()
+})
+
+test('단지 창을 열면 바로 예상 거래가가 보인다 (배정 초등학교 칸은 그 아래)', async ({ page }) => {
+  const { width } = page.viewportSize()!
+  if (width < 960) await page.setViewportSize({ width, height: 664 })   // 주소 막대가 있는 실제 휴대폰 높이
+  await fake(page)
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.summary .big')).toBeInViewport({ ratio: 1 })
+  const bar = (await page.locator('.panel-right .panel-foot').boundingBox())!, price = (await page.locator('.summary .big').boundingBox())!
+  expect(price.y + price.height).toBeLessThanOrEqual(bar.y)
+  expect((await page.locator('#cx-school').boundingBox())!.y).toBeGreaterThan(price.y)
+  await expect(page.locator('.areas .chip.on')).toBeInViewport({ ratio: 1 })   // 평형이 많아도 고른 것이 보인다
+})

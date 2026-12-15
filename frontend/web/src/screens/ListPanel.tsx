@@ -8,6 +8,7 @@ import { Footer } from '../Footer.tsx'
 import { go, linkTo, Status, useLoad } from '../load.tsx'
 import { href } from '../route.ts'
 import SearchBox from '../SearchBox.tsx'
+import Sheet from '../Sheet.tsx'
 
 type ListProps = { rows: MapComplex[]; onHover: (id: string | null) => void }
 
@@ -55,7 +56,7 @@ export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: st
   const flow = data.gu.find((g) => g.gu === gu)?.sale_4w_pct
   const name = dong ? `${gu} ${dong}` : gu
   return (
-    <aside className="panel panel-left" aria-label={name}>
+    <Sheet className="panel-left" label={name}>
       <SearchBox initial={name} compact />
       <div className="sum">
         <b>{T.regionCount(name, rows.length)}</b>
@@ -64,7 +65,7 @@ export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: st
       </div>
       {rows.length === 0 ? <p className="muted">{T.regionEmpty}</p> : <ComplexList rows={rows} onHover={onHover} />}
       <Footer />
-    </aside>
+    </Sheet>
   )
 }
 
@@ -78,7 +79,7 @@ export function SchoolPanel({ data, name, s, onHover }: { data: MapData; name: s
   const ids = new Set(s.data?.complex_ids ?? [])
   const rows = data.complexes.filter((c) => ids.has(c.id))
   return (
-    <aside className="panel panel-left" aria-label={name}>
+    <Sheet className="panel-left" label={name}>
       <SearchBox initial={name} compact />
       {!s.data ? <Status error={s.error} reload={s.reload} /> : (
         <>
@@ -90,7 +91,7 @@ export function SchoolPanel({ data, name, s, onHover }: { data: MapData; name: s
         </>
       )}
       <Footer />
-    </aside>
+    </Sheet>
   )
 }
 

@@ -1,12 +1,14 @@
 // 단지 패널 (설계 4-5): 지금의 단지 화면 + 판정 화면을 지도 위 패널 하나로. 도면 스타일은 여기 층별 그림 · 호가 표시에만.
 // 숫자는 API 그대로 (6-1) — 평형 요약 = fair-price total · value (지도 · 목록과 같은 열), 층 묶음 최저 · 최고만 화면이 묶는다.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { api, type FairPrice, type FloorRow, type Flow, type Judgment, type Profile, type Trades } from '../api.ts'
 import { JUDGMENT, T } from '../copy.ts'
 import { area as areaText, parseAsking, won } from '../format.ts'
 import { href } from '../route.ts'
 import { Footer } from '../Footer.tsx'
 import { linkTo, Status, swap, useLoad } from '../load.tsx'
+import Sheet from '../Sheet.tsx'
 import AiPanel from './AiPanel.tsx'
 
 type Props = { id: string; area?: number; floor?: number; onClose: () => void }
@@ -15,19 +17,20 @@ export default function ComplexPanel({ id, area, floor, onClose }: Props) {
   const profile = useLoad(() => api.profile(id), [id])
   const p = profile.data
   const a = p ? (area && p.areas.includes(area) ? area : p.default_area ?? undefined) : undefined
+  const [bar, setBar] = useState<HTMLElement | null>(null)   // 아래 고정 막대 — 버튼은 평형 · 층 · 가격을 아는 AreaDetail이 채운다
   return (
-    <aside className="panel panel-right" aria-label={p?.complex.name ?? T.loading}>
-      <button className="close" onClick={onClose} aria-label={T.close}>×</button>
+    <Sheet className="panel-right" label={p?.complex.name ?? T.loading} onClose={onClose} foot={<div className="panel-foot" ref={setBar} />}>
       {!p ? <Status error={profile.error} reload={profile.reload} /> : (
         <>
           <ProfileHead p={p} />
-          {a !== undefined && <AreaBody id={id} p={p} area={a} floor={floor} />}
+          {/* 배정 초등학교는 가격 아래 (사용자 2026-12-16): 휴대폰에서 예상 거래가가 먼저 보이게 */}
+          {a !== undefined ? <AreaBody id={id} p={p} area={a} floor={floor} bar={bar} /> : <SchoolCard c={p.complex} />}
           <FlowCard gu={p.complex.gu} />
           <SimilarCard p={p} />
         </>
       )}
       <Footer />
-    </aside>
+    </Sheet>
   )
 }
 
@@ -46,41 +49,51 @@ function ProfileHead({ p }: { p: Profile }) {
           .filter(Boolean).join(' · ')}
       </p>
       {c.tags && <ul className="tags">{c.tags.split(' · ').map((t) => <li key={t}>{t}</li>)}{c.rebuild_stage && <li>{c.rebuild_stage}</li>}</ul>}
-      {/* 배정 초등학교 카드: 학구도 배정 학교를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04). 이름을 누르면 그 학교 배정 단지 */}
-      <div className="school-card" id="cx-school">
-        <span className="school-title">{T.schoolTitle}</span>
-        {c.assigned_school && c.school_zone_date ? (
-          <>
-            <p className="school-name">
-              {c.assigned_school.split(' · ').map((s, i) => (
-                <span key={s}>{i > 0 && ' · '}<a href={href({ kind: 'school', name: s })} onClick={linkTo(href({ kind: 'school', name: s }))}>{s}</a></span>
-              ))}
-              {c.assigned_school_m != null && <span className="muted"> · {Math.round(c.assigned_school_m)}m</span>}
-            </p>
-            <p className="muted small">{T.schoolNote(c.school_zone_date)}</p>
-          </>
-        ) : <p className="muted small">{T.noZone}</p>}
-        {c.elementary_school && c.elementary_m != null && !(c.assigned_school ?? '').split(' · ').includes(c.elementary_school) &&
-          <p className="muted small">{T.nearestNotAssigned(c.elementary_school, c.elementary_m)}</p>}
-      </div>
     </header>
   )
 }
 
-function AreaBody({ id, p, area, floor }: { id: string; p: Profile; area: number; floor?: number }) {
+// 배정 초등학교 카드: 학구도 배정 학교를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04). 이름을 누르면 그 학교 배정 단지
+function SchoolCard({ c }: { c: Profile['complex'] }) {
+  return (
+    <div className="school-card" id="cx-school">
+      <span className="school-title">{T.schoolTitle}</span>
+      {c.assigned_school && c.school_zone_date ? (
+        <>
+          <p className="school-name">
+            {c.assigned_school.split(' · ').map((s, i) => (
+              <span key={s}>{i > 0 && ' · '}<a href={href({ kind: 'school', name: s })} onClick={linkTo(href({ kind: 'school', name: s }))}>{s}</a></span>
+            ))}
+            {c.assigned_school_m != null && <span className="muted"> · {Math.round(c.assigned_school_m)}m</span>}
+          </p>
+          <p className="muted small">{T.schoolNote(c.school_zone_date)}</p>
+        </>
+      ) : <p className="muted small">{T.noZone}</p>}
+      {c.elementary_school && c.elementary_m != null && !(c.assigned_school ?? '').split(' · ').includes(c.elementary_school) &&
+        <p className="muted small">{T.nearestNotAssigned(c.elementary_school, c.elementary_m)}</p>}
+    </div>
+  )
+}
+
+function AreaBody({ id, p, area, floor, bar }: { id: string; p: Profile; area: number; floor?: number; bar: HTMLElement | null }) {
   const fp = useLoad(() => api.fairPrice(id, area), [id, area])
+  const chips = useRef<HTMLDivElement>(null)
+  useEffect(() => {   // 휴대폰은 평형이 한 줄로 옆으로 밀린다 — 고른 평형이 가운데 보이게
+    const box = chips.current, on = box?.querySelector<HTMLElement>('.on')
+    if (box && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2
+  }, [area])
   const setArea = (x: number) => swap(href({ kind: 'complex', id, area: x, floor: undefined }))   // 기록을 늘리지 않음 — 닫기 한 번에 닫히게
   return (
     <>
-      <div className="chips" role="group" aria-label={T.area}>
+      <div className="chips areas" role="group" aria-label={T.area} ref={chips}>
         {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x)}</button>)}
       </div>
-      {!fp.data ? <Status error={fp.error} reload={fp.reload} /> : <AreaDetail id={id} name={p.complex.name} gu={p.complex.gu} f={fp.data} floor={floor} />}
+      {!fp.data ? <><Status error={fp.error} reload={fp.reload} /><SchoolCard c={p.complex} /></> : <AreaDetail id={id} c={p.complex} f={fp.data} floor={floor} bar={bar} />}
     </>
   )
 }
 
-function AreaDetail({ id, name, gu, f, floor }: { id: string; name: string; gu: string; f: FairPrice; floor?: number }) {
+function AreaDetail({ id, c, f, floor, bar }: { id: string; c: Profile['complex']; f: FairPrice; floor?: number; bar: HTMLElement | null }) {
   const [fl, setFl] = useState<number | undefined>(floor && f.floors.some((r) => r.floor === floor) ? floor : undefined)
   const [asking, setAsking] = useState<number | undefined>()   // 비교 결과가 보이는 호가만 AI에 넘긴다 (입력을 바꾸면 빠짐)
   const [ai, setAi] = useState(false)
@@ -94,6 +107,16 @@ function AreaDetail({ id, name, gu, f, floor }: { id: string; name: string; gu: 
       if (el) { el.scrollIntoView({ block: 'start' }); el.focus({ preventScroll: true }) } else aiButton.current?.focus()
     })
   }
+  // 휴대폰의 뒤로 가기가 단지까지 닫지 않게, AI 창을 열 때 기록을 하나 쌓고 닫을 때 되돌린다
+  const goTo = useRef<string | undefined>(undefined)
+  const openAi = () => { window.history.pushState({ ...window.history.state, ai: true }, ''); setAi(true) }
+  const leaveAi = (target?: string) => { goTo.current = target; window.history.back() }
+  useEffect(() => {
+    if (!ai) return
+    const back = () => { closeAi(goTo.current); goTo.current = undefined }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [ai])
   return (
     <>
       <div className="summary" id="cx-fair" tabIndex={-1}>
@@ -103,10 +126,16 @@ function AreaDetail({ id, name, gu, f, floor }: { id: string; name: string; gu: 
       </div>
       {reason && <p className="note">{reason}</p>}
       <FloorDrawing rows={f.floors} selected={fl} />
-      <JudgeForm id={id} gu={gu} area={f.area_m2} floors={f.floors} floor={fl} setFloor={setFl} onJudged={setAsking} />
+      <SchoolCard c={c} />
+      <JudgeForm id={id} gu={c.gu} area={f.area_m2} floors={f.floors} floor={fl} setFloor={setFl} onJudged={setAsking} />
       <TradesList id={id} area={f.area_m2} />
-      <button ref={aiButton} className="primary ai-open" onClick={() => setAi(true)}>{T.aiOpen}</button>
-      {ai && <AiPanel id={id} name={name} area={f.area_m2} floor={fl} asking={asking} onClose={closeAi} />}
+      {bar && createPortal(
+        <>
+          <button className="secondary" onClick={() => document.getElementById('cx-judge')?.scrollIntoView({ block: 'start' })}>{T.judgeOpen}</button>
+          <button ref={aiButton} className="primary" onClick={openAi}>{T.aiOpen}</button>
+        </>, bar)}
+      {/* 화면 전체 기준으로 놓는다: 단지 패널 안에 두면 그 스크롤에 밀려 잘린다 (2026-12-16) */}
+      {ai && createPortal(<AiPanel id={id} name={c.name} area={f.area_m2} floor={fl} asking={asking} onClose={leaveAi} />, document.querySelector('.app')!)}
     </>
   )
 }
@@ -172,7 +201,7 @@ function JudgeForm({ id, gu, area, floors, floor, setFloor, onJudged }: JudgePro
     api.judge({ complex_id: id, area, floor, asking_price: asking }).then((r) => setResult({ key, r }), () => setFailed(true))
   }
   return (
-    <section className="judge">
+    <section className="judge" id="cx-judge">
       <h2>{T.judgeTitle}</h2>
       <form onSubmit={submit} className="form">
         <label htmlFor="j-floor" className="label">{T.floor}</label>

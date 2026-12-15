@@ -32,7 +32,7 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
   }
   const ask = (q: AiQuestion) => {
     const n = ++askSeq.current
-    setAnswer({ q }); setVoted(false)
+    setAnswer({ q }); setVoted(false); setAskPlace(false)
     if (q === 'why_price') { cardSeq.current++; setCard(null) }
     // 직장 정보는 B 요청에 넣지 않는다 — 넣었으면 B 답 아래에 통근 카드를 따로 (설계 4-3)
     else if (sessionStorage.getItem(WORK)) commute(sessionStorage.getItem(WORK)!)
@@ -57,40 +57,60 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
   }
 
   const byAi = answer?.r && !('fallback' in answer.r) && answer.r.answer_id   // 서버 문장에는 없다 (api.ts)
+  const pick = (k: AiQuestion | 'commute') => {
+    if (k !== 'commute') return ask(k)
+    askSeq.current++; setAnswer(null); setAskPlace(true)
+  }
+  const on = askPlace ? 'commute' : answer?.q
+  const questions: { key: AiQuestion | 'commute'; label: string; hint: string }[] = [
+    { key: 'why_price', label: T.qWhy, hint: T.qWhyHint },
+    { key: 'newlywed', label: T.qNewlywed, hint: T.qNewlywedHint },
+    { key: 'commute', label: T.qCommute, hint: T.qCommuteHint },
+  ]
   return (
     <aside className="panel panel-right ai-panel" aria-label={T.aiOpen}>
-      <button className="close" onClick={() => onClose()} aria-label={T.close}>×</button>
-      <h1 ref={title} tabIndex={-1} className="ai-title">{T.aiTitle(name, areaText(area))}</h1>
-      <div className="chips" role="group" aria-label={T.aiOpen}>
-        <button className={answer?.q === 'why_price' ? 'chip on' : 'chip'} onClick={() => ask('why_price')}>{T.qWhy}</button>
-        <button className={answer?.q === 'newlywed' ? 'chip on' : 'chip'} onClick={() => ask('newlywed')}>{T.qNewlywed}</button>
-        <button className={askPlace ? 'chip on' : 'chip'} onClick={() => setAskPlace(true)} aria-expanded={askPlace}>{T.qCommute}</button>
+      <div className="panel-head">
+        <h1 ref={title} tabIndex={-1} className="ai-title">{T.aiTitle(name, areaText(area))}</h1>
+        <button className="close" onClick={() => onClose()} aria-label={T.close}>×</button>
       </div>
-      {askPlace && (
-        <form className="form ai-place" onSubmit={submitPlace}>
-          <label htmlFor="ai-place" className="label">{T.workplaceLabel}</label>
-          <input id="ai-place" value={place} maxLength={60} placeholder={T.workplacePlaceholder} onChange={(e) => setPlace(e.target.value)} />
-          <button type="submit" className="primary" disabled={!place.trim()}>{T.workplaceOk}</button>
-        </form>
-      )}
-      <div aria-live="polite">
-        {answer && <AnswerView a={answer} onChip={(t) => onClose(t)} />}
-        {byAi && (
-          <div className="votes">
-            {voted ? <span className="muted small">{T.voteThanks}</span> : (
-              <>
-                <button className="link" onClick={() => vote(1)} aria-label={T.voteUp}>👍</button>
-                <button className="link" onClick={() => vote(-1)} aria-label={T.voteDown}>👎</button>
-              </>
-            )}
+      <div className="panel-body">
+        {!on && (
+          <div className="ai-start">
+            <p>{T.aiAsk}</p>
+            {questions.map((q) => <button key={q.key} onClick={() => pick(q.key)}><b>{q.label}</b><small>{q.hint}</small></button>)}
           </div>
         )}
-        {answer?.q === 'newlywed' && answer.r && !('fallback' in answer.r) && (
-          <p className="small">{T.linksTitle}: {T.links.map(([n, u], i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noreferrer">{n}</a></span>)}</p>
+        {askPlace && (
+          <form className="form ai-place" onSubmit={submitPlace}>
+            <label htmlFor="ai-place" className="label">{T.workplaceLabel}</label>
+            <input id="ai-place" value={place} maxLength={60} placeholder={T.workplacePlaceholder} onChange={(e) => setPlace(e.target.value)} />
+            <button type="submit" className="primary" disabled={!place.trim()}>{T.workplaceOk}</button>
+          </form>
         )}
-        {card && <CommuteView c={card} />}
+        <div aria-live="polite">
+          {answer && <AnswerView a={answer} onChip={(t) => onClose(t)} />}
+          {byAi && (
+            <div className="votes">
+              {voted ? <span className="muted small">{T.voteThanks}</span> : (
+                <>
+                  <button className="link" onClick={() => vote(1)} aria-label={T.voteUp}>👍</button>
+                  <button className="link" onClick={() => vote(-1)} aria-label={T.voteDown}>👎</button>
+                </>
+              )}
+            </div>
+          )}
+          {answer?.q === 'newlywed' && answer.r && !('fallback' in answer.r) && (
+            <p className="small">{T.linksTitle}: {T.links.map(([n, u], i) => <span key={u}>{i > 0 && ' · '}<a href={u} target="_blank" rel="noreferrer">{n}</a></span>)}</p>
+          )}
+          {card && <CommuteView c={card} />}
+        </div>
+        <p className="muted small ai-notice">{byAi ? T.aiNotice : T.serverNotice}</p>
       </div>
-      <p className="muted small ai-notice">{byAi ? T.aiNotice : T.serverNotice}</p>
+      {on && (
+        <div className="panel-foot ai-next" role="group" aria-label={T.aiOpen}>
+          {questions.map((q) => <button key={q.key} className={q.key === on ? 'chip on' : 'chip'} aria-pressed={q.key === on} onClick={() => pick(q.key)}>{q.label}</button>)}
+        </div>
+      )}
     </aside>
   )
 }
