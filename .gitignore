@@ -78,3 +78,11 @@ frontend/web/playwright-report/
 
 # README GIF 중간 프레임 (frontend/web/scripts/readme-shots.mjs)
 docs/images/frames/
+
+# 배포 (2026-12-15): 서버용 비밀값 · Terraform 상태(비밀값이 들어갈 수 있음) · DB 내보낸 파일
+.env.*
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+.terraform/
+*.dump

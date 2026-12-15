@@ -1,0 +1,62 @@
+# 서비스 이미지 3개를 x64 · arm64로 만들어 GHCR에 올린다. 손으로만 실행: gh workflow run images --ref develop
+# 시험(images.sh, DB 없이 되는 것)을 통과한 이미지만 올리고, 두 아키텍처가 다 되어야 <git SHA> 태그가 생긴다
+name: images
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.sha }}
+
+env:
+  PREFIX: ghcr.io/overlay1010/jegap-
+  SHA: ${{ github.sha }}
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions: { contents: read, packages: write }
+    env:
+      TAG: ${{ github.sha }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 빌드
+        env:
+          VITE_VWORLD_KEY: ${{ secrets.VWORLD_API_KEY }}   # 비어 있으면 웹 이미지 빌드가 실패한다. 화면에 들어가는 공개 키 (도메인으로 제한)
+        run: |
+          docker build -f backend/analysis-service/Dockerfile -t "${PREFIX}analysis:$TAG" .
+          docker build -f backend/ai-service/Dockerfile -t "${PREFIX}ai:$TAG" .
+          docker build -f frontend/web/Dockerfile --build-arg VITE_VWORLD_KEY -t "${PREFIX}web:$TAG" .
+      - name: 시험
+        run: NO_DB=1 bash infrastructure/tests/images.sh "$TAG" "$PREFIX"
+      - name: 올리기
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for s in analysis ai web; do docker push "$PREFIX$s:$TAG"; done
+
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { packages: write }
+    steps:
+      - name: 두 아키텍처를 한 태그로
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for s in analysis ai web; do
+            docker buildx imagetools create -t "$PREFIX$s:$SHA" "$PREFIX$s:$SHA-amd64" "$PREFIX$s:$SHA-arm64"
+          done

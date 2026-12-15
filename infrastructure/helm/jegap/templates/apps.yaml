@@ -1,0 +1,46 @@
+{{- $tag := required "image.tag를 넘겨야 한다 (git SHA)" .Values.image.tag }}
+{{- range $name, $a := .Values.apps }}
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $name }} }
+spec:
+  selector: { app: {{ $name }} }
+  ports: [{ port: {{ $a.port }} }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ $name }} }
+spec:
+  replicas: 1
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # 새 파드가 준비될 때까지 옛 파드가 계속 낸다
+  selector: { matchLabels: { app: {{ $name }} } }
+  template:
+    metadata: { labels: { app: {{ $name }} } }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: {{ $name }}
+          image: {{ $.Values.image.prefix }}{{ $name }}:{{ $tag }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          ports: [{ containerPort: {{ $a.port }} }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          {{- if or $a.env $a.secrets $a.optionalSecrets }}
+          env:
+            {{- range $k, $v := $a.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- range $a.secrets }}
+            - { name: {{ . }}, valueFrom: { secretKeyRef: { name: jegap-secrets, key: {{ . }} } } }
+            {{- end }}
+            {{- range $a.optionalSecrets }}
+            - { name: {{ . }}, valueFrom: { secretKeyRef: { name: jegap-secrets, key: {{ . }}, optional: true } } }
+            {{- end }}
+          {{- end }}
+          readinessProbe: {{ merge (dict "periodSeconds" 5 "timeoutSeconds" 3) $a.ready | toJson }}
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: {{ $a.memory }} }
+---
+{{- end }}

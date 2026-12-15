@@ -1,0 +1,2 @@
+# 서버. host · image.tag는 deploy.sh가 넘긴다
+tls: { issuer: letsencrypt-staging }   # 시험용으로 먼저 받고 성공하면 letsencrypt로 (발급 실패 한도)

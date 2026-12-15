@@ -23,6 +23,7 @@
 | **정함 (2026-12-15)** | 주소 = DuckDNS로 시작 | DuckDNS 무료 주소(`○○.duckdns.org`). `duckdns.org`는 공용 접미사 목록(2026-12-13판)에 있어 인증서 발급 한도를 다른 사람과 나누지 않는다. `sslip.io`는 목록에 없어 제외. 도메인을 사면 보기 좋지만 돈이 든다(연 1~2만 원대 추정). 무료 주소는 DuckDNS가 멈추면 같이 멈춘다 |
 | **정함 (2026-12-15)** | 접속 기록을 아예 남기지 않기 | 개인정보 안내는 "접속 기록 7일"이라고 쓴다. 남기지 않으면 가격 비교 기록과 IP를 이어 볼 길이 없다 → 안내에서 그 말을 뺀다 (Task 4). 대신 문제가 생겨도 누가 접속했는지 볼 수 없다 |
 | Task 6 | GitHub Secrets에 `VWORLD_API_KEY` 추가 | 지도 키. 빌드에 들어가고 브라우저에도 보인다(브이월드 방식) |
+| Task 6 뒤 | GitHub에서 패키지 3개(`jegap-analysis` · `jegap-ai` · `jegap-web`)를 **공개**로 바꾸기 | 처음에는 비공개로 올라가 서버가 못 받는다 |
 | Task 9 전 | AWS 계정 만들기(**무료 플랜**) · 2단계 인증 · 배포용 자격 증명을 PC에만 저장 | 카드 · 비밀번호 입력은 직접. 1부가 끝난 뒤에 만든다 |
 | Task 9 전 | DuckDNS 가입 · 주소 만들기 | 서버 IP를 넣는 것도 여기서 |
 | Task 10 | ODsay(lab.odsay.com)에 서버 IP 등록, 브이월드에 서비스 주소 등록 | 등록 전에는 통근 카드가 실패한다 |
@@ -215,17 +216,18 @@
 **Interfaces:**
 - Consumes: Task 5 · 6 · 8 · 9. PC의 `.env.prod`(Git 제외)에서 비밀값을 만든다
 
-- [ ] **Step 1:** 주소를 고정 IP로 돌리고 `server-setup.sh` → `secrets.sh` → `db-load.sh` → `deploy.sh`
+- [ ] **Step 1:** 주소를 고정 IP로 돌리고 `server-setup.sh` → `secrets.sh` → `deploy.sh` → `db-load.sh`. DB가 빈 동안 analysis는 준비 안 됨이 정상이라 첫 `deploy.sh`는 기다리지 않는다(`--wait` 안 씀). 설치 전에 Traefik CRD(`middlewares.traefik.io`)가 생길 때까지 기다린다
 - [ ] **Step 2:** 인증서는 Let's Encrypt **시험용으로 먼저** 받고, 성공하면 운영용으로 바꾼다(검증 실패 시간당 5회 한도)
 - [ ] **Step 3:** 링크에 `cluster.sh` 통과, http → https 이동, 자물쇠 정상
 - [ ] **Step 4: 사용자 IP 다시 확인** — 휴대폰 LTE와 집 인터넷에서 한 번씩 → `ip:` 키 2개. 꾸민 헤더로는 늘지 않음
 - [ ] **Step 5:** 서버를 다시 시작 → 손대지 않고 링크가 돌아오고 데이터가 그대로
-- [ ] **Step 6:** 백업이 버킷에 올라가고, 그 파일을 PC 클러스터에 되살려 본다
+- [ ] **Step 6:** `systemctl start jegap-backup`으로 **서비스째** 돌려(`aws`를 찾는지) 버킷에 올라가고, 그 파일을 PC 클러스터에 되살려 본다
+- [ ] **Step 7:** 키를 바꾸면 `secrets.sh` 뒤에 `kubectl -n jegap rollout restart deploy`까지 해야 반영된다 → `deploy.sh`에 넣는다. 틀린 AI 키로도 그 버튼만 안내로 바뀌는지 본다(1부에서는 키가 없는 경우만 확인)
 
 ### Task 11: 실제 화면 확인 · 가동 알림
 
 **Files:**
-- Create: `.github/workflows/uptime.yml` (1시간마다 `/api/meta`, 실패하면 디스코드)
+- Create: `.github/workflows/uptime.yml` (1시간마다 `/api/meta`, 실패하면 디스코드), `jegap-backup.service`에 `OnFailure=` 디스코드 알림 — 백업이 계속 실패하면 7일 뒤 매일 백업이 다 사라지는데 알 길이 없다
 - Modify: `README.md`(데모 링크) · `docs/v4-design.md` · `infrastructure/README.md`
 
 - [ ] **Step 1:** 휴대폰 · PC에서 첫 화면 → 검색 → 단지 → 층 → 가격 비교 → AI 버튼 3개. 지도 배경과 통근 카드(ODsay IP 등록)가 실제로 되는지 본다
@@ -239,7 +241,7 @@
 | 상황 | 방법 |
 |---|---|
 | 새 버전이 이상함 | `helm rollback` |
-| 데이터가 이상함 | 백업에서 `restore.sh` |
+| 데이터가 이상함 | `backup.sh`로 지금 것을 남긴 뒤 확인받고 `DROP SCHEMA serving, ai CASCADE;` → `db-load.sh <백업 파일>` (PC에서 해 봄, `tests/db_load.sh`) |
 | 서버를 잠시 끄기 | 인스턴스 중지 (링크 닫힘, 디스크 · IP 비용만) |
 | 전부 치우기 | 백업을 PC로 받은 뒤 `terraform destroy` — 되돌릴 수 없어 먼저 확인받는다 |
 

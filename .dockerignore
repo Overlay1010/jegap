@@ -1,0 +1,24 @@
+# 전부 막고 이미지에 필요한 것만 연다 (.env · data · 노트북이 들어가지 않게)
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!packages/apt-core
+!backend/analysis-service
+!backend/ai-service
+!backend/pipeline/pyproject.toml
+!frontend/web
+!data/external/boundary
+**/__pycache__
+**/*.egg-info
+**/.env*
+**/tests
+**/.pytest_cache
+**/.ruff_cache
+backend/ai-service/eval
+frontend/web/node_modules
+frontend/web/dist
+frontend/web/e2e
+frontend/web/test-results
+frontend/web/playwright-report
+frontend/web/public/boundary

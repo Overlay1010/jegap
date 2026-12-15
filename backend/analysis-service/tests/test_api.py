@@ -2,10 +2,13 @@
 
 import math
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pandas as pd
 import psycopg
 import pytest
+from app import main
 from app.main import DB, app
 from fastapi.testclient import TestClient
 from jegap_pipeline import db
@@ -427,3 +430,29 @@ def test_record_default_still_writes(client):
     client.get(f"/api/complexes/{cid}")
     client.post("/api/judgments", json=_judge_body(row))
     assert _record_counts(cid) == (v + 1, j + 1, n + 1)
+
+
+def test_map_is_built_once_when_requests_arrive_together(client, monkeypatch):
+    """서비스가 막 뜬 직후 여럿이 함께 열어도 한 번만 만든다 (검토 2026-12-15: 30개 요청에 10~23번 만들었다)"""
+    built, real = [], main.jsonable_encoder
+    monkeypatch.setattr(main, "jsonable_encoder", lambda b: (built.append(1), time.sleep(0.2), real(b))[-1])
+    main._map_cache.clear()
+    with ThreadPoolExecutor(8) as ex:
+        codes = list(ex.map(lambda _: client.get("/api/map?kind=apartment").status_code, range(8)))
+    assert codes == [200] * 8 and len(built) == 1
+
+
+def test_map_is_built_and_compressed_once(client, monkeypatch):
+    """지도는 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (2026-12-15 부하 시험)"""
+    plain = client.get("/api/map?kind=apartment", headers={"Accept-Encoding": "identity"})
+    assert "content-encoding" not in plain.headers
+
+    def again(*_a, **_k):
+        raise AssertionError("다시 만들었다")
+
+    monkeypatch.setattr("app.main.jsonable_encoder", again)
+    monkeypatch.setattr("gzip.compress", again)
+    monkeypatch.setattr("gzip.GzipFile.write", again)
+    zipped = client.get("/api/map?kind=apartment", headers={"Accept-Encoding": "gzip"})
+    assert zipped.headers["content-encoding"] == "gzip" and "accept-encoding" in zipped.headers["vary"].lower()
+    assert zipped.json() == plain.json() and zipped.headers["etag"] == plain.headers["etag"]

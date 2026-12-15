@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
+import gzip
+import json
 import math
 import os
 import secrets
+import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -20,7 +23,6 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
@@ -336,7 +338,8 @@ def judge(body: JudgmentIn):
 
 # ---- 지도 · 학교 (웹 설계 docs/web-design.md 5-1, 2026-12-06) ----
 KINDS = {"apartment"}  # 다른 주택 유형은 다음 버전 (설계 4-8) — 같은 주소에 kind만 늘린다
-_map_cache: dict[tuple, dict] = {}
+_map_cache: dict[tuple, tuple[bytes, bytes]] = {}
+_map_lock = threading.Lock()
 
 
 def _median(v: list[float]) -> float:
@@ -352,7 +355,8 @@ def _published(cur: dict) -> str:
     return str(q("SELECT published_at FROM serving.model_version WHERE version = %s", (cur["version"],), one=True)["published_at"].timestamp())
 
 
-def _map_body(cur: dict, published: str) -> dict:
+def _map_body(cur: dict, published: str) -> tuple[bytes, bytes]:
+    """(그대로, gzip). 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (부하 시험 2026-12-15)"""
     key = (cur["version"], cur["base_date"], published)
     if key in _map_cache:
         return _map_cache[key]
@@ -389,12 +393,13 @@ def _map_body(cur: dict, published: str) -> dict:
         "complexes": out,
     }
     _map_cache.clear()  # 판 하나만 담아 둔다
-    _map_cache[key] = body
-    return body
+    raw = json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    _map_cache[key] = raw, gzip.compress(raw)
+    return _map_cache[key]
 
 
 @app.get("/api/map")
-def map_data(kind: str = "apartment", if_none_match: str | None = Header(None)):
+def map_data(kind: str = "apartment", if_none_match: str | None = Header(None), accept_encoding: str = Header("")):
     if kind not in KINDS:
         raise HTTPException(400, "지금은 아파트만 제공합니다")
     cur = current()
@@ -402,7 +407,12 @@ def map_data(kind: str = "apartment", if_none_match: str | None = Header(None)):
     tag = f'"{kind}-{cur["version"]}-{cur["base_date"]}-{published}"'
     if if_none_match == tag:
         return Response(status_code=304, headers={"ETag": tag})
-    return JSONResponse(jsonable_encoder(_map_body(cur, published)), headers={"ETag": tag})
+    with _map_lock:  # 막 뜬 직후 함께 온 요청이 저마다 만들지 않게
+        raw, zipped = _map_body(cur, published)
+    headers = {"ETag": tag}
+    if "gzip" in accept_encoding.lower():
+        raw, headers = zipped, headers | {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
+    return Response(raw, media_type="application/json", headers=headers)
 
 
 @app.get("/api/schools/{name}/complexes")

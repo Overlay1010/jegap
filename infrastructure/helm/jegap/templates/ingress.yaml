@@ -1,0 +1,38 @@
+{{- /* 한도를 /api에만 걸려고 둘로 나눈다. 인증서는 web 쪽만 요청하고 둘이 같이 쓴다 */}}
+{{- $limit := gt (int .Values.rateLimit.perMinute) 0 }}
+{{- if $limit }}
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: { name: api-limit }
+spec:
+  rateLimit: { average: {{ .Values.rateLimit.perMinute }}, period: 1m, burst: {{ .Values.rateLimit.burst }} }
+---
+{{- end }}
+{{- range $part := list "api" "web" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $part }}
+  annotations:
+    {{- if and $limit (eq $part "api") }}
+    traefik.ingress.kubernetes.io/router.middlewares: {{ $.Release.Namespace }}-api-limit@kubernetescrd
+    {{- end }}
+    {{- if and $.Values.tls.issuer (eq $part "web") }}
+    cert-manager.io/cluster-issuer: {{ $.Values.tls.issuer }}
+    {{- end }}
+spec:
+  ingressClassName: traefik
+  {{- if $.Values.tls.issuer }}
+  tls: [{ hosts: [{{ required "host를 넘겨야 한다" $.Values.host }}], secretName: jegap-tls-{{ $.Values.tls.issuer }} }]
+  {{- end }}
+  rules:
+    - {{ with $.Values.host }}host: {{ . }}
+      {{ end }}http:
+        paths:
+          {{- range $name, $a := $.Values.apps }}
+          {{- if eq (hasPrefix "/api" $a.path) (eq $part "api") }}
+          - { path: {{ $a.path }}, pathType: Prefix, backend: { service: { name: {{ $name }}, port: { number: {{ $a.port }} } } } }
+          {{- end }}
+          {{- end }}
+---
+{{- end }}
