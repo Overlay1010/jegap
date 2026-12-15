@@ -114,7 +114,6 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
             "last_floor": row["last_floor"],
             "last_contract_date": str(date.fromisoformat(str(fair["base_date"])) - timedelta(days=int(row["last_days"]))),
             "index_change_pct": math.expm1(row["index_change"]) * 100,
-            "adjusted_price": row["last_price_adjusted"],
             "model_adjust_pct": (row["fair_price"] / row["last_price_adjusted"] - 1) * 100,
         }
     if ex is not None:
@@ -124,8 +123,6 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
             "last_contract_date": str(ex["last_contract_date"]),
             "last_floor": int(ex["last_floor"]),
             "index_change_pct": _r1(ex["index_change_pct"]),
-            "adjusted_price": int(round(ex["adjusted_price"])),
-            "adjusted_price_text": won(ex["adjusted_price"]),
             "model_adjust_pct": _r1(ex["model_adjust_pct"]),
             "fair_price": row["fair_price"],
             "fair_price_text": won(row["fair_price"]),

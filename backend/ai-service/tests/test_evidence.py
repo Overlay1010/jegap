@@ -16,7 +16,9 @@ def test_why_price_basic():
     f = ev.facts
     e = f["explain"]
     assert (e["last_price"], e["last_contract_date"], e["last_floor"], e["fair_price"]) == (284000, "2026-10-31", 29, 284939)
-    assert e["index_change_pct"] == -1.4 and e["adjusted_price"] == 279955 and e["model_adjust_pct"] == 1.8
+    assert e["index_change_pct"] == -1.4 and e["model_adjust_pct"] == 1.8
+    # 중간 금액은 AI에 보내지 않는다 — 층 · 단지 특성 반영 뒤 금액으로 잘못 말한다 (2026-12-15 평가: 36개 중 21개)
+    assert not [k for k in e if k.startswith("adjusted")]
     assert e["last_price_text"] == "28억 4,000만" and e["fair_price_text"] == "28억 4,939만"
     assert len(f["trades"]) == 5 and f["cancelled_count"] == 30
     assert (f["range"]["low"], f["range"]["high"]) == (258721, 297179) and "10건 중 8건" in f["range"]["meaning"]
