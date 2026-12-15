@@ -93,3 +93,9 @@ def test_weeks_in_field_name_and_dates_in_answer():
     assert unmatched_numbers("송파구의 최근 4주 집값 변화는 2026-11-23 주간 기준 -1.4%입니다", allowed) == []
     assert unmatched_numbers("최근 5주 동안", allowed) == ["5주"]
     assert unmatched_numbers("2026-11-24 주간", allowed) == ["2026-11-24"]
+
+
+@pytest.mark.parametrize("text,bad", [("역 출입구까지 약 ○○m 등", ["○○"]), ("○○구 집값은 그 뒤 ○% 올랐고", ["○○", "○"])])
+def test_blank_placeholder_is_not_a_number_in_evidence(text, bad):
+    # 실측 5판 답 90개 중 1개가 지시문의 빈칸 기호를 그대로 썼다 (2026-12-15)
+    assert unmatched_numbers(text, ALLOWED) == bad
