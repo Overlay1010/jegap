@@ -156,3 +156,15 @@ def test_no_real_client_in_tests():
     # 다시 떠도 진짜 Claude 클라이언트가 생기지 않는다 (conftest가 키를 비움)
     with TestClient(app):
         assert app.state.client is None
+
+
+def test_site_address_is_removed(svc, store):
+    """링크는 화면이 답 아래에 따로 보여 준다 — 글 속 괄호 주소만 지우고, 지운 글을 저장한다."""
+    reply = app.state.client._create()
+    ok = reply.content[0].text
+    reply.content[0].text = ok + " 주택도시기금(https://nhuf.molit.go.kr/)과 청약홈 (www.applyhome.co.kr)에서 전자타운한신(A)를 확인해 주세요."
+    app.state.client.messages.create = lambda **kw: reply
+    want = ok + " 주택도시기금과 청약홈에서 전자타운한신(A)를 확인해 주세요."
+    assert _ask(svc)["text"] == want
+    again = _ask(svc)
+    assert again["cached"] is True and again["text"] == want

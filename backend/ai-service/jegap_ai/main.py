@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
@@ -19,6 +20,7 @@ from .guard import allowed_numbers, banned_words, unmatched_numbers
 from .store import Store, ip_key
 
 KST = timezone(timedelta(hours=9))  # 한국은 서머타임이 없다
+SITE = re.compile(r"\s*\((?:https?://)?[\w.-]+\.kr/?\)")  # 글 속 괄호 주소 — 링크는 화면이 답 아래에 따로 보여 준다
 
 
 def seoul_today() -> date:
@@ -123,8 +125,9 @@ def answer(body: AnswerIn, request: Request):
     if outcome != "ok":
         return {"fallback": "check_failed"}
     # ⑦ 저장
-    aid = store.put_answer(key, body.question, reply.text, ev.chips, pv, cfg.model, trace_id)
-    return {"answer_id": aid, "text": reply.text, "chips": ev.chips, "cached": False, **meta}
+    text = SITE.sub("", reply.text)
+    aid = store.put_answer(key, body.question, text, ev.chips, pv, cfg.model, trace_id)
+    return {"answer_id": aid, "text": text, "chips": ev.chips, "cached": False, **meta}
 
 
 class CommuteIn(BaseModel):
