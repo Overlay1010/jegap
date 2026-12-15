@@ -139,9 +139,9 @@ resource "aws_iam_instance_profile" "server" {
 resource "aws_budgets_budget" "credit" {
   name              = "jegap-credit"
   budget_type       = "COST"
-  limit_amount      = "100"
+  limit_amount      = "180"
   limit_unit        = "USD"
-  time_unit         = "CUSTOM" # 달마다 0부터 다시 세면 크레딧 $100을 넘는지 알 수 없다
+  time_unit         = "CUSTOM" # 달마다 0부터 다시 세면 받은 크레딧을 얼마나 썼는지 알 수 없다
   time_period_start = var.budget_start
   time_period_end   = var.budget_end
   cost_types { include_credit = false } # 크레딧으로 빠진 금액도 센다

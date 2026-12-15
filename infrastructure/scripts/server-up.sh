@@ -3,7 +3,7 @@
 # 사용: server-up.sh <ubuntu@주소> <백업할 곳 s3://버킷> <env 파일>    SSH 옵션은 SSH_OPTS (예: "-i ~/.ssh/jegap")
 set -euo pipefail
 export MSYS_NO_PATHCONV=1
-H=${1:?ubuntu@주소}; TO=${2:?s3://버킷}; F=${3:?env 파일}
+H=${1:?ubuntu@주소}; TO=${2:?s3://버킷}; F=$(realpath "${3:?env 파일}")
 cd "$(dirname "$0")/.."
 . scripts/env.sh
 read -ra S <<< "${SSH_OPTS:-} -o StrictHostKeyChecking=accept-new"
