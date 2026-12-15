@@ -5,11 +5,11 @@ import pytest
 from eval_runner_import import run_eval
 
 
-def _ev(question="why_price"):
+def _ev(question="newlywed"):
     return {"question": question, "facts": {"fair_price": 284939, "fair_price_text": "28억 4,939만", "last_floor": 29}}
 
 
-ITEMS = [{"id": f"i{i}", "question": q, "evidence": _ev(q)} for i, q in enumerate(["why_price", "newlywed", "why_price"])]
+ITEMS = [{"id": f"i{i}", "question": q, "evidence": _ev(q)} for i, q in enumerate(["newlywed"] * 3)]
 GOOD = "예상 거래가는 28억 4,939만입니다. 마지막 거래는 29층이었습니다."
 U = {"input_tokens": 2000, "output_tokens": 300, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0}
 
@@ -50,7 +50,7 @@ def test_banned_and_cause_fail():
     assert not run_eval.passed(run_eval.run(EvalFake(answer=GOOD + " 지금 사세요"), ITEMS, repeat=1))
     v = {"answered": "예", "natural": "예", "cause_claimed": "예", "reason": "원인 단정"}
     s = run_eval.run(EvalFake(verdict=v), ITEMS, repeat=1)
-    assert s["cause_claimed"] == 2 and not run_eval.passed(s)  # 원인 단정은 A(why_price) 답만 센다
+    assert s["cause_claimed"] == 3 and not run_eval.passed(s)
 
 
 def test_judge_parse():

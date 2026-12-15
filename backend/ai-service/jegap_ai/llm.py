@@ -20,14 +20,11 @@ class Reply:
 def request(cfg: Config, question: str, facts: dict) -> dict:
     """요청 인자. 앞(시스템 프롬프트)은 고정해 캐시, 바뀌는 근거 · 질문은 뒤 (v4-design 4-2)."""
     evidence = json.dumps(facts, ensure_ascii=False, sort_keys=True)
-    ask = prompt_text(f"{question}.md")
-    if "asking" in facts:  # 가격을 넣었을 때만 — 늘 보내면 안 넣은 사람에게도 "비교 자료가 없다"고 쓴다 (2026-12-15 평가)
-        ask += "\n" + prompt_text(f"{question}_asking.md")
     return {
         "model": cfg.model,
         "max_tokens": cfg.max_tokens,
         "system": [{"type": "text", "text": prompt_text("system.md"), "cache_control": {"type": "ephemeral"}}],
-        "messages": [{"role": "user", "content": ask + "\n\n<evidence>\n" + evidence + "\n</evidence>"}],
+        "messages": [{"role": "user", "content": prompt_text(f"{question}.md") + "\n\n<evidence>\n" + evidence + "\n</evidence>"}],
         "output_config": {"effort": cfg.effort},
     }
 

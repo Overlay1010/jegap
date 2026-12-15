@@ -3,7 +3,7 @@ from datetime import date
 from types import SimpleNamespace
 
 import pytest
-from jegap_ai import config, llm
+from jegap_ai import config
 from jegap_ai.store import ip_key
 
 
@@ -27,11 +27,10 @@ def test_cost_long_prompt_5x():
 def test_prompt_version_changes_with_banned_list(tmp_path):
     d = tmp_path / "prompts"
     shutil.copytree(config.PROMPTS, d)
-    before = config.prompt_version("why_price", d)
-    assert before == config.prompt_version("why_price", d) and len(before) == 12
+    before = config.prompt_version("newlywed", d)
+    assert before == config.prompt_version("newlywed", d) and len(before) == 12
     (d / "banned.txt").write_text((d / "banned.txt").read_text(encoding="utf-8") + "추가말\n", encoding="utf-8")
-    assert config.prompt_version("why_price", d) != before
-    assert config.prompt_version("why_price") != config.prompt_version("newlywed")
+    assert config.prompt_version("newlywed", d) != before
 
 
 def test_config_values():
@@ -85,20 +84,3 @@ def test_log_call(store):
     rows = store.calls()
     assert [r["outcome"] for r in rows] == ["ok", "limit"]
     assert (rows[0]["input_tokens"], rows[0]["output_tokens"], rows[0]["cache_read_tokens"], rows[0]["cache_write_tokens"]) == (10, 20, 30, 40)
-
-
-def test_prompt_version_changes_with_asking_part(tmp_path):
-    for name in ("system.md", "why_price.md", "why_price_asking.md", "banned.txt"):
-        (tmp_path / name).write_text("가", encoding="utf-8")
-    before = config.prompt_version("why_price", tmp_path)
-    (tmp_path / "why_price_asking.md").write_text("나", encoding="utf-8")
-    assert config.prompt_version("why_price", tmp_path) != before
-
-
-def test_asking_part_only_when_price_given():
-    """가격을 안 넣은 질문에 가격 비교 지시를 함께 보내면 "자료가 없다"고 덧붙인다 (2026-12-15 평가: 27개 중 21개)."""
-    cfg = config.load()
-    without = llm.request(cfg, "why_price", {"fair_price": 1})["messages"][0]["content"]
-    given = llm.request(cfg, "why_price", {"fair_price": 1, "asking": {"asking_price": 1}})["messages"][0]["content"]
-    assert "매물 가격" not in without and "호가" not in without
-    assert "매물 가격" in given

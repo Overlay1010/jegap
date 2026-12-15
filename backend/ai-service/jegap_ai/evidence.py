@@ -1,7 +1,8 @@
-"""근거 묶음 (ai-design 4-2 · 4-3): 분석 API 응답에서 Claude에 넘길 사실 JSON과 근거 칩을 만든다. 계산은 표기 바꾸기 · 반올림만.
+"""버튼 답의 재료 (ai-design 4-2 · 4-3): 분석 API 응답에서 만든다. 계산은 표기 바꾸기 · 반올림만.
 
-정한 것 (설계 12장 빌더 몫): 층을 안 주면 그 평형 층 목록의 가운데, 비교 단지 = 같은 구 유사 단지 앞 3곳,
-각 단지 값 = 기본 평형의 3.3㎡당 예상 거래가(지도와 같은 값) · 준공 · 세대수 · 역 출입구 · 배정 초등학교 · 재건축 단계.
+- 왜 이 가격이에요? = 서버가 쓴 문장 (AI 없음, 사용자 결정 2026-12-15)
+- 신혼부부에게 어때요? = Claude에 넘길 사실 JSON + 근거 칩
+층을 안 주면 그 평형 층 목록의 가운데 (설계 12장 빌더 몫).
 """
 
 from __future__ import annotations
@@ -15,7 +16,14 @@ from .analysis import Analysis, Unavailable
 UNKNOWN = ["대규모 점포까지 거리", "학원 수", "유치원", "어린이집", "소아과"]  # 1차는 서빙 표에 없음 (ai-design 4-3)
 # 신혼부부 대출 · 청약은 링크로만 (ai-design 2장). 2026-12-14 확인: 두 주소 모두 200 (주택도시기금은 브라우저 User-Agent 필요)
 LINKS = [{"name": "주택도시기금", "url": "https://nhuf.molit.go.kr/"}, {"name": "청약홈", "url": "https://www.applyhome.co.kr/"}]
-RANGE_MEANING = "비슷한 집 10건 중 8건이 이 가격대 안에서 거래됐어요"
+# 판정 코드 → 말 (화면 copy.ts JUDGMENT와 같은 뜻)
+PLACE = {
+    "in_range": "예상 가격대 안에 있고",
+    "slightly_high": "예상 가격대보다 조금 높고",
+    "high": "예상 가격대보다 높고",
+    "slightly_low": "예상 가격대보다 조금 낮고",
+    "low": "예상 가격대보다 낮고",
+}
 
 
 @dataclass
@@ -23,7 +31,6 @@ class Evidence:
     question: str
     facts: dict
     chips: list[dict]
-    stage: str
     version: str
     base_date: str
     floor: int
@@ -55,26 +62,17 @@ def _r1(x: float) -> float:
     return round(x, 1)
 
 
-def _similar(a: Analysis, prof: dict) -> list[dict]:
-    out = []
-    for s in prof["similar"]["same_gu"][:3]:
-        p = a.profile(s["complex_id"])
-        c = p["complex"]
-        item = {
-            "name": c["name"],
-            "built_year": c["built_year"],
-            "households": c["households"],
-            "station_exit_m": round(c["station_exit_m"]) if c.get("station_exit_m") is not None else None,
-            "assigned_school": c.get("assigned_school") or None,
-            "rebuild_stage": c.get("rebuild_stage") or "없음",
-        }
-        if p.get("default_area") is not None:
-            f = a.fair_price(s["complex_id"], p["default_area"])
-            item["area_m2"] = f["area_m2"]
-            item["value_per_3_3m2"] = f["value"]
-            item["value_per_3_3m2_text"] = won(f["value"])
-        out.append(item)
-    return out
+def asking_sentence(asking: int, judgment: str, diff_pct: float) -> str:
+    d = _r1(diff_pct)
+    diff = f"예상 거래가보다 {abs(d)}% {'높' if d > 0 else '낮'}습니다" if d else "예상 거래가와 거의 같습니다"
+    return f"입력하신 매물 가격 {won(asking)}은 {PLACE[judgment]}, {diff}."
+
+
+def change_text(gu: str, index_pct: float, adjust_pct: float) -> tuple[str, str]:
+    i, m = _r1(index_pct), _r1(adjust_pct)
+    moved = f"{abs(i)}% {'올랐' if i > 0 else '내려갔'}습니다" if i else "거의 변하지 않았습니다"
+    adjusted = f"층과 단지 특성을 반영해 {abs(m)}%를 {'더했' if m > 0 else '뺐'}습니다" if m else "층과 단지 특성으로 더하거나 뺀 것은 거의 없습니다"
+    return f"그 뒤 {gu} 집값은 {moved}", adjusted
 
 
 def _base(prof: dict, fair: dict) -> dict:
@@ -86,62 +84,37 @@ def _base(prof: dict, fair: dict) -> dict:
     }
 
 
-def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int | None) -> Evidence:
+def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int | None) -> dict:
+    """왜 이 가격이에요? AI는 계산 순서 · 가격대 안팎을 틀려서(ai-design 9-4) 서버가 쓴다."""
     prof, fair = a.profile(cid), a.fair_price(cid, area)
     row = _pick_floor(fair, floor)
-    facts = {**_base(prof, fair), "floor": row["floor"]}
-    meta = dict(version=fair["version"], base_date=str(fair["base_date"]), floor=row["floor"], pyeong=fair["area_m2"])
+    meta = {"cached": False, "version": fair["version"], "base_date": str(fair["base_date"])}
     if not row["judgeable"]:  # 참고용: 이유 문장만, 가격 숫자 없음 (ai-design 4-2)
-        facts["reference_reason"] = row["reference_reason"]
-        chips = [{"label": "비교하기 어려운 이유", "value": row["reference_reason"], "target": "fair"}]
-        return Evidence("why_price", facts, chips, "none", **meta)
+        text = f"이 집은 비교하기 어려운 집이라 가격의 이유를 설명하기 어려워요. {row['reference_reason']}."
+        return {"text": text, "chips": [{"label": "비교하기 어려운 이유", "value": row["reference_reason"], "target": "fair"}], **meta}
 
-    stage, judged = "none", None
-    if asking is not None:
-        judged = a.judge(cid, fair["area_m2"], row["floor"], asking)
-        stage = judged["judgment"]
-        facts["asking"] = {"asking_price": asking, "asking_price_text": won(asking), "judgment": stage, "diff_pct": _r1(judged["diff_pct"])}
-
-    tr = a.trades(cid, area, 5)
-    facts["fair_price"], facts["fair_price_text"] = row["fair_price"], won(row["fair_price"])
-    facts["range"] = {"low": row["range_low"], "high": row["range_high"], "low_text": won(row["range_low"]), "high_text": won(row["range_high"])}
-    facts["range"]["meaning"] = RANGE_MEANING
-    # 설명 4단계 (v4-design 6-3): 호가 비교 응답이 있으면 그 explain, 없으면 같은 행에서 같은 식으로 (분석 API judge와 같은 계산)
-    ex = (judged or {}).get("explain")
-    if ex is None and row.get("last_price") is not None and row.get("last_price_adjusted") is not None:
-        ex = {
-            "last_price": row["last_price"],
-            "last_floor": row["last_floor"],
-            "last_contract_date": str(date.fromisoformat(str(fair["base_date"])) - timedelta(days=int(row["last_days"]))),
-            "index_change_pct": math.expm1(row["index_change"]) * 100,
-            "model_adjust_pct": (row["fair_price"] / row["last_price_adjusted"] - 1) * 100,
-        }
-    if ex is not None:
-        facts["explain"] = {
-            "last_price": int(ex["last_price"]),
-            "last_price_text": won(ex["last_price"]),
-            "last_contract_date": str(ex["last_contract_date"]),
-            "last_floor": int(ex["last_floor"]),
-            "index_change_pct": _r1(ex["index_change_pct"]),
-            "model_adjust_pct": _r1(ex["model_adjust_pct"]),
-            "fair_price": row["fair_price"],
-            "fair_price_text": won(row["fair_price"]),
-        }
-    facts["trades"] = [
-        {"contract_date": str(t["contract_date"]), "floor": t["floor"], "price": t["price"], "price_text": won(t["price"]), "not_in_model": t["not_in_model"]}
-        for t in tr["trades"]
-    ]
-    facts["cancelled_count"] = tr["cancelled_count"]
-    facts["similar"] = _similar(a, prof)
-
+    price = won(row["fair_price"])
     chips = [
-        {"label": "예상 거래가", "value": won(row["fair_price"]), "target": "fair"},
-        {"label": "같은 평형 최근 거래", "value": f"{len(facts['trades'])}건", "target": "trades"},
+        {"label": "예상 거래가", "value": price, "target": "fair"},
+        {"label": "같은 평형 최근 거래", "value": f"{len(a.trades(cid, area, 5)['trades'])}건", "target": "trades"},
     ]
-    if "explain" in facts:
-        chips.append({"label": "구 집값 변화", "value": f"{facts['explain']['index_change_pct']}%", "target": "flow"})
-    chips.append({"label": "비교해 볼 만한 단지", "value": f"{len(facts['similar'])}곳", "target": "similar"})
-    return Evidence("why_price", facts, chips, stage, **meta)
+    # 설명 4단계 (v4-design 6-3): 분석 API judge와 같은 식. 그 구 주간 지수가 없으면 단계를 만들 수 없다
+    if row.get("last_price") is not None and row.get("last_price_adjusted") is not None:
+        gu, index = prof["complex"]["gu"], math.expm1(row["index_change"]) * 100
+        d = date.fromisoformat(str(fair["base_date"])) - timedelta(days=int(row["last_days"]))
+        moved, adjusted = change_text(gu, index, (row["fair_price"] / row["last_price_adjusted"] - 1) * 100)
+        # "계산에 쓴": 더 최근 거래(아직 계산 전 · 직거래)가 따로 있는 집이 11%쯤 된다 (400곳 중 43곳)
+        text = f"계산에 쓴 마지막 거래는 {d.year}년 {d.month}월 {d.day}일 {int(row['last_floor'])}층, {won(row['last_price'])}입니다. "
+        text += f"{moved}. {adjusted}. 그래서 예상 거래가는 {price}입니다."
+        chips.append({"label": "구 집값 변화", "value": f"{_r1(index)}%", "target": "flow"})
+    else:
+        text = f"예상 거래가는 {price}입니다. 계산 과정을 나눠 보여 드릴 자료가 없습니다."
+    text += f" 비슷한 집 10건 중 8건은 {won(row['range_low'])}에서 {won(row['range_high'])} 사이에 거래됐습니다."
+    if asking is not None:
+        j = a.judge(cid, fair["area_m2"], row["floor"], asking)
+        text += " " + asking_sentence(asking, j["judgment"], j["diff_pct"])
+    chips.append({"label": "비교해 볼 만한 단지", "value": f"{len(prof['similar']['same_gu'][:3])}곳", "target": "similar"})
+    return {"text": text, "chips": chips, **meta}
 
 
 def newlywed(a: Analysis, cid: str, area: float, floor: int | None) -> Evidence:
@@ -168,4 +141,4 @@ def newlywed(a: Analysis, cid: str, area: float, floor: int | None) -> Evidence:
         chips.append({"label": "구 최근 4주 집값 변화", "value": f"{facts['gu_sale_4w_pct']}%", "target": "flow"})
     chips.append({"label": "평형", "value": f"{len(prof['areas'])}개", "target": "fair"})
     meta = dict(version=fair["version"], base_date=str(fair["base_date"]), floor=row["floor"], pyeong=fair["area_m2"])
-    return Evidence("newlywed", facts, chips, "none", **meta)
+    return Evidence("newlywed", facts, chips, **meta)

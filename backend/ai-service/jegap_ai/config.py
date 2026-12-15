@@ -62,9 +62,9 @@ def cost_usd(usage, price: Price) -> float:
 
 
 def prompt_version(question: str, prompts: Path = PROMPTS) -> str:
-    """system.md + {question}.md({question}_asking.md 포함) + banned.txt 바이트의 sha256 앞 12자 — 하나라도 바뀌면 새 버전 (답 저장 키 · 추적에 쓴다)."""
+    """system.md + {question}.md + banned.txt 바이트의 sha256 앞 12자 — 하나라도 바뀌면 새 버전 (답 저장 키 · 추적에 쓴다)."""
     h = hashlib.sha256()
-    for p in (prompts / "system.md", *sorted(prompts.glob(f"{question}*.md")), prompts / "banned.txt"):
+    for p in (prompts / "system.md", prompts / f"{question}.md", prompts / "banned.txt"):
         h.update(p.read_bytes())
     return h.hexdigest()[:12]
 

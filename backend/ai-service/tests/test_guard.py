@@ -99,3 +99,8 @@ def test_weeks_in_field_name_and_dates_in_answer():
 def test_blank_placeholder_is_not_a_number_in_evidence(text, bad):
     # 실측 5판 답 90개 중 1개가 지시문의 빈칸 기호를 그대로 썼다 (2026-12-15)
     assert unmatched_numbers(text, ALLOWED) == bad
+
+
+def test_prompts_have_no_blank_placeholder():
+    # 지시문에 있으면 모델이 채우지 않고 옮겨 쓴다
+    assert [p.name for p in PROMPTS.glob("*.md") if "○" in p.read_text(encoding="utf-8")] == []

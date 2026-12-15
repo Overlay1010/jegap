@@ -10,9 +10,10 @@ from jegap_ai.analysis import Analysis
 from jegap_ai.guard import allowed_numbers, unmatched_numbers
 from jegap_ai.main import app
 
-HELIO, REF = "11710-8865", "11710-13243"
+HELIO = "11710-8865"
 TODAY = date(2026, 12, 14)
-BODY = {"complex_id": HELIO, "area": 85, "floor": 18, "question": "why_price"}
+BODY = {"complex_id": HELIO, "area": 85, "floor": 18, "question": "newlywed"}
+WHY = {**BODY, "question": "why_price"}
 
 
 @pytest.fixture
@@ -35,7 +36,7 @@ def _ask(c, body=None, ip="1.1.1.1"):
 
 def test_answer_ok(svc, store):
     r = _ask(svc)
-    assert r["cached"] is False and r["text"].startswith("마지막 거래는") and r["chips"] and r["answer_id"]
+    assert r["cached"] is False and r["text"].startswith("배정 초등학교는") and r["chips"] and r["answer_id"]
     assert (r["version"], r["base_date"]) == ("2026-12", "2026-12-04") and len(r["prompt_version"]) == 12
     assert [c["outcome"] for c in store.calls()] == ["ok"]
     day, month = store.spent(TODAY)
@@ -50,9 +51,9 @@ def _ip_keys(store):
 
 def test_recorded_ok_answer_passes_guard():
     # 녹화한 정상 답은 헬리오시티 근거로 숫자 검사를 통과해야 한다 (녹화본이 맞는지)
-    from jegap_ai.evidence import why_price
+    from jegap_ai.evidence import newlywed
 
-    ev = why_price(Analysis("http://a", transport=Fake().transport()), HELIO, 85, 18, None)
+    ev = newlywed(Analysis("http://a", transport=Fake().transport()), HELIO, 85, 18)
     text = FakeClaude("ok")._create().content[0].text
     assert unmatched_numbers(text, allowed_numbers(ev.facts)) == []
 
@@ -76,13 +77,15 @@ def test_second_request_is_cached(svc, store):
     assert store.count(TODAY, "cost") == 1
 
 
-def test_different_asking_same_stage_is_not_shared(svc):
-    # 리뷰 지적 C1 (2026-12-14): 답에 호가 금액 · 차이 %가 들어가므로, 판정 단계가 같아도 호가가 다르면 남의 답을 주면 안 된다
-    app.state.client = FakeClaude("plain")
-    _ask(svc, {**BODY, "asking_price": 300000})
-    again = _ask(svc, {**BODY, "asking_price": 300000})
-    other = _ask(svc, {**BODY, "asking_price": 301000})
-    assert again["cached"] is True and other["cached"] is False and len(app.state.client.calls) == 2
+def test_why_price_is_server_text(svc, store):
+    """가격 설명은 서버 문장 — AI를 부르지 않고 비용 상한에도 막히지 않는다 (2026-12-15: AI가 계산 순서 · 가격대 안팎을 틀림)."""
+    store.add_cost(TODAY, 0.19)
+    a, b = _ask(svc, {**WHY, "asking_price": 300000}), _ask(svc, {**WHY, "asking_price": 301000})
+    assert a["text"].startswith("계산에 쓴 마지막 거래는") and "30억은" in a["text"] and "30억 1,000만은" in b["text"]
+    assert app.state.client.calls == [] and "answer_id" not in a
+    assert [(c["question"], c["outcome"], float(c["cost_usd"])) for c in store.calls()] == [("why_price", "ok", 0.0)] * 2
+    with store.pool.connection() as c:
+        assert c.execute("SELECT count(*) AS n FROM ai.answer").fetchone()["n"] == 0
 
 
 @pytest.mark.parametrize("name,outcome", [("number_mismatch", "number_mismatch"), ("banned", "banned")])
@@ -140,10 +143,9 @@ def test_analysis_error_falls_back(svc, store, fail):
     assert _ask(svc) == {"fallback": "error"} and app.state.client.calls == []
 
 
-def test_reference_home_answer(svc):
-    app.state.client = FakeClaude("reference")
-    r = _ask(svc, {"complex_id": REF, "area": 18, "question": "why_price"})
-    assert "설명하기 어렵습니다" in r["text"]
+def test_why_price_analysis_error(svc, store):
+    app.state.analysis = Analysis("http://analysis", transport=Fake("500").transport())
+    assert _ask(svc, WHY) == {"fallback": "error"} and [c["outcome"] for c in store.calls()] == ["error"]
 
 
 def test_bad_question_422(svc):

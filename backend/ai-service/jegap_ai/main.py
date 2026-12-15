@@ -67,21 +67,23 @@ def _trace(st, **kw) -> str | None:
 def answer(body: AnswerIn, request: Request):
     st = request.app.state
     cfg, store, today = st.cfg, st.store, st.today()
+    if body.question == "why_price":  # 서버 문장 — AI · 한도 · 답 저장 없음 (ai-design 4-2)
+        try:
+            r = evidence.why_price(st.analysis, body.complex_id, body.area, body.floor, body.asking_price)
+        except Unavailable:
+            r = {"fallback": "error"}
+        store.log_call(body.question, "", "server", "error" if "fallback" in r else "ok")
+        return r
     pv = config.prompt_version(body.question)
     # ① 근거 묶음
     try:
-        if body.question == "why_price":
-            ev = evidence.why_price(st.analysis, body.complex_id, body.area, body.floor, body.asking_price)
-        else:
-            ev = evidence.newlywed(st.analysis, body.complex_id, body.area, body.floor)
+        ev = evidence.newlywed(st.analysis, body.complex_id, body.area, body.floor)
     except Unavailable:
         store.log_call(body.question, pv, cfg.model, "error")
         return {"fallback": "error"}
     meta = {"prompt_version": pv, "version": ev.version, "base_date": ev.base_date}
     # ② 저장된 답 (한도 · 비용 없음)
-    # 호가 금액도 키에 — 답에 호가 · 차이 %가 들어가 단계만 같은 남의 답을 주면 숫자가 틀린다 (리뷰 C1, ai-design 6장 "단계만"을 고침)
-    asking = body.asking_price if body.question == "why_price" and body.asking_price else ""
-    key = f"{ev.version}|{ev.base_date}|{body.complex_id}|{ev.pyeong}|{ev.floor}|{ev.stage}|{asking}|{body.question}|{pv}|{cfg.model}"
+    key = f"{ev.version}|{ev.base_date}|{body.complex_id}|{ev.pyeong}|{ev.floor}|{body.question}|{pv}|{cfg.model}"
     if hit := store.get_answer(key):
         store.log_call(body.question, pv, cfg.model, "cached")
         return {"answer_id": hit["answer_id"], "text": hit["text"], "chips": hit["chips"], "cached": True, **meta}

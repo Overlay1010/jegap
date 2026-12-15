@@ -6,7 +6,7 @@
 
 ![데모: 첫 화면 → '송파' 검색 → 송파구 단지 목록 · 동 말풍선 → 헬리오시티 단지 패널 → 층별 예상 가격대 → 매물 가격 28억 비교](docs/images/demo.gif)
 
-> 현재 **V4 서비스 단계**: 데이터 파이프라인 · 서빙 DB · 분석 API · 웹 화면(S1 ~ S3) · S4 AI 상담 1단계(버튼 3개: 왜 이 가격 · 신혼부부 · 통근, Haiku 5.5 — 숫자 검사 · 하루 비용 상한 · Langfuse, [설계](docs/ai-design.md))까지 완료, 기준일 2026-12-04 판(2026년 10월 거래까지 학습). 다음은 배포 → 파이프라인 자동화. 설계 전체는 [docs/v4-design.md](docs/v4-design.md), 웹 화면은 [docs/web-design.md](docs/web-design.md).
+> 현재 **V4 서비스 단계**: 데이터 파이프라인 · 서빙 DB · 분석 API · 웹 화면(S1 ~ S3) · S4 AI 상담 1단계(버튼 3개: 왜 이 가격(서버 문장) · 신혼부부(Haiku 5.5) · 통근(경로 검색) — 숫자 검사 · 하루 비용 상한 · Langfuse, [설계](docs/ai-design.md))까지 완료, 기준일 2026-12-04 판(2026년 10월 거래까지 학습). 다음은 배포 → 파이프라인 자동화. 설계 전체는 [docs/v4-design.md](docs/v4-design.md), 웹 화면은 [docs/web-design.md](docs/web-design.md).
 
 ## 한 번의 흐름
 

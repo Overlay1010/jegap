@@ -1,4 +1,4 @@
-// AI 상담 1단계 (docs/ai-design.md 4장): 버튼 A · B는 ai-service가 근거로 쓴 글, C(통근)는 AI 없는 카드.
+// AI 상담 1단계 (docs/ai-design.md 4장): 버튼 A는 서버 문장, B는 AI가 근거로 쓴 글, C(통근)는 AI 없는 카드.
 // 단지 패널 위에 겹치는 오른쪽 패널(좁은 화면은 같은 클래스로 아래 시트). 숫자는 ai-service가 검사한 글 그대로 보여 준다.
 import { useEffect, useRef, useState } from 'react'
 import { api, type AiAnswer, type AiChip, type AiFallback, type AiQuestion, type Commute, type CommuteFallback } from '../api.ts'
@@ -51,7 +51,7 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
     commute(p)
   }
   const vote = (v: 1 | -1) => {
-    if (voted || !answer?.r || 'fallback' in answer.r) return
+    if (voted || !answer?.r || 'fallback' in answer.r || !answer.r.answer_id) return
     setVoted(true)
     api.ai.feedback({ answer_id: answer.r.answer_id, vote: v }).catch(() => {})
   }
@@ -74,7 +74,7 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
       )}
       <div aria-live="polite">
         {answer && <AnswerView a={answer} onChip={(t) => onClose(t)} />}
-        {answer?.r && !('fallback' in answer.r) && (
+        {answer?.r && !('fallback' in answer.r) && answer.r.answer_id && (
           <div className="votes">
             {voted ? <span className="muted small">{T.voteThanks}</span> : (
               <>
@@ -89,7 +89,7 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
         )}
         {card && <CommuteView c={card} />}
       </div>
-      <p className="muted small ai-notice">{T.aiNotice}</p>
+      <p className="muted small ai-notice">{answer?.q === 'why_price' ? T.whyNotice : T.aiNotice}</p>
     </aside>
   )
 }

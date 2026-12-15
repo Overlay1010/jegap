@@ -68,7 +68,8 @@ export type SchoolComplexes = Meta & { school: SchoolHit; zone_date: string | nu
 
 // ai-service (docs/ai-design.md 5장). 대체 응답도 HTTP 200
 export type AiChip = { label: string; value: string; target: 'fair' | 'trades' | 'flow' | 'similar' | 'school' }
-export type AiAnswer = { answer_id: number; text: string; chips: AiChip[]; cached: boolean; prompt_version: string; version: string; base_date: string }
+// answer_id · prompt_version은 AI가 쓴 답에만 있다 (why_price는 서버 문장)
+export type AiAnswer = { answer_id?: number; text: string; chips: AiChip[]; cached: boolean; prompt_version?: string; version: string; base_date: string }
 export type AiFallback = { fallback: 'limit' | 'check_failed' | 'error' }
 export type Commute = { place_name: string; address: string; minutes: number; transfers: number; walk_minutes: number; lines: string[] }
 export type CommuteFallback = { fallback: 'not_found' | 'no_route' | 'limit' | 'error'; message?: string }

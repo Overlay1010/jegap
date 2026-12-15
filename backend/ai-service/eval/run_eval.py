@@ -1,13 +1,13 @@
 """평가 실행기 (ai-design 9-1 · v4-design 4-5). 버튼 문항 × N회를 실제 모델로 돌려 기준을 넘는지 본다.
 
 기준 (계획 2026-12-14 Task 10, 숫자 기준은 사용자 결정 2026-12-14로 바꿈 — docs/ai-design.md 9-1):
-  회차마다 숫자 검사에 걸려 버려지는 답 5% 이하 · 금지 표현 0건 · A(why_price)의 원인 단정 0건, 질문에 답함 · 자연스러운 한국어 각 90% 이상
+  회차마다 숫자 검사에 걸려 버려지는 답 5% 이하 · 금지 표현 0건 · 원인 단정 0건, 질문에 답함 · 자연스러운 한국어 각 90% 이상
   화면에 나가는 답의 숫자는 서비스의 같은 검사가 100% 보장한다 (걸린 답은 버리고 대체 문구). 처음 기준 "모델 답 숫자 100%"는
   실측 2회차에서 90개 중 1개(뜻 없는 "1")로 못 넘었고, 그대로면 Sonnet(답 1번 약 20배)이 필요해 하루 상담 수가 약 1/20이 된다
 채점(답함 · 자연스러움 · 원인 단정)은 같은 모델에 judge.md로 묻는다. 숫자 · 금지 표현은 서비스와 같은 guard 함수.
 
 돈이 드는 실행이다: 사용자 승인 뒤에만 돌리고(--max-usd를 넘으면 멈춤), CI 게이트는 프롬프트 · 설정 · 평가 파일이 바뀐 push에서만.
-  uv run --no-sync python backend/ai-service/eval/run_eval.py --n 30 --repeat 3 --out <path>
+  uv run --no-sync python backend/ai-service/eval/run_eval.py --n 15 --repeat 3 --out <path>
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from jegap_ai.guard import allowed_numbers, banned_words, unmatched_numbers
 HERE = Path(__file__).resolve().parent
 ITEMS = HERE / "items.jsonl"
 JUDGE = (HERE / "judge.md").read_text(encoding="utf-8")
-QUESTION = {"why_price": "왜 이 가격이에요?", "newlywed": "신혼부부에게 어때요?"}
+QUESTION = {"newlywed": "신혼부부에게 어때요?"}
 RATE = 0.9
 DISCARD = 0.05  # 숫자 검사에 걸려 버려지는 답의 회차별 상한
 
@@ -107,7 +107,7 @@ def summarize(rows, cost, lat, cache_read, repeat) -> dict:
                 "number_accuracy": ok,
                 "discard_rate": 1 - ok,
                 "banned": sum(len(r["banned"]) for r in rs),
-                "cause_claimed": sum(1 for r in rs if r["question"] == "why_price" and r["verdict"] and r["verdict"]["cause_claimed"]),
+                "cause_claimed": sum(1 for r in rs if r["verdict"] and r["verdict"]["cause_claimed"]),
                 "answered_rate": rate(rs, "answered"),
                 "natural_rate": rate(rs, "natural"),
             }
