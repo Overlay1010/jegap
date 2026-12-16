@@ -112,3 +112,34 @@ def test_field_name_is_rejected():
     al = allowed_numbers({"area_m2": 183})
     assert unmatched_numbers("질문하신 area_m2 기준으로는 183㎡입니다.", al) == ["area_m2"]
     assert unmatched_numbers("e편한세상 183㎡, 주택도시기금(nhuf.molit.go.kr)", al) == []
+
+
+def test_minutes_are_not_matched_with_counts():
+    # 첫 자유 질문 평가 (2026-12-16): "도보 5분 안팎"을 지어냈다. 거래 5건이 근거에 있어도 5분은 근거가 아니다
+    al = allowed_numbers("최근 실거래 5건, 최근 4주")
+    assert unmatched_numbers("거래 5건이 있고 걸어서 5분, 차로 4시간", al) == ["5분", "4시간"]
+    assert unmatched_numbers("직장까지 35분", allowed_numbers("직장까지 35분")) == []
+
+
+def test_percent_moving_from_one_level_to_another():
+    # 2차 자유 질문 평가 (2026-12-16): "80%에서 70%로 낮아지는"은 맞는 말인데, 70%를 "70% 하락"으로 읽어 버렸다
+    al = allowed_numbers("전세대출 보증비율 80%→70%")
+    assert unmatched_numbers("보증비율이 80%에서 70%로 낮아집니다", al) == []
+    # 방향이 거꾸로이거나, 변화량으로 쓴 70%는 그대로 잡는다
+    assert unmatched_numbers("보증비율이 80%에서 70%로 높아집니다", al) == ["70%"]
+    assert unmatched_numbers("보증비율이 70%에서 80%로 낮아집니다", al) == ["80%"]
+    assert unmatched_numbers("보증비율이 70% 낮아집니다", al) == ["70%"]
+
+
+def test_short_policy_notation_lends_its_unit():
+    # 정책 이름의 줄임 표기: "90→80%"의 90, "2027~2028"에는 단위가 없어 풀어 쓴 맞는 말이 버려졌다 (3차 평가 전 점검 2026-12-16)
+    al = allowed_numbers("전세대출 보증비율 80%→70%(기타 90→80%), 양도세 중과 한시 완화(2027~2028), 특례 3→2년")
+    assert unmatched_numbers("그 밖은 90%에서 80%로 낮아집니다. 2027년부터 2028년까지이고 3년에서 2년으로 줄었습니다", al) == []
+    assert unmatched_numbers("90년, 2029년, 60%", al) == ["90년", "2029년", "60%"]
+
+
+def test_billion_bucket_is_true_only_for_that_bucket():
+    # 2 · 3차 평가: 28억 4,939만을 "28억대"라고 한 맞는 말이 세 번 버려졌다
+    al = allowed_numbers("예상 거래가 28억 4,939만, 과세기준 14억")
+    assert unmatched_numbers("28억대 아파트이고 28억 원대입니다", al) == []
+    assert unmatched_numbers("27억대, 29억대, 20억대, 28억입니다", al) == ["27억", "29억", "20억", "28억"]

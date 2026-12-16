@@ -34,6 +34,8 @@ class Config:
     monthly_usd: float
     ip_daily: int
     odsay_daily: int
+    ask_session: int
+    ask_ip_daily: int
     newlywed_by_ai: bool
 
 
@@ -51,6 +53,8 @@ def load(path: Path = CONFIG) -> Config:
         monthly_usd=lim["monthly_usd"],
         ip_daily=lim["ip_daily"],
         odsay_daily=lim["odsay_daily"],
+        ask_session=lim["ask_session"],
+        ask_ip_daily=lim["ask_ip_daily"],
         newlywed_by_ai=d["newlywed_by_ai"],
     )
 

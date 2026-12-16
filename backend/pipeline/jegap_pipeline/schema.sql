@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS ai.call (              -- 호출마다 한 줄, 원�
     question            text NOT NULL,
     prompt_version      text NOT NULL,
     model               text NOT NULL,
-    outcome             text NOT NULL,            -- ok · cached · number_mismatch · banned · refusal · error · limit
+    outcome             text NOT NULL,            -- ok · cached · off_topic · number_mismatch · banned · off_scope · refusal · error · limit
     cost_usd            numeric(12, 6) NOT NULL DEFAULT 0,
     latency_ms          integer,
     input_tokens        integer,
@@ -235,7 +235,7 @@ WITH c AS (
            percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS latency_p95_ms,
            count(*) FILTER (WHERE outcome = 'ok') AS ok,
            count(*) FILTER (WHERE outcome = 'cached') AS cached,
-           count(*) FILTER (WHERE outcome IN ('number_mismatch', 'banned')) AS check_failed,
+           count(*) FILTER (WHERE outcome IN ('number_mismatch', 'banned', 'off_scope')) AS check_failed,
            count(*) FILTER (WHERE outcome IN ('refusal', 'error')) AS failed,
            count(*) FILTER (WHERE outcome = 'limit') AS limited
     FROM ai.call GROUP BY 1, 2, 3, 4

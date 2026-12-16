@@ -21,13 +21,18 @@ from .config import PROMPTS
 
 NUM = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 MONEY = re.compile(rf"({NUM})\s*억(?:\s*({NUM})\s*만)?|({NUM})\s*만")
+BUCKET = re.compile(r"(?:\s?원)?대(?![비출단])")  # "28억대" = 28억 이상 29억 미만
 UNIT_LABEL = re.compile(r"3\.3\s*㎡(?:\s*\(평\))?\s*당")  # 화면 단위 표기 (glossary)
 TOKEN = re.compile(rf"(-\s*)?({NUM})\s*(km|%|m(?![a-zA-Z²])|m²|개월|세대|시간|년|월|일|층|건|곳|분|㎡|평|개|번|회|주)?")
 DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 WEEKS_KEY = re.compile(r"_(\d+)w(?:_|$)")
 BLANK = re.compile("○+")  # 지시문의 "○○구 · ○%"를 채우지 않고 옮겨 쓴 것
+SITE = re.compile(r"\s*\((?:https?://)?[\w.-]+\.kr/?\)")  # 글 속 괄호 주소 — 링크는 화면이 답 아래에 따로 보여 준다
 FIELD = re.compile(r"[a-z]+_[a-z0-9_]+")  # 근거의 칸 이름을 그대로 쓴 것 (단지 · 학교 이름에는 밑줄이 없다)
+SHORT = re.compile(rf"({NUM})(?=\s*[→~]\s*(?:{NUM})\s*(%|년))")  # "90→80%"의 90도 %다
+YEARS = re.compile(r"(?<![\d,.])(20\d{2})\s*~\s*(20\d{2})(?![\d,])")  # "2027~2028"
 DOWN = re.compile(r"^\S{0,4}\s*(?:를|을)?\s*(?:내려|내렸|하락|낮|빠지|빠졌|줄|떨어|감소)")
+FROM_PCT = re.compile(rf"({NUM})\s*%에서\s*$")  # "80%에서 70%로 낮아짐"의 70%는 변화량이 아니라 바뀐 뒤의 값
 UP = re.compile(r"^\S{0,4}\s*(?:를|을)?\s*(?:올라|올랐|상승|높|더해|더하|더한|늘|증가)")
 
 # 표기 단위 → 묶음. None = 단위 없음 (모든 묶음과 대조)
@@ -43,8 +48,10 @@ UNIT_KIND = {
     "월": "date",
     "일": "date",
     "세대": "households",
+    "시간": "time",
+    "분": "time",
 }
-COUNT = ("건", "곳", "개", "번", "회", "주", "개월", "시간", "분")
+COUNT = ("건", "곳", "개", "번", "회", "주", "개월")
 
 
 def _key_kind(key: str | None) -> str | None:
@@ -99,6 +106,10 @@ def allowed_numbers(evidence) -> Allowed:
                 add("year", Decimal(y))
                 add("date", Decimal(m))
                 add("date", Decimal(d))
+            for v, unit in SHORT.findall(x):
+                add(UNIT_KIND[unit], _num(v))
+            for v in (y for pair in YEARS.findall(x) for y in pair):
+                add("year", Decimal(v))
             for value, mult, _p, _raw, kind, sign in _tokens(x):
                 add(kind, value * mult * (sign or 1) if kind == "pct" else value * mult)
         elif isinstance(x, dict):
@@ -119,11 +130,12 @@ def _sign(text: str, start: int, end: int, minus: bool) -> int | None:
     if minus:
         return -1
     after = text[end : end + 12]
-    if DOWN.match(after):
-        return -1
-    if UP.match(after):
-        return 1
-    return None
+    sign = -1 if DOWN.match(after) else 1 if UP.match(after) else None
+    before = FROM_PCT.search(text[:start])
+    if sign and before and after.startswith("로"):
+        fell = _num(re.search(NUM, text[start:end]).group()) < _num(before.group(1))
+        return None if fell == (sign < 0) else -1  # 방향이 거꾸로면 근거의 양수와 안 맞게
+    return sign
 
 
 def _tokens(text: str) -> list[tuple[Decimal, Decimal, int, str, str | None, int | None]]:
@@ -140,7 +152,8 @@ def _tokens(text: str) -> list[tuple[Decimal, Decimal, int, str, str | None, int
         elif m.group(2):  # a억 b만 — 정수로만 쓴다
             found.append((_num(m.group(1)) * 10000 + _num(m.group(2)), Decimal(1), 0, m.group(0), "money", None))
         else:  # a억 · 28.5억
-            found.append((_num(m.group(1)), Decimal(10000), _places(m.group(1)), m.group(0), "money", None))
+            kind = "bucket" if BUCKET.match(text, m.end()) and "." not in m.group(1) else "money"
+            found.append((_num(m.group(1)), Decimal(10000), _places(m.group(1)), m.group(0), kind, None))
     rest = MONEY.sub(" ", text)
     for m in TOKEN.finditer(rest):
         unit = m.group(3)
@@ -171,6 +184,8 @@ def unmatched_numbers(text: str, allowed: Allowed) -> list[str]:
         elif kind == "pct":
             vals = al.get("pct", [])
             pool = [a.copy_abs() for a in vals if sign is None or (a < 0) == (sign < 0) or a == 0]
+        elif kind == "bucket":
+            pool = [a // mult * mult for a in al.get("money", [])]
         else:
             pool = al.get(kind, [])
         if not _match(value, mult, places, pool):

@@ -227,3 +227,12 @@ def test_compare_failure_does_not_block_answer():
 
     a.profile = broken
     assert why_price(a, HELIO, 85, 18, None)["text"].endswith("사이에 거래됐습니다.")
+
+
+def test_why_price_names_the_floor_when_none_was_chosen():
+    # 화면의 예상 거래가는 층별 가운데 값이라, 말없이 한 층 값을 쓰면 화면과 다른 숫자로 보인다 (2026-12-16)
+    a = Analysis("http://a", transport=Fake().transport())
+    floors = a.fair_price(HELIO, 85)["floors"]
+    mid = floors[len(floors) // 2]["floor"]
+    assert why_price(a, HELIO, 85, None, None)["text"].startswith(f"층을 고르지 않으셔서 {mid}층을 기준으로 말씀드릴게요. ")
+    assert "고르지 않으셔서" not in why_price(a, HELIO, 85, 18, None)["text"]

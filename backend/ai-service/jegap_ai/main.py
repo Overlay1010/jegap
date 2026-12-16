@@ -6,21 +6,21 @@
 from __future__ import annotations
 
 import os
-import re
+import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import commute, config, evidence, llm, tracing
+from . import ask, commute, config, evidence, llm, tracing
 from .analysis import Analysis, Unavailable
-from .guard import allowed_numbers, banned_words, unmatched_numbers
+from .guard import SITE, allowed_numbers, banned_words, unmatched_numbers
 from .store import Store, ip_key
 
 KST = timezone(timedelta(hours=9))  # 한국은 서머타임이 없다
-SITE = re.compile(r"\s*\((?:https?://)?[\w.-]+\.kr/?\)")  # 글 속 괄호 주소 — 링크는 화면이 답 아래에 따로 보여 준다
 
 
 def seoul_today() -> date:
@@ -168,6 +168,65 @@ def commute_card(body: CommuteIn, request: Request):
     except commute.Failed:
         return {"fallback": "error"}
     return {"place_name": place["name"], "address": place["address"], **r}
+
+
+class Turn(BaseModel):
+    q: str = Field(max_length=300)
+    a: str = Field(max_length=2000)
+
+
+class AskIn(BaseModel):
+    complex_id: str = Field(max_length=20)
+    area: float = Field(gt=0, lt=400)
+    floor: int | None = Field(default=None, ge=1, le=120)
+    session_id: str = Field(min_length=1, max_length=40)
+    history: list[Turn] = Field(default=[], max_length=2)
+    question: str = Field(min_length=1, max_length=300)
+
+
+@app.post("/api/ai/ask")
+def ask_free(body: AskIn, request: Request):
+    """자유 질문 (ai-design 4-5). 질문 · 답 글은 저장 · 추적하지 않는다: 남기는 것은 횟수 · 비용 · 결과뿐."""
+    st = request.app.state
+    cfg, store, today, salt = st.cfg, st.store, st.today(), os.environ["JEGAP_AI_IP_SALT"]
+    pv = ask.prompt_version()
+    store.drop_old_ip(today)
+    # 둘 다 "ip:"로 시작해 하루 뒤 같이 지워진다
+    ses = "ip:s:" + ip_key(body.session_id, today, salt)[3:]
+    ipk = "ip:q:" + ip_key(request.client.host if request.client else "", today, salt)[3:]
+    left = cfg.ask_session - store.count(today, ses)
+    if left <= 0:
+        return {"fallback": "session_limit", "left": 0}
+    spent_day, spent_month = store.spent(today)
+    if spent_day >= cfg.daily_usd or spent_month >= cfg.monthly_usd or store.count(today, ipk) >= cfg.ask_ip_daily or st.client is None:
+        store.log_call("ask", pv, cfg.model, "limit")
+        return {"fallback": "limit", "left": left}
+    used = SimpleNamespace(input_tokens=0, output_tokens=0, cache_read_input_tokens=0, cache_creation_input_tokens=0)
+    cost, t = 0.0, time.perf_counter()
+
+    def on_usage(u):
+        nonlocal cost
+        for k in vars(used):
+            setattr(used, k, getattr(used, k) + (getattr(u, k) or 0))
+        c = config.cost_usd(u, cfg.prices[cfg.model])
+        cost += c
+        store.add_cost(today, c)
+
+    text = ""
+    try:
+        ctx = ask.context(st.analysis, body.complex_id, body.area, body.floor)
+        store.bump(today, ses)
+        store.bump(today, ipk)
+        left -= 1
+        outcome, text, tries = ask.answer(st.client, cfg, st.analysis, ctx, [(h.q, h.a) for h in body.history], body.question, on_usage)
+        if len(tries) > 1:  # 버린 첫 답도 결과 이름은 남긴다. 비용은 아래 마지막 줄에 합쳐서
+            store.log_call("ask", pv, cfg.model, tries[0][0])
+    except Exception:  # 분석 API · SDK 오류 · 시간 초과. 오류 글에 질문이 섞일 수 있어 로그로 남기지 않는다
+        outcome = "error"
+    store.log_call("ask", pv, cfg.model, outcome, cost_usd=cost, latency_ms=int((time.perf_counter() - t) * 1000), usage=used)
+    if outcome not in ("ok", "off_topic"):
+        return {"fallback": "error" if outcome in ("error", "refusal") else "check_failed", "left": left}
+    return {"text": text, "left": left, "version": ctx.version, "base_date": ctx.base_date}
 
 
 class FeedbackIn(BaseModel):

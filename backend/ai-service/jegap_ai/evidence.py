@@ -110,6 +110,7 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
         text = f"이 집은 비교하기 어려운 집이라 가격의 이유를 설명하기 어려워요. {row['reference_reason']}."
         return {"text": text, "chips": [{"label": "비교하기 어려운 이유", "value": row["reference_reason"], "target": "fair"}], **meta}
 
+    base = "" if floor is not None else f"층을 고르지 않으셔서 {row['floor']}층을 기준으로 말씀드릴게요. "  # 화면의 값은 층별 가운데 값이라 다르다
     price = won(row["fair_price"])
     chips = [
         {"label": "예상 거래가", "value": price, "target": "fair"},
@@ -133,7 +134,7 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
         j = a.judge(cid, fair["area_m2"], row["floor"], asking)
         text += " " + asking_sentence(asking, j["judgment"], j["diff_pct"])
     chips.append({"label": "비교해 볼 만한 단지", "value": f"{len(prof['similar']['same_gu'][:3])}곳", "target": "similar"})
-    return {"text": text, "chips": chips, **meta}
+    return {"text": base + text, "chips": chips, **meta}
 
 
 def space_sentence(area: int) -> str:

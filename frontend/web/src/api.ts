@@ -70,6 +70,7 @@ export type SchoolComplexes = Meta & { school: SchoolHit; zone_date: string | nu
 export type AiChip = { label: string; value: string; target: 'fair' | 'trades' | 'flow' | 'similar' | 'school' }
 // answer_id · prompt_version은 AI가 쓴 답에만 있다 (why_price · newlywed는 서버 문장)
 export type AiAnswer = { answer_id?: number; text: string; chips: AiChip[]; cached: boolean; prompt_version?: string; version: string; base_date: string }
+export type AskReply = { text: string; left: number; version: string; base_date: string } | { fallback: 'limit' | 'session_limit' | 'check_failed' | 'error'; left: number }
 export type AiFallback = { fallback: 'limit' | 'check_failed' | 'error' }
 export type Commute = { place_name: string; address: string; minutes: number; transfers: number; walk_minutes: number; lines: string[] }
 export type CommuteFallback = { fallback: 'not_found' | 'no_route' | 'limit' | 'error'; message?: string }
@@ -112,6 +113,8 @@ export const api = {
     call<Judgment>('/api/judgments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, session_id: SESSION }) }),
   ai: {
     answer: (body: { complex_id: string; area: number; floor?: number; asking_price?: number; question: AiQuestion }) => post<AiAnswer | AiFallback>('/api/ai/answer', body),
+    ask: (body: { complex_id: string; area: number; floor?: number; question: string; history: { q: string; a: string }[] }) =>
+      post<AskReply>('/api/ai/ask', { ...body, session_id: SESSION }),
     commute: (body: { complex_id: string; place: string }) => post<Commute | CommuteFallback>('/api/ai/commute', body),
     feedback: (body: { answer_id: number; vote: 1 | -1 }) => post<{ ok: true }>('/api/ai/feedback', body),
   },

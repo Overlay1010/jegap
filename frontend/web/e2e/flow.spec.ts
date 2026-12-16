@@ -10,7 +10,7 @@ const map = F('map'), fair = F('fair'), judge = F('judge')
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const EMPTY = { items: [], regions: [], schools: [] }
 
-type Ai = { answer?: string; newlywed?: string; commute?: string; slowWhy?: number }
+type Ai = { ask?: object[]; answer?: string; newlywed?: string; commute?: string; slowWhy?: number }
 let sent: { path: string; body: Record<string, unknown> }[] = []   // AI 요청 본문 (직장이 B 요청에 섞이지 않는지 보려고)
 
 async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
@@ -36,6 +36,7 @@ async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
       }
       if (p === '/api/ai/answer') return json(F(body.question === 'newlywed' ? (ai.newlywed ?? 'ai-newlywed') : (ai.answer ?? 'ai-answer')))
       if (p === '/api/ai/commute') return json(F(ai.commute ?? 'ai-commute'))
+      if (p === '/api/ai/ask') return json(ai.ask!.shift())
       if (p === '/api/ai/feedback') return json({ ok: true })
     }
     return r.fulfill({ status: 404, json: { detail: 'not recorded' } })
@@ -81,7 +82,7 @@ test('하단 개인정보 안내 링크', async ({ page }) => {
   await page.goto('/#/')
   await page.getByRole('link', { name: T.privacyLink }).click()
   await expect(page.getByRole('heading', { name: T.privacyTitle })).toBeVisible()
-  await expect(page.locator('.doc tr')).toHaveCount(T.privacyRows.length)
+  await expect(page.locator('.doc tr')).toHaveCount(T.privacyRows.length + T.aiTransferRows.length)
   await expect(page.getByText(T.privacyTiles)).toBeVisible()
 })
 
@@ -421,4 +422,51 @@ test('단지 창을 열면 바로 예상 거래가가 보인다 (배정 초등�
   expect(price.y + price.height).toBeLessThanOrEqual(bar.y)
   expect((await page.locator('#cx-school').boundingBox())!.y).toBeGreaterThan(price.y)
   await expect(page.locator('.areas .chip.on')).toBeInViewport({ ratio: 1 })   // 평형이 많아도 고른 것이 보인다
+})
+
+// ---- 자유 질문 (ai-design 4-5, 사용자 2026-12-16) ----
+const said = (text: string, left: number) => ({ text, left, version: '2026-12', base_date: '2026-12-04' })
+const typeAsk = async (page: Page, q: string) => { await page.getByLabel(T.askLabel, { exact: true }).fill(q); await page.getByRole('button', { name: T.askSend, exact: true }).click() }
+const asks = () => sent.filter((x) => x.path === '/api/ai/ask').map((x) => x.body)
+
+test('질문 칸은 AI 창을 열자마자 · 답을 본 뒤에도 보인다', async ({ page }) => {
+  await openAi(page)
+  await expect(page.getByLabel(T.askLabel, { exact: true })).toBeInViewport({ ratio: 1 })
+  await page.getByRole('button', { name: T.qNewlywed }).click()
+  await expect(page.locator('.ai-answer')).toBeVisible()
+  await expect(page.getByLabel(T.askLabel, { exact: true })).toBeInViewport({ ratio: 1 })
+})
+
+test('자유 질문: 바로 보내고 답을 받는다 · 어디로 가는지 칸 아래에 늘 적혀 있다', async ({ page }) => {
+  await openAi(page, { ask: [said('첫 답입니다.', 2), said('둘째 답입니다.', 1)] })
+  await expect(page.locator('.ask-note')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator('.ask-note')).toContainText('Anthropic')
+  await typeAsk(page, '요즘 동네 분위기는 어때요?')
+  await expect(page.locator('.ai-answer')).toHaveText('첫 답입니다.')
+  await expect(page.locator('.ai-panel')).toContainText(T.askLeft(2))
+  await expect(page.locator('.ai-notice')).toHaveText(T.aiNotice)
+  await typeAsk(page, '정책은요?')
+  await expect(page.locator('.ai-answer').nth(1)).toHaveText('둘째 답입니다.')
+  expect(asks()[0]).toMatchObject({ complex_id: ids.helio, area: ids.area, question: '요즘 동네 분위기는 어때요?', history: [] })
+  expect(asks()[1]).toMatchObject({ question: '정책은요?', history: [{ q: '요즘 동네 분위기는 어때요?', a: '첫 답입니다.' }] })
+  expect(await page.evaluate(() => JSON.stringify(localStorage) + JSON.stringify(sessionStorage))).not.toContain('분위기')   // 브라우저에도 남기지 않는다
+})
+
+test('개인정보 안내에 AI로 보내는 글의 다섯 가지가 있다 (개인정보 보호법 제28조의8 제2항)', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/privacy')
+  for (const [k, v] of T.aiTransferRows) { await expect(page.getByRole('rowheader', { name: k, exact: true })).toBeVisible(); await expect(page.locator('.doc')).toContainText(v) }
+})
+
+test('자유 질문: 다 쓰면 칸이 닫히고 버튼은 계속 쓸 수 있다 · 버려진 답은 안내', async ({ page }) => {
+  await openAi(page, { ask: [{ fallback: 'check_failed', left: 1 }, said('마지막 답입니다.', 0)] })
+  await typeAsk(page, '질문 하나')
+  await expect(page.locator('.ai-panel')).toContainText(T.askFailed)
+  await typeAsk(page, '질문 둘')
+  await expect(page.locator('.ai-answer')).toHaveText('마지막 답입니다.')
+  expect(asks()[1].history).toEqual([])   // 버려진 답은 대화로 넘기지 않는다
+  await expect(page.locator('.ai-panel')).toContainText(T.askDone)
+  await expect(page.getByLabel(T.askLabel, { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await expect(page.locator('.ai-answer')).toHaveText(aiAnswer.text)
 })

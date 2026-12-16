@@ -157,7 +157,13 @@ button, input, select { font: inherit; color: inherit; }
 .ai-start { display: grid; gap: 8px; } .ai-start p { font-size: 19px; font-weight: 700; margin: 8px 0 8px; }
 .ai-start button { display: grid; gap: 2px; text-align: left; border: 1px solid var(--line); background: none; border-radius: 12px; padding: 13px 14px; cursor: pointer; }
 .ai-start button:hover { background: var(--soft); } .ai-start b { font-size: 15.5px; } .ai-start small { font-size: 13px; color: var(--muted); }
-.ai-next { flex-wrap: wrap; gap: 6px; }
+.ai-foot { flex-direction: column; } .ai-next { display: flex; flex-wrap: wrap; gap: 6px; } .ai-foot .note { margin: 2px 0; }
+.ask { display: flex; flex-wrap: wrap; gap: 8px; }
+.ask input { flex: 1; min-width: 0; padding: 11px 13px; font-size: 16px; border: 1px solid var(--muted); border-radius: 10px; background: var(--panel); color: var(--ink); }
+.ask button { border: 0; border-radius: 10px; padding: 0 16px; font-weight: 700; background: var(--navy); color: #fff; cursor: pointer; } .ask button:disabled { opacity: .45; cursor: not-allowed; }
+:root[data-theme="dark"] .ask button { background: var(--blue); color: #0b1530; } .ask small { flex-basis: 100%; font-size: 12px; }
+.turn { margin-bottom: 18px; } .ai-q { margin: 0 0 8px auto; width: fit-content; max-width: 88%; padding: 9px 13px; border-radius: 14px 14px 4px 14px; background: var(--chip); overflow-wrap: anywhere; }
+.doc h2 { font-size: 17px; margin: 24px 0 8px; }
 .ai-place { margin-top: 10px; }
 .ai-answer { line-height: 1.7; margin: 12px 0 6px; white-space: pre-line; }
 .votes { display: flex; gap: 8px; margin: 8px 0; } .votes .link { font-size: 18px; }
@@ -177,6 +183,7 @@ button, input, select { font: inherit; color: inherit; }
   .grip::before { content: ""; position: absolute; left: 50%; top: 9px; width: 44px; height: 4px; margin-left: -22px; border-radius: 2px; background: #9aa7bf; }
   .panel-body { padding-top: 4px; }
   .close { width: 40px; height: 40px; }
+  .ai-next { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .ai-next .chip { flex: none; font-size: 13px; padding: 8px 10px; }
   .ai-panel { top: 0; max-height: none; border-radius: 0; z-index: 900; } .ai-panel .panel-body { padding-top: 14px; } .ai-panel .panel-head .close { top: 8px; }
   /* 손가락으로 누르기 좋은 크기. 입력칸 16px = 아이폰이 저절로 확대하지 않는 크기 */
   .chip { padding: 8px 13px; font-size: 13.5px; } .primary, .secondary { min-height: 48px; }

@@ -103,6 +103,10 @@ export function Privacy() {
       <table>
         <tbody>{T.privacyRows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
       </table>
+      <h2 id="ai">{T.aiTransferTitle}</h2>
+      <table>
+        <tbody>{T.aiTransferRows.map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}</tbody>
+      </table>
       <p>{T.privacyTiles}</p>
       <p className="muted small">{T.footerNotAppraisal}</p>
       <button className="link" onClick={() => go('#/')}>{T.privacyBack}</button>

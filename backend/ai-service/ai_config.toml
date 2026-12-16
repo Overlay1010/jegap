@@ -11,6 +11,8 @@ daily_usd = 0.19
 monthly_usd = 5.7
 ip_daily = 63
 odsay_daily = 900
+ask_session = 3          # 자유 질문: 탭마다 하루 3번 (ai-design 2장)
+ask_ip_daily = 20        # 자유 질문: IP마다 하루. 탭을 새로 열어 세션 한도를 피하는 것을 막는다
 
 # USD / 100만 토큰 (공식 가격, 2026-12-10 재확인). long_over: 프롬프트(캐시 포함)가 이 토큰 수를 넘으면 요청 전체가 long_multiplier배
 [prices."claude-haiku-5-5"]
