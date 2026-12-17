@@ -9,7 +9,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: {{ $name }} }
+metadata: { name: {{ $name }}, annotations: { argocd.argoproj.io/sync-wave: "1" } }   # migrate 다음
 spec:
   replicas: 1
   strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }   # 새 파드가 준비될 때까지 옛 파드가 계속 낸다
@@ -25,6 +25,7 @@ spec:
           image: {{ $.Values.image.prefix }}{{ $name }}:{{ $tag }}
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           ports: [{ containerPort: {{ $a.port }} }]
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }   # 앞단(Traefik)이 새 파드로 옮겨 갈 때까지 요청을 더 받는다 (없으면 바꿀 때 요청이 끊긴다)
           securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           {{- if or $a.env $a.secrets $a.optionalSecrets }}
           env:

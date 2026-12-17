@@ -16,5 +16,6 @@ secret() { kubectl -n jegap get secret jegap-secrets -o "jsonpath={.data.$1}" | 
 role() { echo "SELECT 'CREATE ROLE $1 LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '$1') \\gexec"; echo "ALTER ROLE $1 PASSWORD '$(secret "$2")';"; }
 { echo "SET log_min_error_statement = panic;"; role jegap_api JEGAP_API_DB_PASSWORD; role jegap_ai JEGAP_AI_DB_PASSWORD; } | psql_
 kubectl -n jegap exec -i postgres-0 -- pg_restore -U jegap -d jegap --exit-on-error --single-transaction < "$F"
+{ echo "SET client_min_messages = warning;"; cat "$(dirname "$0")/../../backend/pipeline/jegap_pipeline/schema.sql"; } | psql_   # 옛 백업이면 그 뒤에 생긴 칸이 없다
 echo "ANALYZE" | psql_
 echo "넣음: $(echo 'select version, base_date from serving.serving_current' | psql_)"

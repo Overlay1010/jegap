@@ -4,7 +4,7 @@ name: ci-ai-service
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]   # main은 배포 — images.yml이 이 결과를 기다린다
     paths:
       - "backend/ai-service/**"
       - "backend/pipeline/jegap_pipeline/schema.sql"

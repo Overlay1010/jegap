@@ -2,7 +2,7 @@ name: ci-web
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]   # main은 배포 — images.yml이 이 결과를 기다린다
     paths:
       - "frontend/web/**"
       - "data/external/boundary/**"   # 빌드 때 지도 경계로 복사

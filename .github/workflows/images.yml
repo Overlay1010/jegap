@@ -1,8 +1,12 @@
-# 서비스 이미지 3개를 x64 · arm64로 만들어 GHCR에 올린다. 손으로만 실행: gh workflow run images --ref develop
-# 시험(images.sh, DB 없이 되는 것)을 통과한 이미지만 올리고, 두 아키텍처가 다 되어야 <git SHA> 태그가 생긴다
+# 서비스 이미지 3개를 x64 · arm64로 만들어 GHCR에 올린다. main에 push하면 자동(서버의 Argo CD가 이 이미지를 기다린다), 손으로: gh workflow run images --ref develop
+# 시험(images.sh, DB 없이 되는 것)을 통과한 이미지만 올리고, 두 아키텍처가 다 되어야 <git SHA> 태그가 생긴다.
+# main은 같은 커밋의 CI까지 모두 통과해야 한다 — 태그가 없으면 배포되지 않는다
 name: images
 
-on: workflow_dispatch
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -49,9 +53,21 @@ jobs:
   merge:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: { packages: write }
+    timeout-minutes: 30
+    permissions: { packages: write, actions: read }
     steps:
+      - name: 같은 커밋의 CI를 기다림
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while :; do
+            runs=$(gh run list -R "$GITHUB_REPOSITORY" --commit "$SHA" --event push --limit 50 --json name,status,conclusion --jq '.[] | select(.name != "images") | "\(.name) \(.status) \(.conclusion)"')
+            [ -n "$runs" ] && ! grep -qv ' completed ' <<< "$runs" && break
+            sleep 15
+          done
+          echo "$runs"
+          ! grep -v ' completed success$' <<< "$runs"
       - name: 두 아키텍처를 한 태그로
         env:
           TOKEN: ${{ github.token }}

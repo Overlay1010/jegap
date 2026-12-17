@@ -1,0 +1,34 @@
+# 새 앱보다 먼저 DB에 빠진 칸을 더한다 (app/migrate.py). 실패하면 앱을 바꾸지 않는다 → 옛 버전이 계속 낸다
+# 이미지가 아직 없으면(images.yml이 시험 · 빌드 중) 여기서 기다린다. 10분마다 포기하고 그때의 main으로 다시 한다 (deploy.sh의 retry)
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  annotations:
+    argocd.argoproj.io/hook: Sync                    # 서버 (Argo CD). 앱은 sync-wave 1이라 이것이 끝난 뒤
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    helm.sh/hook: pre-upgrade                        # PC 예행 (helm). 첫 설치 때는 DB가 비어 있어 필요 없다
+spec:
+  activeDeadlineSeconds: 600
+  backoffLimit: 6
+  template:
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: migrate
+          image: {{ .Values.image.prefix }}analysis:{{ .Values.image.tag }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, -m, app.migrate]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          env:
+            - { name: PGHOST, value: postgres }
+            - { name: PGDATABASE, value: jegap }
+            - { name: PGUSER, value: jegap }
+            - { name: PGCONNECT_TIMEOUT, value: "10" }
+            - { name: PGPASSWORD, valueFrom: { secretKeyRef: { name: jegap-secrets, key: JEGAP_DB_PASSWORD } } }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }

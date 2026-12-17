@@ -3,7 +3,7 @@ name: ci-pipeline
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]   # main은 배포 — images.yml이 이 결과를 기다린다
     paths:
       - "backend/pipeline/**"
       - "packages/apt-core/**"

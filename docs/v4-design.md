@@ -629,12 +629,14 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
 | 단계 | 내용 |
 |---|---|
 | 1. CI (GitHub Actions, develop push) | 서비스별 `ci-*.yml`(공통 `_python.yml` · `_web.yml`: `uv sync --frozen` → `ruff check` → `ruff format --check` → 테스트) + 모든 push 비밀 정보 스캔(`ci-secrets.yml`, gitleaks) — **구현 2026-12-03** (아래 5-10 순서 2-1). `apt-core` 테스트 T1~T9 (x64 · arm64, 1-4, 매주 월요일 예약 실행 — 정책 구간 만료 검사가 오늘 날짜 기준) → **(배포 때 추가)** 서비스별 이미지를 buildx로 **amd64 · arm64 함께** 빌드 → GHCR에 `:git SHA`와 `:앱 버전` 태그로 올림. 같은 버전 태그가 이미 있으면 덮어쓰지 않고 실패 |
-| 2. 배포 결정 | 단계 결과 커밋에서 Helm `values-prod.yaml`의 이미지 버전을 올린다 → 사람의 커밋이 곧 배포 기록 (봇 커밋을 만들지 않아 커밋 규칙과 충돌 없음) |
-| 3. Argo CD (**사용자 결정 2026-12-16: 개발이 다 끝난 뒤 `main`에 push하면 자동 배포** — 아래 develop을 main으로 읽는다. 방법 · 시점은 ② 자동화에서 확정) | develop의 `infrastructure/helm/`을 보고 자동 동기화(`selfHeal` · `prune`). 앱 Deployment는 `RollingUpdate`, `maxUnavailable: 0` → 이미지 빌드가 끝나기 전에 동기화돼도 새 파드가 뜰 때까지 옛 파드가 계속 서비스한다 |
-| 4. DB 변경 | Alembic 마이그레이션을 Argo CD PreSync Job으로 실행. 옛 · 새 파드가 잠시 함께 돌므로 **추가 → 전환 → 삭제** 순서로 나눠 하위 호환 유지 |
+| 2. 배포 결정 | **`main`에 push = 배포** (사용자 결정 2026-12-16). 이미지 태그 = 그 커밋의 SHA라 파일에 버전을 적지 않는다(봇 커밋도 없음). `images.yml`이 이미지를 만들고, 같은 커밋의 CI가 모두 통과해야 태그를 붙인다 → 시험에 실패한 커밋은 배포되지 않는다 |
+| 3. Argo CD v3.6.7 (**사용자 결정 2026-12-17**, PC 연습 서버에서 시험) | 서버 안에서 `main`의 `infrastructure/helm/`을 약 2~3분마다 보고 스스로 맞춘다(`selfHeal` · `prune`, DB는 `Prune=false`). 이미지가 생길 때까지 옛 버전이 계속 내고, 10분마다 그때의 최신 `main`으로 다시 시도한다. 앱은 `RollingUpdate`, `maxUnavailable: 0`, 옛 파드는 5초 더 받다가 꺼진다. 주소 · 인증서 발급자는 공개 저장소에 적지 않고 `deploy.sh`가 등록할 때 넘긴다. 쓰지 않는 dex · applicationset · notifications는 끈다 |
+| 4. DB 변경 | 앱보다 먼저 `migrate` Job이 `schema.sql`을 돌려 빠진 표 · 칸을 더한다(여러 번 돌아도 같음, 빈 DB는 건너뜀). Job이 실패하면 앱을 바꾸지 않는다. Alembic은 쓰지 않는다 — 지금까지의 변경이 모두 더하기라 `IF NOT EXISTS`로 충분하다. 옛 · 새 파드가 잠시 함께 돌므로 칸을 지우거나 이름을 바꿀 때는 **추가 → 전환 → 삭제**로 나눠 배포한다 |
 | 5. 확인 | `/api/meta`의 앱 버전 · 모델 버전 확인 + S1 → S3 흐름 점검 (k6 스크립트 재사용) |
 
-- **코드 되돌리기** = 이미지 버전을 올린 커밋을 되돌림 → Argo CD가 옛 버전으로 동기화
+- **코드 되돌리기** = `main`에서 그 커밋을 `git revert`하고 push → 새 커밋으로 다시 배포(이미지를 다시 만드는 시간이 든다). 자동 동기화 중에는 Argo CD의 rollback을 쓸 수 없다 ([문서](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/)). 더한 DB 칸은 남지만 옛 코드는 쓰지 않으므로 문제없다
+- **PC 연습 서버에서 잰 것** (2026-12-17, `infrastructure/tests/server.sh`, 가짜 GitHub · 가짜 이미지 저장소, 실제 AWS 서버에서는 아직 안 해 봄): 새 커밋을 알아채기까지 91 ~ 145초(4번) / 이미지가 생긴 뒤 바뀌기까지 4 ~ 24초(4번) — 실제로는 이미지 만들기 약 2분과 CI 약 4분이 앞에 붙고, 이미지를 다시 찾는 간격이 최대 5분까지 길어질 수 있다 / 바뀌는 동안 끊긴 요청 48번 · 56번 · 89번 중 0번 (`preStop` 5초를 넣기 전에는 35번 중 1번) / 이미지가 안 생긴 커밋에서는 옛 버전 유지, 고친 커밋은 저절로 배포 / Argo CD 4개 파드 합계 193MiB
+- **helm으로 올린 지금 AWS 서버에서 갈아타기** (같은 날 흉내, `5ae9fe6` + 새 칸이 없는 DB): 26초, DB 파드 · 72만 9,939행 그대로, 끊긴 요청 47번 중 1번(옛 파드에 `preStop`이 없어서, 처음 한 번만). 순서는 `server-up.sh` → `deploy.sh`
 - **모델 되돌리기는 배포가 아니다** = `serving_current`를 이전 버전으로 바꾸는 한 줄 (2-5, 보관 3개)
 - 파이프라인 CronJob도 같은 `apt-core` 이미지 버전을 쓴다 → 학습 · 서빙 코드 버전이 어긋나지 않는다
 - **새 VM 구축 (= 장애 복구 절차 = AWS → Oracle 이전 절차)**: ① **Terraform `apply`**로 VM · 방화벽(80 · 443 · 내 IP 22) · 백업 저장소 · 권한 생성 (5-0) ② k3s 설치(버전 고정) ③ Sealed Secrets 설치 + 봉인 키 복원 ④ Argo CD 설치 후 앱 묶음(app-of-apps) 등록 → 나머지는 Git에서 자동 ⑤ 백업에서 `pg_restore` ⑥ DNS를 새 IP로. ⑤에서 이 순서로 k3d에 실제로 세워 보고 단계별 명령을 스크립트로 남긴다
@@ -684,7 +686,7 @@ k3d 대신 같은 내용물인 `rancher/k3s` 컨테이너를 띄우고, 1차에 
 | 인프라 | Terraform(EC2), k3s + Helm, cert-manager, 배포 = `helm upgrade` 스크립트, 비밀값 = `kubectl create secret` | Argo CD · Sealed Secrets (GitOps), EKS 짧은 검증 |
 | 검증 | 사용성 테스트 5명(6-9), k6 1회(3-5) | — |
 
-- 1.1로 미뤄 바뀌는 것: 5-6 배포 3 · 4단계(Argo CD 동기화 · PreSync 마이그레이션)는 1차에서 `helm upgrade` + 마이그레이션 Job 수동 실행으로, 클러스터 설정 복구는 Git의 Helm 차트 재설치로 한다. 상시 메모리는 Argo CD 약 155MiB · Sealed Secrets 약 10MiB만큼 줄어든다(5-1)
+- 1.1로 미뤄 바뀌는 것: 5-6 배포 3 · 4단계(Argo CD 동기화 · PreSync 마이그레이션)는 1차에서 `helm upgrade` + 마이그레이션 Job 수동 실행으로, 클러스터 설정 복구는 Git의 Helm 차트 재설치로 한다. 상시 메모리는 Argo CD 약 155MiB · Sealed Secrets 약 10MiB만큼 줄어든다(5-1) → **2026-12-17: Argo CD와 배포 전 DB 칸 추가는 앞당겨 만듦** (5-6). Sealed Secrets는 아직 1.1
 - **구현 순서 (변경 2026-11-29, 사용자 결정):** 범위는 위 표 그대로, 순서만 바꿔 **보여 줄 수 있는 것과 사용자 검증을 앞당긴다.** 바꾸기 전에는 ② 파이프라인 · ④ AI를 다 만든 뒤에야 화면 · 사용자 반응을 볼 수 있었다
   1. ① `apt-core` 완료 (1-7 완료 기준)
   2. **로컬 끝단 연결:** 개발 PC에서 일괄 예측 1회 → 서빙 테이블(3-2 구조 그대로) 채우기 → analysis API(3-3) → S2 · S3 간단판. 일괄 예측 코드는 `monthly`의 예측 단계로 그대로 쓰도록 만든다(버리는 코드 없음)

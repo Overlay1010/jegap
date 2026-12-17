@@ -8,7 +8,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: StatefulSet
-metadata: { name: postgres }
+metadata: { name: postgres, annotations: { argocd.argoproj.io/sync-options: Prune=false } }   # 차트에서 빠져도 DB는 지우지 않는다
 spec:
   serviceName: postgres
   replicas: 1

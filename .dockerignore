@@ -7,6 +7,7 @@
 !backend/analysis-service
 !backend/ai-service
 !backend/pipeline/pyproject.toml
+!backend/pipeline/jegap_pipeline/schema.sql
 !frontend/web
 !data/external/boundary
 **/__pycache__

@@ -23,22 +23,25 @@
 
 # 데모 서버 배포 (계획 `docs/superpowers/plans/2026-12-15-deploy-demo.md`)
 
-PC의 Git Bash, 저장소 루트에서. 도구: terraform · helm · kubectl · ssh. 연습은 `bash infrastructure/tests/server.sh <git SHA>`(가짜 서버, 0원)
+PC의 Git Bash, 저장소 루트에서. 도구: terraform · helm · kubectl · ssh. 연습은 `bash infrastructure/tests/server.sh <로컬 이미지 태그>`(가짜 서버 · 가짜 GitHub, 0원)
 
 | 단계 | 명령 | 비고 |
 |---|---|---|
-| 0. 이미지 | `gh workflow run images --ref develop` | 태그 = git SHA |
+| 0. 이미지 | `main`에 push (`images`가 저절로 돈다) | 태그 = git SHA. 같은 커밋의 CI가 모두 통과해야 생긴다 |
 | 1. 서버 | `cd infrastructure/terraform/aws` → `terraform.tfvars.example`을 `terraform.tfvars`로 복사해 채움 → `terraform init` → `terraform plan` → **확인 뒤** `terraform apply` | **크레딧이 줄기 시작한다.** 출력 `ip` · `bucket` |
 | 2. 주소 | DuckDNS에 `ip` 넣기 · ODsay에 `ip` 등록 | 손으로 |
 | 3. 비밀값 파일 | `bash infrastructure/scripts/make-env-prod.sh` → `DISCORD_WEBHOOK_URL` 확인 | `.env.prod` (Git 제외). 잃어버리면 DB 비밀번호를 서버에서 다시 꺼내야 한다 |
 | 4. 설치 | `export SSH_OPTS="-i ~/.ssh/jegap" H=ubuntu@<ip>` → `bash infrastructure/scripts/server-up.sh $H s3://<bucket> .env.prod` | 약 2분 |
 | 5. 비밀값 | `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/secrets.sh .env.prod` | 값은 화면에 안 나온다 |
-| 6. 배포 | `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/deploy.sh <git SHA> <이름>.duckdns.org` | 처음에는 "DB가 비어 있습니다"가 정상 |
+| 6. 배포 | `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/deploy.sh <이름>.duckdns.org` | 처음에는 "DB가 비어 있습니다"가 정상 |
 | 7. 데이터 | `bash infrastructure/scripts/db-dump.sh /tmp/jegap.dump` → `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/db-load.sh /tmp/jegap.dump` | 처음 한 번 |
 | 8. 인증서 | 시험용 인증서가 `True`인지: `bash infrastructure/scripts/remote.sh $H kubectl -n jegap get certificate` → `ISSUER=letsencrypt`를 앞에 붙여 6을 다시 | 운영용은 실패 횟수 제한이 있다 |
 | 9. 확인 | `bash infrastructure/tests/cluster.sh https://<이름>.duckdns.org` | |
 
-- 새 버전: 0 → 6. 키를 바꿨을 때: 5 → 6 (파드가 알아서 다시 뜬다)
-- 되돌리기: `bash infrastructure/scripts/remote.sh $H helm rollback jegap -n jegap`
+- **새 버전: `main`에 push하면 끝.** 이미지가 만들어지고(CI 통과 뒤) 서버의 Argo CD가 알아채 DB 칸 추가 → 앱 교체를 한다. 서버가 꺼져 있었으면 켜진 뒤 따라잡는다
+- 키를 바꿨을 때: 5 → 6 (파드가 알아서 다시 뜬다). 6을 다시 할 때는 `ISSUER=letsencrypt`를 빼먹지 않는다
+- 되돌리기: `main`에서 `git revert <커밋>` 뒤 push
+- 배포 상태 화면: `bash infrastructure/scripts/remote.sh $H kubectl -n argocd port-forward svc/argocd-server 8443:443` → https://localhost:8443 (아이디 `admin`, 비밀번호는 서버의 비밀값 `argocd-initial-admin-secret`). 밖에는 열지 않는다
+- 배포가 안 될 때: `bash infrastructure/scripts/remote.sh $H kubectl -n argocd describe application jegap`
 - 가동 알림: 저장소 변수 `DEMO_URL`에 주소를 넣으면 `uptime`이 1시간마다 확인해 디스코드로 알린다. 서버를 일부러 끌 때는 비운다
 - 백업: 매일 04:00(한국 시간) `jegap-backup.timer`. 3번 모두 실패하면 디스코드로 알린다

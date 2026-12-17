@@ -6,7 +6,7 @@ name: ci-apt-core
 
 on:
   push:
-    branches: [develop]
+    branches: [develop, main]   # main은 배포 — images.yml이 이 결과를 기다린다
     paths:
       - "packages/apt-core/**"
       - "data/v2_5year_seoul/processed/**"

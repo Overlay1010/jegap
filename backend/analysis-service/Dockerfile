@@ -27,6 +27,7 @@ COPY --from=build /srv/.venv /srv/.venv
 # 판정 규칙(apt_core.models.grade, numpy만 씀) 때문에 apt-core 소스가 필요하다. 모델 라이브러리는 위에서 뺐다
 COPY --from=build /srv/packages/apt-core/src /srv/packages/apt-core/src
 COPY --from=build /srv/backend/analysis-service/app app
+COPY backend/pipeline/jegap_pipeline/schema.sql /srv/backend/pipeline/jegap_pipeline/schema.sql
 ENV PATH=/srv/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
 EXPOSE 8000
