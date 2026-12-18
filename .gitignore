@@ -86,3 +86,6 @@ docs/images/frames/
 !*.tfvars.example
 .terraform/
 *.dump
+
+# 위치 자료 원본 (지하철 승하차 · 상권 매출 · 세대원수 파일, 다시 받을 수 있음) — 정리한 표만 커밋
+data/external/location/raw/
