@@ -21,10 +21,12 @@ from pathlib import Path
 import pandas as pd
 import psycopg
 import requests
+from apt_core.models import regression
 
-from jegap_pipeline import db
+from jegap_pipeline import db, serving
 from jegap_pipeline.collect import WORK
 from jegap_pipeline.monthly import MODELS
+from jegap_pipeline.run import MODEL_DIR
 
 WEEKLY = ["trade", "geocode", "official_price", "weekly"]  # 매주 다시 받는 단계. 나머지는 월 단위 자료라 그달 안에서 같다 (2-1)
 KEEP_MODELS = 4  # OOF에 m-2월 모델이 필요하다 (2-5 '최소 3개월')
@@ -99,11 +101,26 @@ def served() -> pd.Timestamp | None:
     return pd.Timestamp(row[0]) if row else None
 
 
+def retire(today: pd.Timestamp) -> None:
+    """12개월 지난 호가 판정 원본 → 월별 집계만 남김 (6-6 ④). 실패해도 갱신은 계속한다."""
+    try:
+        edges = regression.load_config(MODEL_DIR / "model_config.json")["interval"]["price_band_억"]
+        with psycopg.connect(db.conninfo()) as conn:
+            if conn.execute("SELECT to_regclass('serving.judgment_monthly')").fetchone()[0] is None:
+                return
+            if n := serving.retire_judgments(conn, today.date(), edges):
+                print(f"호가 판정 원본 {n}건을 월별 집계로 옮겼습니다", flush=True)
+    except Exception as e:
+        tell(f"제값 호가 기록 정리 실패: {type(e).__name__} — 갱신은 계속합니다")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--force", action="store_true", help="검사(gates)를 건너뛰고 공개. 이미 그 판이어도 다시 한다")
     force = ap.parse_args().force
-    day = edition(pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None))
+    today = pd.Timestamp.now(tz="Asia/Seoul").tz_localize(None)
+    retire(today)
+    day = edition(today)
     if (now := served()) is not None and now >= day and not force:
         print(f"이미 {now:%Y-%m-%d} 판입니다")
         return

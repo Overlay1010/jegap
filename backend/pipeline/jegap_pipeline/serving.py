@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import psycopg
 from apt_core import region_flow as rf
+from apt_core.models import interval as iv
 from psycopg import sql
 
 from jegap_pipeline import areas
@@ -110,6 +111,38 @@ def event_rows(events: pd.DataFrame) -> pd.DataFrame:
             "verified": events["verified"].astype(int).eq(1),
         }
     )
+
+
+def retire_judgments(conn: psycopg.Connection, today, edges_eok: list[float], keep_months: int = 12) -> int:
+    """12개월(6-6 ④)이 지난 달의 판정 원본 → judgment_monthly 건수로 모으고 원본은 지운다. 같은 탭 · 단지 · 면적 · 층 · 호가는 한 건 (돌려주는 값 = 그 건수)."""
+    cutoff = (pd.Timestamp(today).to_period("M") - keep_months).start_time.date()
+    where = "e.hour < %s::timestamp AT TIME ZONE 'Asia/Seoul'"
+    with conn.transaction():
+        old = pd.DataFrame(
+            conn.execute(
+                f"""SELECT DISTINCT ON (month, e.session_id, e.complex_id, e.area_m2, e.floor, e.asking_price)
+                           date_trunc('month', e.hour AT TIME ZONE 'Asia/Seoul')::date AS month, coalesce(c.gu, '') AS gu,
+                           e.asking_price, e.fair_price, e.judgment
+                    FROM serving.judgment_events e LEFT JOIN serving.complex c USING (complex_id)
+                    WHERE {where} ORDER BY month, e.session_id, e.complex_id, e.area_m2, e.floor, e.asking_price, e.hour""",
+                (cutoff,),
+            ).fetchall(),
+            columns=["month", "gu", "asking", "fair", "judgment"],
+        )
+        if old.empty:
+            return 0
+        r = old["asking"] / old["fair"]
+        old["ratio"] = np.where(r < 0.5, 0.49, np.where(r > 2, 2.01, r.round(2)))
+        old["price_band"] = iv.price_band(np.log(old["fair"].astype(float)), edges_eok)  # 만원 → exp(log)/1e4 = 억
+        agg = old.groupby(["month", "gu", "price_band", "judgment", "ratio"]).size().reset_index(name="n")
+        with conn.cursor() as cur:
+            cur.executemany(
+                """INSERT INTO serving.judgment_monthly (month, gu, price_band, judgment, ratio, n) VALUES (%s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (month, gu, price_band, judgment, ratio) DO UPDATE SET n = serving.judgment_monthly.n + EXCLUDED.n""",
+                [(m, g, b, j, float(x), int(n)) for m, g, b, j, x, n in agg.itertuples(index=False)],
+            )
+        conn.execute(f"DELETE FROM serving.judgment_events e WHERE {where}", (cutoff,))
+    return len(old)
 
 
 def publish(

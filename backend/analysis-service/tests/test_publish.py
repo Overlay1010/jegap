@@ -62,3 +62,24 @@ def test_readers_are_not_blocked_while_publishing(empty_db, monkeypatch):
     monkeypatch.setattr(serving, "copy", copy)
     _publish(empty_db, date(2026, 12, 11), _trades("a", seen=date(2026, 12, 11)))
     assert set(seen) == {"가"}
+
+
+def test_old_judgments_become_monthly_counts(empty_db):
+    _publish(empty_db, date(2026, 12, 4), _trades("a", seen=date(2026, 12, 3)))
+    rows = [("2025-11-03 10:00+09", "s1", 105), ("2025-11-03 11:00+09", "s1", 105), ("2025-11-20 10:00+09", "s2", 300), ("2025-12-01 09:00+09", "s3", 100)]
+    for hour, session, asking in rows:
+        empty_db.execute(
+            """INSERT INTO serving.judgment_events (hour, session_id, complex_id, area_m2, floor, asking_price, fair_price, range_low, range_high,
+                   judgment, reference_reason, version, base_date) VALUES
+               (%s, %s, '11110-1', 84.9, 3, %s, 100, 90, 110, 'high', '', '2025-11', '2025-11-01')""",
+            (hour, session, asking),
+        )  # fmt: skip
+    for _ in range(2):  # 두 번 돌려도 같다
+        serving.retire_judgments(empty_db, date(2026, 12, 18), [6, 9, 15])
+    left = [r[0] for r in empty_db.execute("SELECT session_id FROM serving.judgment_events").fetchall()]
+    got = empty_db.execute("SELECT month, gu, price_band, judgment, ratio, n FROM serving.judgment_monthly ORDER BY ratio").fetchall()
+    assert left == ["s3"]  # 12개월이 안 된 달은 원본 그대로
+    assert [tuple(map(str, r)) for r in got] == [  # 같은 탭 · 같은 호가는 한 건, 0.5 미만 · 2 초과는 입력 오류 후보(0.49 · 2.01)
+        ("2025-11-01", "종로구", "6억 미만", "high", "1.05", "1"),
+        ("2025-11-01", "종로구", "6억 미만", "high", "2.01", "1"),
+    ]

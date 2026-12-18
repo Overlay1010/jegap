@@ -152,6 +152,16 @@ CREATE TABLE IF NOT EXISTS serving.judgment_events (
     version       text NOT NULL,
     base_date     date NOT NULL
 );
+-- 12개월이 지난 판정 원본은 이 집계만 남기고 지운다 (6-6 ④, serving.retire_judgments). 같은 탭 · 같은 호가는 한 건
+CREATE TABLE IF NOT EXISTS serving.judgment_monthly (
+    month       date NOT NULL,                -- 그달 1일 (한국 시간)
+    gu          text NOT NULL,
+    price_band  text NOT NULL,                -- 예상 거래가 기준, model_config interval.price_band_억
+    judgment    text NOT NULL,
+    ratio       numeric(4, 2) NOT NULL,       -- 호가/예상 거래가 (0.01 단위). 0.49 = 0.5 미만, 2.01 = 2 초과 (입력 오류 후보)
+    n           integer NOT NULL,
+    PRIMARY KEY (month, gu, price_band, judgment, ratio)
+);
 
 -- 웹 지도 (docs/web-design.md 5-1, 2026-12-06)
 -- 평형 표: 판마다 평형(반올림 ㎡)별 대표 면적 · 층별 예상 거래가 가운데 값. 지도 · 프로필 · 예상 거래가 · 거래 · 판정이 모두 이 표를 읽는다
