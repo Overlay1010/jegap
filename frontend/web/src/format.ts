@@ -33,7 +33,7 @@ export function step(value: number, breaks: number[]): 0 | 1 | 2 | 3 | 4 {
 }
 
 // 면적: ㎡ 먼저, 괄호에 평 (사용자 2026-12-06). 평은 ㎡와 함께만 — 계량법 제6조 ③ · 시행규칙 제2조.
-// 데이터가 전용면적뿐이라 전용 평이다 (흔히 말하는 '34평'은 공급면적 — 전용 84㎡ ≈ 25평)
-export function area(m2: number): string {
-  return `${m2}㎡(실 ${Math.round(m2 / 3.3058)}평)`   // '실' = 실평수: 사람들이 아는 공급 평형('34평')과 헷갈리지 않게 (사용자 2026-12-07)
+// 공급면적을 아는 평형은 흔히 부르는 평형도 앞에 (사용자 2026-12-07). 모르면 전용 평만
+export function area(m2: number, supply?: number): string {
+  return `${m2}㎡(${supply ? `${Math.round(supply / 3.3058)}평형 · ` : ''}실 ${Math.round(m2 / 3.3058)}평)`   // '실' = 실평수: 사람들이 아는 공급 평형('34평')과 헷갈리지 않게 (사용자 2026-12-07)
 }

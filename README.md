@@ -240,7 +240,7 @@ pip install -r requirements.txt
 | `DATA_GO_KR_API_KEY` | 공공데이터포털 | 국토부 실거래가 · 건축물대장 등 |
 | `MOLIT_RENT_API_KEY` | 공공데이터포털 | 전월세 실거래 |
 | `KAKAO_REST_API_KEY` | Kakao Developers | 주소 → 좌표 |
-| `KSKILL_KOSIS_API_KEY` | KOSIS | 부동산원 주간 지수 · 인구 통계 |
+| `KSKILL_KOSIS_API_KEY` | KOSIS | 인구 통계 |
 | `KSKILL_BOK_ECOS_API_KEY` | 한국은행 ECOS | 기준금리 등 |
 | `ODSAY_API_KEY` | ODsay LAB | 대중교통 통근 시간 |
 
@@ -249,7 +249,7 @@ pip install -r requirements.txt
 
 ## 데이터 원칙
 
-- 공식 공개 데이터만 씁니다: 국토부 실거래가 · 건축물대장 · 공동주택 공시가격, 한국부동산원 주간 지수(KOSIS), 한국은행 ECOS, 학교 · 학원 · 상가 공공데이터, 청약홈 등.
+- 공식 공개 데이터만 씁니다: 국토부 실거래가 · 건축물대장 · 공동주택 공시가격, 한국부동산원 주간 지수, 한국은행 ECOS, 학교 · 학원 · 상가 공공데이터, 청약홈 등.
 - 민간 매물 사이트(호가)는 크롤링하지 않습니다. 호가는 서비스에서 사용자 입력으로 받습니다.
 
 ## 버전

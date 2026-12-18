@@ -16,6 +16,7 @@ from jegap_pipeline import areas
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 # 2-4: 나중에 바뀌는 열은 행 키 해시에서 뺀다
+KEEP = 4  # 보관하는 판 수 (지금 판 포함) — 되돌릴 수 있게. 판 하나가 약 37만 행이라 매주 쌓아 두지 않는다
 MUTABLE = ["해제여부", "해제사유발생일", "등기일자"]
 
 
@@ -122,12 +123,15 @@ def publish(
     flow: pd.DataFrame,
     events: pd.DataFrame,
     schools: pd.DataFrame,
+    supply: pd.DataFrame,
 ) -> dict:
-    """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책 · 학교는 통째 교체.
-    평형 표(area_version)는 이 판의 fair · trades로 여기서 계산한다 (규칙 한 곳 — areas.area_rows)."""
+    """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책 · 학교는 통째 교체 (거래의 처음 본 날짜는 남긴다).
+    평형 표(area_version)는 이 판의 fair · trades로 여기서 계산한다 (규칙 한 곳 — areas.area_rows).
+    supply = 단지 × 평형의 공급면적 (complex_id · pyeong · supply_m2, 아는 곳만)."""
     counts = {}
+    apply_schema(conn)
+    conn.commit()  # 칸 추가는 표를 잠근다 — 판을 쓰는 수십 초 동안 화면 조회가 기다리지 않게 먼저 끝낸다
     with conn.transaction():
-        apply_schema(conn)
         conn.execute(
             """INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file, note)
                         VALUES (%(version)s, %(confirmed_month)s, %(train_rows)s, %(model_file)s, %(note)s)
@@ -145,21 +149,31 @@ def publish(
         conn.execute(f"""INSERT INTO serving.complex ({cols}) SELECT {cols} FROM new_complex
                         ON CONFLICT (complex_id) DO UPDATE SET (name, gu, dong, address_jibun, address_road, lat, lon, households, top_floor,
                         built_year, tags, rebuild_stage, main_complex, station_exit_m, elementary_school, elementary_m,
-                        assigned_school, assigned_school_m, school_zone_date, dong_code) =
+                        assigned_school, assigned_school_m, school_zone_date, dong_code, parking_per_household) =
                         (EXCLUDED.name, EXCLUDED.gu, EXCLUDED.dong, EXCLUDED.address_jibun, EXCLUDED.address_road, EXCLUDED.lat, EXCLUDED.lon,
                         EXCLUDED.households, EXCLUDED.top_floor, EXCLUDED.built_year, EXCLUDED.tags, EXCLUDED.rebuild_stage,
                         EXCLUDED.main_complex, EXCLUDED.station_exit_m, EXCLUDED.elementary_school, EXCLUDED.elementary_m,
-                        EXCLUDED.assigned_school, EXCLUDED.assigned_school_m, EXCLUDED.school_zone_date, EXCLUDED.dong_code)""")
+                        EXCLUDED.assigned_school, EXCLUDED.assigned_school_m, EXCLUDED.school_zone_date, EXCLUDED.dong_code,
+                        EXCLUDED.parking_per_household)""")
         counts["similar_complex"] = copy(conn, "serving.similar_complex", similar)
         counts["fair_price"] = copy(conn, "serving.fair_price", fair.assign(version=version["version"]))
         av = areas.area_rows(fair, trades, base_date).assign(version=version["version"], base_date=base_date)
+        av = av.merge(supply, on=["complex_id", "pyeong"], how="left", validate="one_to_one")
         counts["area_version"] = copy(conn, "serving.area_version", av)
+        conn.execute("CREATE TEMP TABLE seen ON COMMIT DROP AS SELECT trade_key, first_seen FROM serving.trade")
         for table, df in [("trade", trades), ("region_flow_weekly", flow), ("policy_event", events), ("school", schools)]:
             conn.execute(f"DELETE FROM serving.{table}")
             counts[table] = copy(conn, f"serving.{table}", df)
+        conn.execute("UPDATE serving.trade t SET first_seen = s.first_seen FROM seen s WHERE s.trade_key = t.trade_key AND s.first_seen < t.first_seen")
         conn.execute(
             """INSERT INTO serving.serving_current (id, version, base_date) VALUES (true, %s, %s)
                         ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, base_date = EXCLUDED.base_date""",
             (version["version"], base_date),
         )
+        for table in ("area_version", "fair_price"):
+            conn.execute(
+                f"""DELETE FROM serving.{table} WHERE base_date < (SELECT min(base_date) FROM
+                    (SELECT DISTINCT base_date FROM serving.area_version WHERE base_date <= %s ORDER BY 1 DESC LIMIT {KEEP}) k)""",
+                (base_date,),
+            )
     return counts

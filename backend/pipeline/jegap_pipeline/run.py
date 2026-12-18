@@ -22,7 +22,7 @@ from apt_core import registry as reg
 from apt_core import sources
 from apt_core.models import regression
 
-from jegap_pipeline import areas, complexes, db, predict, serving
+from jegap_pipeline import areas, complexes, db, facts, predict, serving
 
 ROOT = Path(__file__).resolve().parents[3]
 PROCESSED, EXTERNAL, MODEL_DIR = ROOT / "data/v2_5year_seoul/processed", ROOT / "data/external", ROOT / "models/regression/v2"
@@ -56,7 +56,8 @@ def main() -> None:
     fair = predict.predict(day, src, booster, cfg, cols, required, oof)
     log(f"일괄 예측 {len(fair):,}행")
     raw = pd.read_parquet(PROCESSED / "apt_trade_raw.parquet")
-    cx, sim = complexes.build(src, raw)
+    kapt = facts.read_kapt(ROOT)
+    cx, sim = complexes.build(src, raw, kapt)
     log(f"단지 {len(cx):,} · 유사 {len(sim):,}")
     weekly = [
         pd.read_csv(EXTERNAL / "rone_weekly" / f, dtype={"주": str})
@@ -92,6 +93,7 @@ def main() -> None:
             serving.flow_rows(*weekly),
             serving.event_rows(pd.read_csv(EXTERNAL / "housing_policy_events_v2.csv", encoding="utf-8-sig")),
             areas.school_rows(src["schools"]),
+            facts.supply_rows(src["history"], kapt, ROOT),
         )
     log(f"서빙 표 쓰기 {counts}")
 

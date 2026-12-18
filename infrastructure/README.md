@@ -40,6 +40,10 @@ PC의 Git Bash, 저장소 루트에서. 도구: terraform · helm · kubectl · 
 
 - **새 버전: `main`에 push하면 끝.** 이미지가 만들어지고(CI 통과 뒤) 서버의 Argo CD가 알아채 DB 칸 추가 → 앱 교체를 한다. 서버가 꺼져 있었으면 켜진 뒤 따라잡는다
 - 키를 바꿨을 때: 5 → 6 (파드가 알아서 다시 뜬다). 6을 다시 할 때는 `ISSUER=letsencrypt`를 빼먹지 않는다
+- **집값 자동 갱신**: 매주 금요일 · 매달 1일 12:00에 `refresh`가 돌고 결과를 디스코드로 알린다. 서버가 꺼져 있었으면 켜진 뒤 따라잡는다
+  - 처음 한 번(또는 지금 바로): `bash infrastructure/scripts/remote.sh $H bash infrastructure/scripts/refresh.sh`
+  - 공개 전 검사에 걸려 멈췄을 때: 디스코드에 온 값을 확인하고 맞으면 같은 명령 끝에 `--force`
+  - 자료 키 7개가 `.env.prod`에 있어야 한다: 3번을 다시 실행하면 빠진 것만 더한다 → 5 → 6
 - 되돌리기: `main`에서 `git revert <커밋>` 뒤 push
 - 배포 상태 화면: `bash infrastructure/scripts/remote.sh $H kubectl -n argocd port-forward svc/argocd-server 8443:443` → https://localhost:8443 (아이디 `admin`, 비밀번호는 서버의 비밀값 `argocd-initial-admin-secret`). 밖에는 열지 않는다
 - 배포가 안 될 때: `bash infrastructure/scripts/remote.sh $H kubectl -n argocd describe application jegap`

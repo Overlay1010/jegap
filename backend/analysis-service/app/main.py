@@ -138,7 +138,7 @@ def _areas(cur: dict, cid: str) -> dict[int, dict]:
     규칙(대표 = 기준일 전 1년 해제 아닌 거래가 가장 많은 면적, 첫 평형 = 그런 평형)은 jegap_pipeline.areas. 같은 층이면 묶음 안 면적끼리
     예상 거래가 차이가 작다 (헬리오시티 85㎡ 12층: 6개 면적 28억 2,660 ~ 28억 2,832, 0.06%)."""
     rows = q(
-        """SELECT pyeong, area_exact, members, n1, total, judgeable, is_default FROM serving.area_version
+        """SELECT pyeong, area_exact, members, n1, total, judgeable, is_default, supply_m2 FROM serving.area_version
            WHERE version = %s AND base_date = %s AND complex_id = %s""",
         (cur["version"], cur["base_date"], cid),
     )
@@ -172,6 +172,7 @@ def complex_profile(cid: str, record: bool = True):
         **cur,
         "complex": cx,
         "areas": sorted(groups),
+        "supply": {k: g["supply_m2"] for k, g in groups.items() if g["supply_m2"] is not None},  # 공급면적 ㎡ — 아는 평형만 (facts.supply)
         "default_area": default,
         "similar": {s: [r for r in similar if r["scope"] == s] for s in ("same_gu", "seoul")},
     }

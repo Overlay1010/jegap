@@ -35,9 +35,16 @@ SEED = [
 ]  # fmt: skip
 # 손으로 관리하는 표 (정책 이벤트 · 구역) — 저장소에서 고친 값이 바로 들어가게 매번 다시 복사
 MANUAL = [
-    EXT / f for f in ["housing_policy_events_v2.csv", "policy_zone_status_by_gu_v2.csv", "policy_zone_status_by_dong_v2.csv", "policy_permit_complex_rules.csv"]
+    EXT / f
+    for f in [
+        "housing_policy_events_v2.csv",
+        "policy_zone_status_by_gu_v2.csv",
+        "policy_zone_status_by_dong_v2.csv",
+        "policy_permit_complex_rules.csv",
+        "supply_area_seoul.csv",
+    ]
 ]
-GLOBS = [EXT / "kosis" / "*.parquet", EXT / "applyhome" / "apt_announcements_seoul_*.parquet"]
+GLOBS = [EXT / "kosis" / "*.parquet", EXT / "applyhome" / "apt_announcements_seoul_*.parquet", EXT / "kapt" / "kapt_*_seoul_*.parquet"]
 
 
 def seed(snap: Path) -> None:
@@ -64,8 +71,8 @@ def main() -> None:
         "trade": lambda: _molit(snap, "trade", end),
         "rent": lambda: _molit(snap, "rent", end),
         "geocode": lambda: places.geocode(snap),
-        "official_price": lambda: places.official_tables(snap),
-        "weekly": lambda: stats.weekly(snap, end),
+        "official_price": lambda: places.unit_mix(snap),
+        "weekly": lambda: stats.weekly(snap),
         "rone": lambda: stats.rone(snap),
         "ecos": lambda: stats.ecos(snap, end),
         "kosis": lambda: stats.demographics(snap, end),

@@ -25,7 +25,7 @@ from apt_core import registry as reg
 from apt_core.models import interval as iv
 from apt_core.models import regression
 
-from jegap_pipeline import areas, complexes, db, predict, serving
+from jegap_pipeline import areas, complexes, db, facts, gates, predict, serving
 from jegap_pipeline.collect import EXT, PROC, ROOT, WORK
 from jegap_pipeline.run import MODEL_DIR, MODEL_FILE
 
@@ -108,6 +108,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True, help="판 기준일 = 수집 폴더 이름")
     ap.add_argument("--no-publish", action="store_true", help="서빙 표에 쓰지 않고 결과만 work/models/<월>/에 저장")
+    ap.add_argument("--force", action="store_true", help="공개 전 검사(gates)를 건너뛴다 — 걸린 값을 사람이 확인한 뒤에만")
     a = ap.parse_args()
     day = pd.Timestamp(a.day)
     month = day.to_period("M")
@@ -156,7 +157,8 @@ def main() -> None:
         return
 
     raw = pd.read_parquet(snap / PROC / "apt_trade_raw.parquet")
-    cx, sim = complexes.build(src, raw, latest=month.to_timestamp())
+    kapt = facts.read_kapt(snap)
+    cx, sim = complexes.build(src, raw, kapt, latest=month.to_timestamp())
     log(f"단지 {len(cx):,} · 유사 {len(sim):,}")
     weekly = [
         pd.read_csv(snap / EXT / "rone_weekly" / f, dtype={"주": str})
@@ -172,6 +174,9 @@ def main() -> None:
         "note": f"수집 {collected} · 재학습 (매입자 4열 M+3, 2026-12-04) · OOF {served['월'].min()}~ 판 입력",
     }
     with psycopg.connect(db.conninfo()) as conn:
+        if not a.force:
+            gates.check(conn, trades, fair)
+            log("공개 전 검사 통과")
         counts = serving.publish(
             conn,
             version,
@@ -183,6 +188,7 @@ def main() -> None:
             serving.flow_rows(*weekly),
             serving.event_rows(pd.read_csv(snap / EXT / "housing_policy_events_v2.csv", encoding="utf-8-sig")),
             areas.school_rows(src["schools"]),
+            facts.supply_rows(src["history"], kapt, snap),
         )
     log(f"서빙 표 쓰기 {counts}")
 

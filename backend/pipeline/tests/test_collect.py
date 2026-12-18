@@ -1,11 +1,14 @@
 """② 수집: API 응답 → 손으로 받던 파일 배치 변환이 apt-core 읽기 함수로 그대로 읽히는지 (네트워크 없음).
 실제 API 값 대조(겹치는 기간 전부 같음)는 수집 폴더를 만든 뒤 따로 한다 — 2026-12-03 결과는 docs/v4-design.md 5-10."""
 
+import io
+import zipfile
+
 import pandas as pd
 import pytest
 from apt_core.features import market_leading as ml
 from apt_core.features import rate
-from jegap_pipeline.collect import molit, stats
+from jegap_pipeline.collect import molit, stats, supply
 
 MONTHS = pd.period_range("2020-12", "2021-03", freq="M")
 
@@ -71,3 +74,54 @@ def test_boundary_simplify_rounds_and_keeps_fields():
     f = out["features"][0]
     assert f["properties"] == {"sig_cd": "11110", "sig_kor_nm": "종로구"} and out["attribution"] == boundary.ATTRIBUTION
     assert all(round(x, 5) == x for ring in f["geometry"]["coordinates"] for pt in ring for x in pt)
+
+
+class _Cp949Name(zipfile.ZipInfo):
+    """통계누리 zip처럼 파일 이름을 cp949 바이트로 적는다 (UTF-8 표시 없음)."""
+
+    def _encodeFilenameFlags(self):
+        return self.filename.encode("cp949"), self.flag_bits
+
+
+def _zip(names: list[str]) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for n in names:
+            z.writestr(_Cp949Name(n), n.encode())
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("year_zip", ["2026년_주택건설(준공)실적(매월).zip", "2026년 주택건설(준공)실적(매월).zip"])
+def test_last_years_month_is_read_from_yearly_zip(monkeypatch, year_zip):
+    """해가 바뀌면 지난해 월별 파일은 첨부에서 사라지고 연도 zip 안에만 있다 (2019 ~ 2025년이 그랬다)."""
+    body = _zip(["26년_11월_준공실적(홈페이지게시용).xls", "26년 12월 준공실적(홈페이지게시용).xls"])
+    asked = []
+    monkeypatch.setattr(supply, "_download", lambda name, ref: asked.append(name) or (body if name.endswith(".zip") else name.encode()))
+    atts = ["27년 01월 준공실적(홈페이지게시용).xls", "2025년_주택건설(준공)실적(매월).zip", year_zip]
+    got = {str(m): supply.month_file(atts, pd.Period(m, "M"), "") for m in ("2026-11", "2026-12", "2027-01", "2027-02")}
+    assert got["2026-11"] == (".xls", "26년_11월_준공실적(홈페이지게시용).xls".encode())
+    assert got["2026-12"] == (".xls", "26년 12월 준공실적(홈페이지게시용).xls".encode())
+    assert got["2027-01"] == (".xls", "27년 01월 준공실적(홈페이지게시용).xls".encode())
+    assert got["2027-02"] is None  # 아직 공표 전
+    assert asked[0] == year_zip
+
+
+def test_weekly_index_comes_from_rone(tmp_path, monkeypatch):
+    """주간 지수는 부동산원에서 바로 받는다 (KOSIS는 2주 늦은 적이 있다, 2026-12-18). 서울 밖 · 권역은 구 표에 넣지 않는다."""
+    paths = ["서울", "서울>강북지역", "부산>중부산권>중구"]
+    paths += [f"서울>강북지역>{r}" for r in stats.SD_REGIONS if r != "서울"] + [f"서울>강북지역>도심권>{g}" for g in stats.SEOUL_GU]
+    weeks = {"202650": "2026-12-07", "202651": "2026-12-14"}
+    rows = [{"CLS_FULLNM": p, "ITM_NM": "지수", "WRTTIME_IDTFR_ID": i, "WRTTIME_DESC": w, "DTA_VAL": 100.123456789} for p in paths for i, w in weeks.items()]
+
+    class R:
+        def json(self):
+            return {"SttsApiTblData": [{"head": [{"list_total_count": len(rows)}]}, {"row": rows}]}
+
+    monkeypatch.setattr(stats, "get", lambda url, params: R())
+    monkeypatch.setattr(stats, "key", lambda name: "k")
+    (tmp_path / stats.EXT / "rone_weekly").mkdir(parents=True)
+    stats.weekly(tmp_path)
+    sale = pd.read_csv(tmp_path / stats.EXT / "rone_weekly/apt_sale_index_weekly_gu.csv", dtype={"주": str})
+    assert (len(sale), sale["주"].max(), sale["지수"].iloc[0]) == (50, "20261214", 100.1234568)
+    sd = pd.read_csv(tmp_path / stats.EXT / "rone_weekly/apt_supply_demand_weekly_seoul.csv", dtype={"주": str})
+    assert (set(sd["권역"]), len(sd), list(sd.columns[:4])) == (set(stats.SD_REGIONS), 2 * len(stats.SD_REGIONS), ["권역", "주", "매매수급", "전세수급"])

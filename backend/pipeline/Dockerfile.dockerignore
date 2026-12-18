@@ -1,0 +1,48 @@
+# 갱신 이미지에만 쓰는 목록 (다른 이미지는 루트 .dockerignore). 전부 막고 수집의 시작 자료(collect SEED · MANUAL · GLOBS)와 계산에 필요한 것만 연다
+# 빠진 파일이 있으면 Dockerfile의 seed 확인에서 빌드가 실패한다
+*
+!pyproject.toml
+!uv.lock
+!packages/apt-core
+!backend/analysis-service/pyproject.toml
+!backend/ai-service/pyproject.toml
+!backend/pipeline
+!models/regression/v2
+!data/v2_5year_seoul/processed/apt_*_raw.parquet
+!data/v2_5year_seoul/processed/official_*.parquet
+!data/v2_5year_seoul/processed/complex_unit_mix_v2.parquet
+!data/v2_5year_seoul/processed/v2_trade.parquet
+!data/v2_5year_seoul/processed/v2_feature_registry.csv
+!data/v2_5year_seoul/processed/school/edss_school_environment_2021_2025.parquet
+!data/v2_5year_seoul/processed/edss
+!data/v2_5year_seoul/processed/academy/store_education_2020_2026.parquet
+!data/v2_5year_seoul/processed/supply
+!data/external/geocode_cache.csv
+!data/external/housing_policy_events_v2.csv
+!data/external/policy_*.csv
+!data/external/supply_area_seoul.csv
+!data/external/school_zone_elementary_seoul.parquet
+!data/external/building_register_apt_seoul_*.parquet
+!data/external/building_register_recap_seoul_*.parquet
+!data/external/subway_*
+!data/external/large_s*.csv
+!data/external/workplace_population.csv
+!data/external/mortgage_rent_loan_rate_monthly.csv
+!data/external/한국은행_기준금리.csv
+!data/external/서울시 상권분석서비스(영역-행정동).csv
+!data/external/(월) *.csv
+!data/external/주택가격전망CSI와 미분양주택.xlsx
+!data/external/소비자심리지수(CCSI).xlsx
+!data/external/supply_official/molit_seoul_permit_completion.csv
+!data/external/rone_weekly
+!data/external/jeongbi
+!data/external/kosis/*.parquet
+!data/external/applyhome
+!data/external/kapt/*.parquet
+!data/external/boundary/seoul_dong.geojson
+**/__pycache__
+**/*.egg-info
+**/.env*
+**/tests
+**/.pytest_cache
+**/.ruff_cache

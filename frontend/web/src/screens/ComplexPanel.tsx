@@ -45,6 +45,7 @@ function ProfileHead({ p }: { p: Profile }) {
       <p className="muted">
         {/* API가 준 칸만 보여 준다 (다른 주택 유형 대비, 설계 4-8) */}
         {[c.households ? `${c.households.toLocaleString()}${T.households}` : '', c.built_year ? `${c.built_year}${T.built}` : '',
+          c.parking_per_household != null ? T.parking(c.parking_per_household) : '',
           c.top_floor ? `최고 ${c.top_floor}${T.floorUnit}` : '', c.station_exit_m != null ? `${T.stationExit} ${Math.round(c.station_exit_m)}m` : '']
           .filter(Boolean).join(' · ')}
       </p>
@@ -86,14 +87,14 @@ function AreaBody({ id, p, area, floor, bar }: { id: string; p: Profile; area: n
   return (
     <>
       <div className="chips areas" role="group" aria-label={T.area} ref={chips}>
-        {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x)}</button>)}
+        {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x, p.supply[x])}</button>)}
       </div>
-      {!fp.data ? <><Status error={fp.error} reload={fp.reload} /><SchoolCard c={p.complex} /></> : <AreaDetail id={id} c={p.complex} f={fp.data} floor={floor} bar={bar} />}
+      {!fp.data ? <><Status error={fp.error} reload={fp.reload} /><SchoolCard c={p.complex} /></> : <AreaDetail id={id} c={p.complex} supply={p.supply[fp.data.area_m2]} f={fp.data} floor={floor} bar={bar} />}
     </>
   )
 }
 
-function AreaDetail({ id, c, f, floor, bar }: { id: string; c: Profile['complex']; f: FairPrice; floor?: number; bar: HTMLElement | null }) {
+function AreaDetail({ id, c, supply, f, floor, bar }: { id: string; c: Profile['complex']; supply?: number; f: FairPrice; floor?: number; bar: HTMLElement | null }) {
   const [fl, setFl] = useState<number | undefined>(floor && f.floors.some((r) => r.floor === floor) ? floor : undefined)
   const [asking, setAsking] = useState<number | undefined>()   // 비교 결과가 보이는 호가만 AI에 넘긴다 (입력을 바꾸면 빠짐)
   const [ai, setAi] = useState(false)
@@ -120,7 +121,7 @@ function AreaDetail({ id, c, f, floor, bar }: { id: string; c: Profile['complex'
   return (
     <>
       <div className="summary" id="cx-fair" tabIndex={-1}>
-        <p className="muted">{T.fairOf(f.area_m2)}</p>
+        <p className="muted">{T.fairOf(f.area_m2, supply)}</p>
         <p className="big">{won(f.total)}</p>
         <p>{T.perPyeongAbout(won(f.value))}{reason && <span className="tag-ref"> {T.referenceTag}</span>}</p>
       </div>

@@ -15,6 +15,10 @@ postgres:
   storage: 10Gi
   sharedBuffers: 256MB    # 서빙 DB를 메모리에 올려 둔다 (5-1)
   memory: 1Gi
+refresh:           # 집값 자동 갱신 (매주 금요일 · 매달 1일)
+  suspend: false
+  # 없으면 수집이 실패하고 디스코드로 알린다 (지금 판은 그대로)
+  secrets: [DATA_GO_KR_API_KEY, MOLIT_RENT_API_KEY, KSKILL_BOK_ECOS_API_KEY, KSKILL_KOSIS_API_KEY, RONE_API_KEY, SEOUL_API_KEY, KAKAO_REST_API_KEY, DISCORD_WEBHOOK_URL]
 apps:
   analysis:
     port: 8000

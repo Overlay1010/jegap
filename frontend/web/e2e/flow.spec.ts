@@ -68,7 +68,7 @@ test('첫 화면 → 지역 검색 → 단지 → 층 · 매물 가격 → 결�
   await row.click()
   // 같은 단지 값이 목록 · 패널 · 지도 말풍선에서 같다 (설계 1장 실패 조건)
   await expect(page.locator('.summary .big')).toHaveText(total)
-  await expect(page.locator('.summary')).toContainText(T.fairOf(ids.area))
+  await expect(page.locator('.summary')).toContainText(T.fairOf(ids.area, (F('profile').supply as Record<string, number>)[ids.area]))
   if (wide(page)) await expect(page.locator('.pin.on')).toContainText(wonShort(fair.total))
   await page.locator('#j-floor').selectOption(String(ids.floor))
   await page.locator('#j-ask').fill('28억')
@@ -263,6 +263,17 @@ test('단지 패널의 배정 초등학교 카드', async ({ page }) => {
   await expect(card).toContainText(T.schoolNote(cx.school_zone_date))
   await card.getByRole('link', { name: cx.assigned_school }).click()
   await expect(page).toHaveURL(new RegExp(`#/school/${encodeURIComponent(cx.assigned_school)}$`))
+})
+
+// 공급 평형 · 주차는 아는 곳만 (사용자 2026-12-07 · 12-16). 모르면 '없음'이라고 쓰지 않고 칸을 뺀다
+test('공급 평형과 세대당 주차', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${ids.helio}?area=85`)
+  await expect(page.locator('.cx-head')).toContainText('주차 세대당 1.3대')
+  await expect(page.locator('#cx-fair')).toContainText('전용 85㎡(33평형 · 실 26평) 예상 거래가')
+  const chips = page.locator('.areas .chip')
+  await expect(chips.filter({ hasText: '85㎡' })).toHaveText('85㎡(33평형 · 실 26평)')
+  await expect(chips.filter({ hasText: '49㎡' })).toHaveText('49㎡(실 15평)')
 })
 
 // ---- S4 AI 상담 1단계 (docs/ai-design.md 4장) ----

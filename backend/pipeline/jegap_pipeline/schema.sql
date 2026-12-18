@@ -177,6 +177,8 @@ CREATE TABLE IF NOT EXISTS serving.school (
     lon   double precision NOT NULL,
     year  integer NOT NULL
 );
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS parking_per_household double precision;  -- 세대당 주차 대수. 자료끼리 어긋나거나 없으면 NULL (facts.parking)
+ALTER TABLE serving.area_version ADD COLUMN IF NOT EXISTS supply_m2 double precision;  -- 공급면적. 모르면 NULL (facts.supply)
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS dong_code text;      -- 좌표가 들어가는 법정동 코드 (경계 파일)
 
 -- API 계정: 읽기 + 이벤트 두 표 쓰기만 (5-3). 비밀번호는 serving.apply_schema가 환경 변수 JEGAP_API_DB_PASSWORD로 넣는다

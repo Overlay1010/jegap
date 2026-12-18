@@ -23,10 +23,10 @@ RONE_SUPPLY = {"A_2024_00076": "(월) 매매수급동향_아파트.csv", "A_2024
 RONE_PRICE = {"A_2024_00016": "(월) 매매가격지수_주택종합.csv", "A_2024_00019": "(월) 전세가격지수_주택종합.csv"}
 
 
-def rone_table(statbl_id: str, start: str) -> pd.DataFrame:
-    """(지역 경로, 기준월, 값) — 서울만. 지역 경로 = CLS_FULLNM ('서울>강북지역>도심권>종로구')."""
+def rone_table(statbl_id: str, start: str, cycle: str = "MM") -> pd.DataFrame:
+    """(지역 경로, 기준월, 값) — 서울만. 지역 경로 = CLS_FULLNM ('서울>강북지역>도심권>종로구'). cycle="WK"면 기준월 대신 주(월요일, YYYYMMDD)."""
     rows, page, k = [], 1, key("RONE_API_KEY")
-    params = {"KEY": k, "Type": "json", "pSize": 1000, "STATBL_ID": statbl_id, "DTACYCLE_CD": "MM", "START_WRTTIME": start.replace("-", "")}
+    params = {"KEY": k, "Type": "json", "pSize": 1000, "STATBL_ID": statbl_id, "DTACYCLE_CD": cycle, "START_WRTTIME": start.replace("-", "")}
     while True:
         body = get(RONE_URL, {**params, "pIndex": page}).json().get("SttsApiTblData")
         if not body:
@@ -36,12 +36,13 @@ def rone_table(statbl_id: str, start: str) -> pd.DataFrame:
             break
         page += 1
     d = pd.DataFrame(rows)
-    if set(d["ITM_NM"]) != {"지수"}:
-        raise ValueError(f"R-ONE {statbl_id} 항목이 지수만이 아님: {set(d['ITM_NM'])}")
+    if d["ITM_NM"].nunique() != 1:
+        raise ValueError(f"R-ONE {statbl_id} 항목이 하나가 아님: {set(d['ITM_NM'])}")
     d = d[d["CLS_FULLNM"].fillna("").str.match(r"^서울(>|$)")]
-    out = pd.DataFrame({"경로": d["CLS_FULLNM"], "기준월": pd.PeriodIndex(d["WRTTIME_IDTFR_ID"], freq="M"), "값": d["DTA_VAL"].astype(float)})
-    if out.duplicated(["경로", "기준월"]).any():
-        raise ValueError(f"R-ONE {statbl_id} 같은 지역 · 달이 두 번")
+    when, at = ("주", d["WRTTIME_DESC"].str.replace("-", "")) if cycle == "WK" else ("기준월", pd.PeriodIndex(d["WRTTIME_IDTFR_ID"], freq="M"))
+    out = pd.DataFrame({"경로": d["CLS_FULLNM"], when: at, "값": d["DTA_VAL"].astype(float)})
+    if out.duplicated(["경로", when]).any():
+        raise ValueError(f"R-ONE {statbl_id} 같은 지역 · 시점이 두 번")
     return out
 
 
@@ -157,66 +158,31 @@ def kosis_get(path: str, **params):
     return data
 
 
-# 01b: 부동산원 주간 아파트 매매 · 전세지수(구), 수급동향(서울 권역)
-WEEKLY_INDEX = {"DT_304004_WEEK_002_C": "apt_sale_index_weekly_gu.csv", "DT_304004_WEEK_004_C": "apt_jeonse_index_weekly_gu.csv"}
-WEEKLY_SD, WEEKLY_SD_OUT = "DT_304004_WEEK_013_C", "apt_supply_demand_weekly_seoul.csv"
-GU_CODE = {
-    "a7010101": "종로구", "a7010102": "중구", "a7010103": "용산구", "a7010201": "성동구", "a7010202": "광진구",
-    "a7010203": "동대문구", "a7010204": "중랑구", "a7010205": "성북구", "a7010206": "강북구", "a7010207": "도봉구",
-    "a7010208": "노원구", "a7010301": "은평구", "a7010302": "서대문구", "a7010303": "마포구", "a7020101": "양천구",
-    "a7020102": "강서구", "a7020103": "구로구", "a7020104": "금천구", "a7020105": "영등포구", "a7020106": "동작구",
-    "a7020107": "관악구", "a7020201": "서초구", "a7020202": "강남구", "a7020203": "송파구", "a7020204": "강동구",
-}  # fmt: skip
-SD_REGION = {"a5": "서울", "a502": "도심권", "a503": "동북권", "a504": "서북권", "a506": "서남권", "a507": "동남권"}
+# 01b: 부동산원 주간 아파트 매매 · 전세지수(구), 수급동향(서울 권역). KOSIS에도 같은 표가 있지만 2주 늦은 적이 있어(2026-12-18) 부동산원에서 바로 받는다
+WEEKLY_INDEX = {"T244183132827305": "apt_sale_index_weekly_gu.csv", "T247713133046872": "apt_jeonse_index_weekly_gu.csv"}
+WEEKLY_SD = {"T248163133074619": "매매수급", "T245423133086632": "전세수급"}
+WEEKLY_SD_OUT = "apt_supply_demand_weekly_seoul.csv"
+SD_REGIONS = ["서울", "도심권", "동북권", "서북권", "서남권", "동남권"]
+WEEKLY_START = "202128"  # 2021-07-05 주 = 지금까지 받은 원본의 시작
 
 
-def _weekly_fetch(tbl: str, code: str, end_year: int) -> list:
-    periods = [("20200101", "20231231"), ("20240101", f"{end_year}1231")]  # 한 번에 받는 셀 수 제한
-    data = []
-    for s, e in periods:
-        data += kosis_get(
-            "Param/statisticsParameterData.do", method="getList", orgId="408", tblId=tbl, prdSe="IR", startPrdDe=s, endPrdDe=e, itmId="ALL", objL1=code
-        )
-        time.sleep(0.2)
-    return data
+def _weekly_table(statbl_id: str, regions: list[str], region: str, value: str) -> pd.DataFrame:
+    d = rone_table(statbl_id, WEEKLY_START, "WK")
+    d = d.assign(**{region: d["경로"].str.split(">").str[-1], value: d["값"].map(lambda v: float(f"{v:.10g}"))})  # KOSIS로 받던 값과 같은 자릿수
+    d = d[d[region].isin(regions)]
+    if len(d) != len(regions) * d["주"].nunique():
+        raise ValueError(f"R-ONE {statbl_id} 지역마다 주 수가 다르거나 빠진 지역이 있음: {d.groupby(region).size().to_dict()}")
+    return d[[region, "주", value]].sort_values([region, "주"])
 
 
-def _region_names(tbl: str, obj_id: str) -> pd.Series:
-    meta = pd.DataFrame(kosis_get("statisticsData.do", method="getMeta", type="ITM", orgId="408", tblId=tbl))
-    return meta[meta["OBJ_ID"].eq(obj_id)].set_index("ITM_ID")["ITM_NM"]
-
-
-def weekly(snap: Path, end: pd.Period) -> None:
+def weekly(snap: Path) -> None:
     out_dir, today = snap / EXT / "rone_weekly", date.today().isoformat()
     for tbl, name in WEEKLY_INDEX.items():
-        names = _region_names(tbl, "region")
-        for code, gu in GU_CODE.items():  # 코드 ↔ 이름 확인 (예: a7020202 = 강남)
-            assert gu.startswith(names[code].rstrip("구")) or names[code] == gu, (code, names[code], gu)
-        rows = [
-            {"자치구": gu, "주": x["PRD_DE"], "지수": float(x["DT"]), "단위": x.get("UNIT_NM")}
-            for code, gu in GU_CODE.items()
-            for x in _weekly_fetch(tbl, code, end.year)
-        ]
-        out = pd.DataFrame(rows).drop_duplicates(["자치구", "주"]).sort_values(["자치구", "주"])
-        assert out.groupby("자치구").size().nunique() == 1, "구마다 주 수가 다름"
+        out = _weekly_table(tbl, SEOUL_GU, "자치구", "지수")
         out.assign(수집일=today).to_csv(out_dir / name, index=False, encoding="utf-8-sig")
         print(f"  주간 {name}: ~{out['주'].max()}", flush=True)
-    names = _region_names(WEEKLY_SD, "region_2")
-    for code, region in SD_REGION.items():
-        assert names[code] == region, (code, names[code], region)
-    rows = [
-        {"권역": r, "주": x["PRD_DE"], "항목": x["ITM_NM"], "값": float(x["DT"])}
-        for code, r in SD_REGION.items()
-        for x in _weekly_fetch(WEEKLY_SD, code, end.year)
-    ]
-    sd = (
-        pd.DataFrame(rows)
-        .drop_duplicates(["권역", "주", "항목"])
-        .pivot(index=["권역", "주"], columns="항목", values="값")
-        .reset_index()[["권역", "주", "매매수급", "전세수급"]]
-    )
-    assert sd.groupby("권역").size().nunique() == 1, "권역마다 주 수가 다름"
-    sd.sort_values(["권역", "주"]).assign(수집일=today).to_csv(out_dir / WEEKLY_SD_OUT, index=False, encoding="utf-8-sig")
+    buy, rent = (_weekly_table(tbl, SD_REGIONS, "권역", name) for tbl, name in WEEKLY_SD.items())
+    buy.merge(rent, on=["권역", "주"], validate="1:1").assign(수집일=today).to_csv(out_dir / WEEKLY_SD_OUT, index=False, encoding="utf-8-sig")
 
 
 # 05a: 인구 · 가구 · 이동 · 매입자 · 주택총조사 (서울 + 25개 구)

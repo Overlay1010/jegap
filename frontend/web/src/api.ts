@@ -11,11 +11,12 @@ export type Complex = ComplexItem & {
   address_jibun: string | null; top_floor: number | null; tags: string; rebuild_stage: string; main_complex: boolean
   station_exit_m: number | null; elementary_school: string | null; elementary_m: number | null
   assigned_school: string | null; assigned_school_m: number | null; school_zone_date: string | null  // 배정 초등학교 (학구도)
+  parking_per_household: number | null   // 모르면 null ('없음'이 아니다)
 }
 
 export type Similar = ComplexItem & { scope: string; rank: number; tags: string }
 
-export type Profile = Meta & { complex: Complex; areas: number[]; default_area: number | null; similar: { same_gu: Similar[]; seoul: Similar[] } }
+export type Profile = Meta & { complex: Complex; areas: number[]; supply: Record<number, number>; default_area: number | null; similar: { same_gu: Similar[]; seoul: Similar[] } }
 
 export type FloorRow = {
   floor: number; fair_price: number; range_low: number; range_high: number; judgeable: boolean; reference_reason: string

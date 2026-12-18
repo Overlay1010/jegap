@@ -18,6 +18,9 @@ for s in analysis ai web; do
   [ "$(docker run --rm --entrypoint id "$img" -u 2>/dev/null || echo 0)" != 0 ] && ok "$s: root 아님" || bad "$s: root이거나 이미지가 없음"
   eq "$s: .env · data · 테스트 없음" "$(docker run --rm --entrypoint sh "$img" -c 'find /srv -not -path "*/.venv/*" \( -name ".env*" -o -name data -o -name tests -o -name eval \) | wc -l' 2>/dev/null)" 0
 done
+[ "$(docker run --rm --entrypoint id "${PRE}pipeline:$TAG" -u 2>/dev/null || echo 0)" != 0 ] && ok "pipeline: root 아님" || bad "pipeline: root이거나 이미지가 없음"
+eq "pipeline: .env 없음" "$(docker run --rm "${PRE}pipeline:$TAG" sh -c 'find /srv -not -path "*/.venv/*" -name ".env*" | wc -l' 2>/dev/null)" 0
+has "pipeline: 계산 도구 · 한국 시간" "$(docker run --rm "${PRE}pipeline:$TAG" python -c 'import time, lightgbm; from jegap_pipeline import refresh; print(time.strftime("%z"))' 2>&1)" "+0900"
 eq "analysis: lightgbm · pandas 없음" "$(docker run --rm --entrypoint python "${PRE}analysis:$TAG" -c 'import importlib.util as u; print([m for m in ("lightgbm","pandas","sklearn") if u.find_spec(m)])' 2>/dev/null)" "[]"
 has "ai: 설정 파일을 읽음" "$(docker run --rm --entrypoint python "${PRE}ai:$TAG" -c 'from jegap_ai import config; print(config.load().model, config.prompt_version("newlywed"))' 2>&1)" "claude-haiku-5-5 "
 
@@ -51,7 +54,7 @@ if [ "${NO_DB:-0}" != 1 ]; then
   docker run -d --name t-ai --network "$NET" --env-file "$hostenv" -p 127.0.0.1:18001:8001 "${PRE}ai:$TAG" >/dev/null
   curl -s --retry 20 --retry-all-errors --retry-delay 1 -o /dev/null http://127.0.0.1:18000/api/meta
   curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:18001/docs
-  has "analysis: /api/meta" "$(curl -s http://127.0.0.1:18000/api/meta)" '"base_date":"2026-12-04"'
+  has "analysis: /api/meta" "$(curl -s http://127.0.0.1:18000/api/meta)" '"base_date":"20'
   ask() { curl -s -X POST http://127.0.0.1:18001/api/ai/answer -H 'content-type: application/json' -d "{\"complex_id\":\"11710-8865\",\"area\":85,\"floor\":18,\"question\":\"$1\"}"; }
   has "ai: 왜 이 가격(서버 문장)" "$(ask why_price)" '"text":"계산에 쓴 마지막 거래는'
   has "ai: 신혼부부(서버 문장, AI 키 없이)" "$(ask newlywed)" '"text":"신혼부부라면 이런 점이 맞습니다'

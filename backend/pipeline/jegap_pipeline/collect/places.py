@@ -157,20 +157,27 @@ def geocode(snap: Path) -> None:
 
 
 # ── 공시가격 중간 표 ──────────────────────────────────────────────────────
-def official_tables(snap: Path) -> None:
-    """공시가격 호 단위 원본(저장소 data/external/official_price, gitignore · 연 1회 수동) → 커밋된 중간 표 3개를 새 거래의 단지로 다시 만든다.
+def official_lots() -> None:
+    """공시가격 호 단위 원본(data/external/official_price, gitignore · 연 1회 수동) → 커밋하는 필지 표 3개. 개발 PC에서 새 공시를 받은 뒤에만:
 
-    판 계산은 중간 표를 읽는다(원본을 읽으면 최대 메모리 5.3GiB → 3.3GiB, 설계 5-1). 새 단지가 생기면 면적 구성 표에 없어
-    apt_core.sources.build가 멈추므로 수집 때 여기서 다시 만든다. 계산은 sources.build의 원본 경로와 같은 apt-core 함수.
+    uv run python -c "from jegap_pipeline.collect import places; places.official_lots()"
     """
     from apt_core.features import complex as cx
 
     raw = sorted((ROOT / EXT / "official_price").glob("apt_official_price_seoul_*.parquet"))
-    if not raw:
-        raise FileNotFoundError("공시가격 호 단위 원본 없음 (data/external/official_price)")
     units = pd.concat([cx.official_units(pd.read_parquet(p)) for p in raw], ignore_index=True)
     price_lot, price_band = cx.official_tables(units)
-    mix = cx.unit_mix(units, cx.complexes_of(base.clean(pd.read_parquet(snap / PROC / "apt_trade_raw.parquet"))))
-    for name, d in [("official_price_lot_v2", price_lot), ("official_price_band_v2", price_band), ("complex_unit_mix_v2", mix)]:
-        d.to_parquet(snap / PROC / f"{name}.parquet", index=False)
-    print(f"  공시 중간 표: 원본 {len(raw)}개 연도, 면적 구성 {len(mix):,}단지", flush=True)
+    lots = pd.DataFrame({"lot": units["lot"].unique()})
+    mix = cx.unit_mix(units, lots.assign(단지일련번호=lots["lot"])).rename(columns={"단지일련번호": "lot"})
+    for name, d in [("official_price_lot_v2", price_lot), ("official_price_band_v2", price_band), ("official_unit_mix_lot", mix)]:
+        d.to_parquet(ROOT / PROC / f"{name}.parquet", index=False)
+
+
+def unit_mix(snap: Path) -> None:
+    """새 거래의 단지로 면적 구성 표를 다시 만든다 (없으면 apt_core.sources.build가 멈춘다). 필지마다 미리 계산한 표(official_lots)를 붙인다."""
+    from apt_core.features import complex as cx
+
+    cxs = cx.complexes_of(base.clean(pd.read_parquet(snap / PROC / "apt_trade_raw.parquet")))[["단지일련번호", "lot"]]
+    mix = cxs.merge(pd.read_parquet(ROOT / PROC / "official_unit_mix_lot.parquet"), on="lot", how="left").drop(columns="lot")
+    mix.to_parquet(snap / PROC / "complex_unit_mix_v2.parquet", index=False)
+    print(f"  면적 구성 {len(mix):,}단지 (공시에 없는 새 단지 {int(mix['공시_호수_최근'].isna().sum())}곳)", flush=True)

@@ -226,6 +226,27 @@ def test_profile_default_area_comes_from_area_version(client, grouped):
     assert p["areas"] == sorted(av) and p["default_area"] == next(k for k, v in av.items() if v["default"])
 
 
+def test_profile_gives_supply_area_and_parking_only_when_known(client, grouped):
+    # 공급면적 · 세대당 주차는 아는 곳만 준다 — 모르는 평형은 supply에 없다 (web-design 7-2)
+    cid, key = grouped
+    with psycopg.connect(OWNER) as conn:
+        old = conn.execute("SELECT parking_per_household FROM serving.complex WHERE complex_id = %s", (cid,)).fetchone()[0]
+        kept = conn.execute("SELECT version, base_date, pyeong, supply_m2 FROM serving.area_version WHERE complex_id = %s", (cid,)).fetchall()
+    try:
+        with psycopg.connect(OWNER) as conn:
+            conn.execute("UPDATE serving.complex SET parking_per_household = 1.33 WHERE complex_id = %s", (cid,))
+            conn.execute("UPDATE serving.area_version SET supply_m2 = CASE WHEN pyeong = %s THEN 110.17 END WHERE complex_id = %s", (key, cid))
+        p = client.get(f"/api/complexes/{cid}").json()
+        assert p["complex"]["parking_per_household"] == 1.33 and p["supply"] == {str(key): 110.17}
+    finally:
+        with psycopg.connect(OWNER) as conn, conn.cursor() as cur:
+            cur.execute("UPDATE serving.complex SET parking_per_household = %s WHERE complex_id = %s", (old, cid))
+            cur.executemany(
+                "UPDATE serving.area_version SET supply_m2 = %s WHERE version = %s AND base_date = %s AND complex_id = %s AND pyeong = %s",
+                [(s, v, d, cid, k) for v, d, k, s in kept],
+            )
+
+
 def test_fair_price_uses_area_version_exact(client, grouped):
     cid, key = grouped
     v = _av(cid)[key]

@@ -12,10 +12,11 @@ from pathlib import Path
 
 import pandas as pd
 from apt_core import profile, similar, tags
+from apt_core.features.complex import complexes_of
 from shapely.geometry import Point, shape
 from shapely.strtree import STRtree
 
-from jegap_pipeline import schools
+from jegap_pipeline import facts, schools
 from jegap_pipeline.collect import ROOT
 
 DONG_GEOJSON = ROOT / "data" / "external" / "boundary" / "seoul_dong.geojson"
@@ -48,7 +49,8 @@ def dong_codes(cx: pd.DataFrame, dong_geojson: Path = DONG_GEOJSON) -> pd.Series
     return pd.Series([one(la, lo) for la, lo in zip(cx["lat"], cx["lon"], strict=True)], index=cx.index, dtype=object)
 
 
-def build(src: dict, raw_trades: pd.DataFrame, latest: pd.Timestamp = SNAPSHOTS["최신"]) -> tuple[pd.DataFrame, pd.DataFrame]:
+def build(src: dict, raw_trades: pd.DataFrame, kapt: pd.DataFrame, latest: pd.Timestamp = SNAPSHOTS["최신"]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """kapt = facts.kapt_table (세대당 주차를 맞대 보는 자료)."""
     built = profile.snapshots(src, {**SNAPSHOTS, "최신": latest}, SNAPSHOTS["학습기준"])
     h = src["history"]
     trades = h.assign(전용면적=h["전용면적"].astype(float), 층=pd.to_numeric(h["층"]))[["단지일련번호", "거래월일자", "전용면적", "층"]]
@@ -78,6 +80,9 @@ def build(src: dict, raw_trades: pd.DataFrame, latest: pd.Timestamp = SNAPSHOTS[
     cx["assigned_school"], cx["assigned_school_m"], cx["school_zone_date"] = a["assigned_school"], a["assigned_m"], a["zone_date"]
     cx["tags"] = schools.retag(cx["tags"], cx["assigned_school_m"])
     cx["dong_code"] = dong_codes(cx)
+    lot = complexes_of(h).set_index("단지일련번호")["lot"]
+    register = src["attrs"].set_index("단지일련번호")["세대당_주차"]
+    cx["parking_per_household"] = facts.parking(cx[["households"]].assign(lot=lot, register=register), kapt)
     cx = cx.join(_address(raw_trades))
     cx.index.name = "complex_id"
     fit = similar.fit_space(tags.view(table, "학습기준").loc[lambda v: v["학습단지"]])

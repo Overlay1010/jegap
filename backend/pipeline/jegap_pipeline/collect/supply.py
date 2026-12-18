@@ -7,8 +7,10 @@
 
 from __future__ import annotations
 
+import io
 import re
 import time
+import zipfile
 from datetime import date
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -109,6 +111,21 @@ def _check_month(ref: dict, ym: tuple[int, int], name: str) -> None:
             print(f"  [경고] {name}: 월계 {month} ≠ 누계차 {expect} ({'계' if i == 1 else '아파트'})")
 
 
+def month_file(atts: list[str], ref: pd.Period, meta: str) -> tuple[str, bytes] | None:
+    """그달 실적 파일 (확장자, 내용). 해가 바뀌면 지난해 월별 첨부는 없어지고 연도 zip 안에만 있다. 공표 전이면 None."""
+    month = re.compile(rf"^{ref.year % 100:02d}년[\s_]*{ref.month:02d}월.*\.xlsx?$")
+    if hit := next((a for a in atts if month.match(a)), None):
+        content = _download(hit, meta)
+        return (Path(hit).suffix.lower(), content) if content else None
+    yearly = next((a for a in atts if a.startswith(f"{ref.year}년") and a.endswith(".zip")), None)
+    if yearly is None or not (content := _download(yearly, meta)):
+        return None
+    with zipfile.ZipFile(io.BytesIO(content)) as z:
+        names = {(i.filename if i.flag_bits & 0x800 else i.filename.encode("cp437").decode("cp949", "replace")): i for i in z.infolist()}
+        found = sorted((n for n in names if month.match(n)), key=lambda n: "(수정)" not in n)  # 04c처럼 수정본 먼저
+        return (Path(found[0]).suffix.lower(), z.read(names[found[0]])) if found else None
+
+
 def official(snap: Path, end: pd.Period) -> None:
     """지금 표에 없는 달의 월별 파일(첨부 이름 'YY년 MM월 …')을 받아 monthly_file 행을 덧붙이고 latest_file_ytd를 바꾼다."""
     t = pd.read_csv(snap / OFFICIAL, encoding="utf-8-sig")
@@ -119,11 +136,10 @@ def official(snap: Path, end: pd.Period) -> None:
         last = pd.Period(f"{int(mf['year'].max())}-{int(mf.loc[mf['year'].eq(mf['year'].max()), 'month'].max())}", "M")
         atts, new = _attachments(meta), []
         for ref in pd.period_range(last + 1, end, freq="M"):
-            # shortcut: 그해 월별 파일만 찾는다 — 해가 바뀌어 지난해 파일이 zip으로 묶이면 못 찾고 멈춤(1월 판 전에 zip 처리 추가)
-            hit = next((a for a in atts if re.match(rf"^{ref.year % 100:02d}년 {ref.month:02d}월 .*\.(xlsx?)$", a)), None)
-            if hit is None or not (content := _download(hit, meta)):
+            if (got := month_file(atts, ref, meta)) is None:
                 break
-            path = raw / f"molit_{kind}_{ref.strftime('%Y%m')}{Path(hit).suffix.lower()}"
+            suffix, content = got
+            path = raw / f"molit_{kind}_{ref.strftime('%Y%m')}{suffix}"
             path.write_bytes(content)
             ref_sheet = parse_reference_sheet(xlrd.open_workbook(file_contents=content))
             _check_month(ref_sheet, (ref.year, ref.month), path.name)

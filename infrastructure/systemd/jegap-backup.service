@@ -10,6 +10,8 @@ StartLimitBurst=3
 Type=oneshot
 Restart=on-failure
 RestartSec=5min
+# 없으면 다시 시도할 때마다 OnFailure가 불린다 — 두 번째에 성공해도 '3번 모두 실패' 알림이 간다
+RestartMode=direct
 # BACKUP_TO=s3://<버킷> — server-setup.sh가 만든다
 EnvironmentFile=/etc/jegap/backup.env
 Environment=KUBECONFIG=/etc/rancher/k3s/k3s.yaml
