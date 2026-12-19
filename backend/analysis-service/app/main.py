@@ -201,7 +201,7 @@ def fair_price(cid: str, area: float):
 
 @app.get("/api/complexes/{cid}/trades")
 def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
-    """area = 평형. 같은 평형(반올림 ㎡)의 모든 면적 거래 — 설명 단계 ①의 '같은 평형 마지막 거래'가 이 목록에 있다 (모델과 같은 묶음)."""
+    """area = 평형. 같은 평형(반올림 ㎡)의 모든 면적 거래 — 설명 단계 ①의 '기준으로 삼은 거래'가 이 목록에 있다 (모델과 같은 묶음)."""
     cur = current()
     complex_or_404(cid)
     key = _key(area)
@@ -215,10 +215,11 @@ def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
     )
     cancelled = q("SELECT count(*) AS n FROM serving.trade WHERE complex_id = %s AND area_m2 = ANY(%s) AND cancelled", (cid, members), one=True)["n"]
     for r in rows:
-        # 기준일 뒤 거래는 예상 거래가에 아직 반영 전 (6-3: 다음 금요일 판). 기준일 30일 안 계약도 아직 계산에 없다
-        # (직전 거래 = 기준일 30일 전까지 계약, 신고 기한) → 화면이 "아직 계산에 안 들어간 최근 거래"로 표시
+        # 판은 기준일 전에 계약된 중개거래까지 쓴다 (최근 거래 보정 B, 2026-12-19). 기준일부터의 거래는 다음 금요일 판에,
+        # 직거래는 쓰지 않는다 → 화면이 "아직 계산에 안 들어간 최근 거래"로 표시 (오래된 직거래는 '직거래' 표시만)
         r["after_base_date"] = r["contract_date"] > cur["base_date"]
-        r["not_in_model"] = r["contract_date"] > cur["base_date"] - timedelta(days=30)
+        recent = r["contract_date"] > cur["base_date"] - timedelta(days=30)
+        r["not_in_model"] = r["contract_date"] >= cur["base_date"] or (recent and r["trade_type"] != "중개거래")
     return {**cur, "area_m2": key, "trades": rows, "cancelled_count": cancelled}
 
 

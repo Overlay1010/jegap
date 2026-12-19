@@ -74,7 +74,11 @@ def asking_sentence(asking: int, judgment: str, diff_pct: float) -> str:
 def change_text(gu: str, index_pct: float, adjust_pct: float) -> tuple[str, str]:
     i, m = _r1(index_pct), _r1(adjust_pct)
     moved = f"{abs(i)}% {'올랐' if i > 0 else '내려갔'}습니다" if i else "거의 변하지 않았습니다"
-    adjusted = f"층과 단지 특성을 반영해 {abs(m)}%를 {'더했' if m > 0 else '뺐'}습니다" if m else "층과 단지 특성으로 더하거나 뺀 것은 거의 없습니다"
+    adjusted = (
+        f"층과 단지 특성, 최근 거래를 반영해 {abs(m)}%를 {'더했' if m > 0 else '뺐'}습니다"
+        if m
+        else "층과 단지 특성, 최근 거래로 더하거나 뺀 것은 거의 없습니다"
+    )
     return f"그 뒤 {gu} 집값은 {moved}", adjusted
 
 
@@ -121,8 +125,8 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
         gu, index = prof["complex"]["gu"], math.expm1(row["index_change"]) * 100
         d = date.fromisoformat(str(fair["base_date"])) - timedelta(days=int(row["last_days"]))
         moved, adjusted = change_text(gu, index, (row["fair_price"] / row["last_price_adjusted"] - 1) * 100)
-        # "계산에 쓴": 더 최근 거래(아직 계산 전 · 직거래)가 따로 있는 집이 11%쯤 된다 (400곳 중 43곳)
-        text = f"계산에 쓴 마지막 거래는 {d.year}년 {d.month}월 {d.day}일 {int(row['last_floor'])}층, {won(row['last_price'])}입니다. "
+        # "기준으로 삼은": 신고 기한(30일)이 지난 마지막 거래. 더 최근 거래는 아래 "최근 거래를 반영해"에 들어간다 (보정 B)
+        text = f"기준으로 삼은 거래는 {d.year}년 {d.month}월 {d.day}일 {int(row['last_floor'])}층, {won(row['last_price'])}입니다. "
         text += f"{moved}. {adjusted}. 그래서 예상 거래가는 {price}입니다."
         chips.append({"label": "구 집값 변화", "value": f"{_r1(index)}%", "target": "flow"})
     else:

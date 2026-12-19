@@ -155,14 +155,17 @@ def test_areas_are_grouped_like_the_model(client, grouped):
 
 
 def test_explained_last_trade_is_in_the_trade_list(client, grouped):
-    # 설명 단계 ①의 '같은 평형 마지막 거래'가 바로 옆 거래 목록에 있다 (2026-12-04: 소수점 면적별 목록이면 없던 문제)
+    # 설명 단계 ①의 '기준으로 삼은 거래'가 바로 옆 거래 목록에 있다 (2026-12-04: 소수점 면적별 목록이면 없던 문제)
     cid, key = grouped
     floors = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()["floors"]
     row = next(f for f in floors if f["judgeable"])
     e = _judge(client, {"complex_id": cid, "area": key, "floor": row["floor"]}, row["fair_price"])["explain"]
     trades = client.get(f"/api/complexes/{cid}/trades?area={key}&limit=50").json()["trades"]
     assert any(t["contract_date"] == e["last_contract_date"] and t["price"] == e["last_price"] for t in trades)
-    assert all(t["not_in_model"] == (pd.Timestamp(t["contract_date"]) > pd.Timestamp(body_base(client)) - pd.Timedelta(30, "D")) for t in trades)
+    base = pd.Timestamp(body_base(client))
+    for t in trades:  # 기준일 전 중개거래는 최근 것도 계산에 들어간다 (보정 B). 기준일부터의 거래 · 최근 직거래는 아니다
+        d = pd.Timestamp(t["contract_date"])
+        assert t["not_in_model"] == (d >= base or (d > base - pd.Timedelta(30, "D") and t["trade_type"] != "중개거래"))
 
 
 def body_base(client) -> str:

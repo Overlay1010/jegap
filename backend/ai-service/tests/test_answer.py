@@ -83,7 +83,7 @@ def test_why_price_is_server_text(svc, store):
     """가격 설명은 서버 문장 — AI를 부르지 않고 비용 상한에도 막히지 않는다 (2026-12-15: AI가 계산 순서 · 가격대 안팎을 틀림)."""
     store.add_cost(TODAY, 0.19)
     a, b = _ask(svc, {**WHY, "asking_price": 300000}), _ask(svc, {**WHY, "asking_price": 301000})
-    assert a["text"].startswith("계산에 쓴 마지막 거래는") and "30억은" in a["text"] and "30억 1,000만은" in b["text"]
+    assert a["text"].startswith("기준으로 삼은 거래는") and "30억은" in a["text"] and "30억 1,000만은" in b["text"]
     assert app.state.client.calls == [] and "answer_id" not in a
     assert [(c["question"], c["outcome"], float(c["cost_usd"])) for c in store.calls()] == [("why_price", "ok", 0.0)] * 2
     with store.pool.connection() as c:

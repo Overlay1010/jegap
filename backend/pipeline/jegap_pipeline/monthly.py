@@ -1,4 +1,4 @@
-"""② `monthly` 계산 (설계 2-5): OOF 추가 → 범위표 → 재학습 → 일괄 예측 → 서빙 표. 지금은 개발 PC에서 손으로 (5-10 2-1).
+"""② `monthly` 계산 (설계 2-5): OOF 추가 → 재학습 → 최근 두 달 잔차 → 일괄 예측(보정 B · 범위표) → 서빙 표. 지금은 개발 PC에서 손으로 (5-10 2-1).
 
     uv run python -m jegap_pipeline.collect --day 2026-12-04     # 먼저 수집
     uv run python -m jegap_pipeline.monthly --day 2026-12-04
@@ -83,17 +83,35 @@ def served_oof(month: pd.Period, src: dict, booster, cfg: dict, cols: list[str])
             "가격대": iv.price_band(p, cfg["interval"]["price_band_억"]),
             "ape": np.abs(1 - np.exp(p - y)) * 100,
             "단지일련번호": sel["단지일련번호"].astype(str).to_numpy(),
+            "전용면적": sel["전용면적"].to_numpy(),
             "계약일자": day.to_numpy(),
             "입력": "판(금요일 · 1일)",
         }
     )
 
 
+def recent_oof(month: pd.Period, src: dict, rows: pd.DataFrame, cfg: dict, cols: list[str]) -> list[pd.DataFrame]:
+    """아직 확정 전인 m-1 · m월에 이미 신고된 거래의 잔차 (최근 거래 보정 B의 입력). 신고가 더 들어오므로 저장하지 않고 판마다 다시 만든다."""
+    per = pd.to_datetime(src["history"]["거래월일자"]).dt.to_period("M")
+    return [served_oof(m, src, model_for(m, rows, cfg), cfg, cols) for m in (month - 1, month) if per.eq(m).any()]
+
+
+def load_served() -> pd.DataFrame | None:
+    """저장해 둔 확정 달 OOF. 전용면적이 없던 때(2026-12-19 전) 만든 파일이면 처음부터 다시 만든다."""
+    served = pd.read_parquet(SERVED_OOF) if SERVED_OOF.exists() else None
+    return served if served is not None and "전용면적" in served else None
+
+
 def v2_oof() -> pd.DataFrame:
-    trades = pd.read_parquet(ROOT / PROC / "v2_trade.parquet", columns=["transaction_id", "단지일련번호", "계약일자"])
+    trades = pd.read_parquet(ROOT / PROC / "v2_trade.parquet", columns=["transaction_id", "단지일련번호", "전용면적", "계약일자"])
     o = pd.read_parquet(MODEL_DIR / "oof_predictions.parquet")
     t = trades.set_index("transaction_id").loc[o["transaction_id"]]
-    return o.assign(단지일련번호=t["단지일련번호"].astype(str).to_numpy(), 계약일자=pd.to_datetime(t["계약일자"]).to_numpy(), 입력="계약일 (V2)")
+    return o.assign(
+        단지일련번호=t["단지일련번호"].astype(str).to_numpy(),
+        전용면적=t["전용면적"].to_numpy(),
+        계약일자=pd.to_datetime(t["계약일자"]).to_numpy(),
+        입력="계약일 (V2)",
+    )
 
 
 def trade_rows(raw: pd.DataFrame, collected: date, repo_raw: pd.DataFrame | None = None) -> pd.DataFrame:
@@ -130,7 +148,7 @@ def main() -> None:
 
     # 1) OOF 추가: V2 OOF 끝 다음 달 ~ m-2월 중 아직 없는 달
     v2 = v2_oof()
-    served = pd.read_parquet(SERVED_OOF) if SERVED_OOF.exists() else None
+    served = load_served()
     have = set(v2["월"].astype(str)) | (set(served["월"].astype(str)) if served is not None else set())
     for m in pd.period_range(v2["월"].max() + 1, month - 2, freq="M"):
         if str(m) in have:
@@ -142,11 +160,14 @@ def main() -> None:
         broker = o["거래유형"].eq("중개거래")
         mape = o.loc[broker, "ape"].mean()
         log(f"OOF {m}: {len(o):,}건 · 중개 MAPE {mape:.2f}%" + (f" ⚠ 감시 기준 {OOF_ALERT_MAPE}% 초과" if mape > OOF_ALERT_MAPE else ""))
-    oof = predict.oof_reference(pd.concat([v2[v2["월"] < served["월"].min()], served], ignore_index=True) if served is not None else v2)
+    confirmed = [v2[v2["월"] < served["월"].min()], served] if served is not None else [v2]
 
-    # 2) 재학습 · 3) 범위표 + 일괄 예측 (predict가 oof로 m월 범위표를 만든다)
+    # 2) 재학습 · 3) 최근 거래 보정 + 범위표 + 일괄 예측 (predict가 oof로 만든다)
     booster = model_for(month, rows, cfg)
     log(f"{month} 모델 (학습 ~{month - 2})")
+    fresh = recent_oof(month, src, rows, cfg, cols)
+    oof = predict.oof_reference(pd.concat([*confirmed, *fresh], ignore_index=True))
+    log(f"최근 거래 잔차 {sum(map(len, fresh)):,}건 (확정 전 {month - 1} ~ {month})")
     fair = predict.predict(day, src, booster, cfg, cols, required, oof)
     if not np.isfinite(fair["pred_log"]).all():
         raise RuntimeError("일괄 예측에 NaN · 무한대")

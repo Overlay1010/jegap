@@ -83,9 +83,9 @@ export const T = {
   judge: '비교하기',
   diff: (p: number) => `예상 거래가보다 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`,
   explainTitle: '예상 거래가는 이렇게 계산했어요',
-  step1: (date: string, floor: number, price: string) => `① 같은 평형 마지막 거래: ${date} · ${floor}층 · ${price}`,
+  step1: (date: string, floor: number, price: string) => `① 기준으로 삼은 같은 평형 거래: ${date} · ${floor}층 · ${price}`,
   step2: (gu: string, pct: number, price: string) => `② 그 뒤 ${gu} 집값 변화 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% → 집값 변화만 반영하면 약 ${price}`,
-  step3: (pct: number) => `③ 층 · 단지 특성 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (층 · 단지 특성 · 금리 등 시장 상황)`,
+  step3: (pct: number) => `③ 층 · 단지 특성 · 최근 거래 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (금리 등 시장 상황 포함)`,
   step4: (fair: string, low: string, high: string) => `④ 예상 거래가 ${fair} · 예상 가격대 ${low} ~ ${high}`,
   footerNotAppraisal: '예상 거래가는 실거래가로 학습한 통계 추정이며 감정평가가 아닙니다',
   // 아래 안내는 감정평가 아님 한 줄만, 나머지는 그 뜻이 필요한 자리로 (사용자 2026-12-06 — 기준일은 위 막대에 있음)
