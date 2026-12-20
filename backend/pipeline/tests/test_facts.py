@@ -65,22 +65,43 @@ def test_parking_hides_values_that_two_sources_disagree_on():
     assert p["e"] == 1.2 and pd.isna(p["f"]) and pd.isna(p["g"])  # 한 자료에만 있으면 0.3 ~ 1.5대만
 
 
-def test_supply_shown_only_where_kapt_agrees_or_building_is_new():
+def test_supply_shown_only_where_another_record_agrees():
+    cols = ["lot", "pyeong", "area_m2", "supply_m2", "units", "wall", "floor_ratio"]
     units = pd.DataFrame(
         [
-            ("A", 85, 85.0, 110.5, 10),
-            ("A", 60, 60.0, 78.0, 10),
-            ("B", 85, 85.0, 97.0, 10),
-            ("C", 85, 85.0, 110.0, 5),
-            ("D", 85, 85.0, 103.0, 5),
-            ("E", 85, 85.0, None, 5),
+            ("A", 85, 85.0, 110.5, 10, False, None),  # K-apt 1.30과 일치
+            ("A", 60, 60.0, 78.0, 10, False, None),
+            ("B", 85, 85.0, 97.0, 10, True, 1.14),  # K-apt 1.253과 어긋남 → 연면적과 맞아도 숨김
+            ("C", 85, 85.0, 110.0, 5, True, 1.30),  # K-apt 값이 이상해(2.3) 쓰지 않고 연면적 · 벽체 · 2003년으로 확인
+            ("D", 85, 85.0, 110.0, 5, True, 1.30),  # 2002년 → 숨김
+            ("E", 85, 85.0, None, 5, False, 1.30),
+            ("F", 85, 85.0, 97.0, 5, False, 1.14),  # 벽체가 안 적힘
+            ("G", 85, 85.0, 110.0, 5, True, 1.40),  # 연면적과 어긋남
+            ("H", 85, 85.0, 110.0, 5, True, None),  # 연면적을 모름
         ],
-        columns=["lot", "pyeong", "area_m2", "supply_m2", "units"],
+        columns=cols,
     )
-    built = pd.Series({"A": 1993, "B": 1993, "C": 2010, "D": 1993, "E": 1975})
+    built = pd.Series({"A": 1993, "B": 2015, "C": 2003, "D": 2002, "E": 2015, "F": 2015, "G": 2015, "H": 2015})
     got = facts.supply(units, built, _kapt(A=(1, None, 1.30), B=(1, None, 1.253), C=(1, None, 2.3)))
     assert got.set_index(["lot", "pyeong"])["supply_m2"].to_dict() == {("A", 85): 110.5, ("A", 60): 78.0, ("C", 85): 110.0}
-    # A 1.30 일치 · B 1.14 vs 1.253 → 숨김 · C는 K-apt 값이 이상해(2.3) 쓰지 않고 2000년 이후라 표시 · D는 맞댈 값이 없는 옛 단지 → 숨김
+
+
+def test_register_table_marks_wall_and_floor_ratio():
+    rows = [_r("11층", "전유", "주건축물", "아파트", 84.95), _r("각층", "공용", "주건축물", "계단", 16.7)]
+    assert ra.has_wall(rows + [_r("11층", "공용", "주건축물", "벽체", 8.5)], 84.95)
+    assert not ra.has_wall(rows, 84.95) and not ra.has_wall(rows + [_r("지1층", "공용", "부속건축물", "벽체", 8.5)], 84.95)
+    base = dict(sigunguCd="11110", bjdongCd="10100", platGbCd="0", bun="0001", mainAtchGbCdNm="주건축물")
+    title = pd.DataFrame(
+        [
+            base | dict(ji="0000", mgmBldrgstPk=1, vlRatEstmTotArea=600.0),
+            base | dict(ji="0000", mgmBldrgstPk=2, vlRatEstmTotArea=700.0),
+            base | dict(ji="0000", mgmBldrgstPk=2, vlRatEstmTotArea=700.0),  # 같은 건물이 두 번
+            base | dict(ji="0000", mgmBldrgstPk=3, vlRatEstmTotArea=90.0, mainAtchGbCdNm="부속건축물"),
+            base | dict(ji="0001", mgmBldrgstPk=4, vlRatEstmTotArea=0.0),  # 연면적이 안 적힘 → 모름
+        ]
+    )
+    price = pd.DataFrame({"lot": ["111101010000010000"] * 2 + ["111101010000010001"], "area_m2": [500.0, 500.0, 80.0]})
+    assert ra.floor_ratio(title, price).to_dict() == {"111101010000010000": 1.3}
 
 
 def test_kapt_table_reads_lot_parking_and_ratio():

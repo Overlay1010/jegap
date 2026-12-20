@@ -15,7 +15,7 @@ PARKING_GAP = 0.3  # 세대당 대수. 두 자료가 이보다 다르면 어느 
 PARKING_ALONE = (0.3, 1.5)  # 한 자료에만 있을 때 믿는 범위. 맞댄 곳에서 1.5대 이하는 3%, 넘으면 31%가 어긋났고, 0.3대 아래는 일부만 적힌 대장이 있다
 SUPPLY_GAP = 0.03  # 공급 ÷ 전용 비율 차이 (85㎡에서 약 1평)
 KAPT_RATIO = (1.05, 1.6)  # K-apt 관리비부과면적 ÷ 전용면적합이 공급 비율로 볼 만한 범위 (주차장까지 넣어 적은 단지는 2를 넘는다)
-OUTER_WALL_YEAR = 2000  # 이 해부터는 대장 합계가 K-apt와 맞는다. 그 전은 10% 안팎 작게 나오는 단지가 많아 맞댄 곳만 쓴다
+OUTER_WALL_YEAR = 2003  # 벽체가 적혀 있고 연면적과 맞는 단지 중 K-apt와도 90% 넘게 맞는 첫 준공 해 (2002년 57% → 2003년 91%, web-design 7-2)
 
 
 def kapt_table(basic: pd.DataFrame, detail: pd.DataFrame) -> pd.DataFrame:
@@ -48,12 +48,15 @@ def parking(cx: pd.DataFrame, kapt: pd.DataFrame) -> pd.Series:
 
 
 def supply(units: pd.DataFrame, built: pd.Series, kapt: pd.DataFrame) -> pd.DataFrame:
-    """units: 지번 × 평형의 대표 한 집(area_m2 전용 · supply_m2 공급 · units 세대 수). 반환: 화면에 보여 줄 lot · pyeong · supply_m2."""
+    """units: 지번 × 평형의 대표 한 집(area_m2 전용 · supply_m2 공급 · units 세대 수 · wall 벽체가 적힘 ·
+    floor_ratio 건물 연면적 ÷ 전용 합). 반환: 화면에 보여 줄 lot · pyeong · supply_m2."""
     u = units.dropna(subset=["supply_m2"])
-    w = u.assign(s=u["supply_m2"] * u["units"], a=u["area_m2"] * u["units"]).groupby("lot")[["s", "a"]].sum()
+    w = u.assign(s=u["supply_m2"] * u["units"], a=u["area_m2"] * u["units"], walled=u["wall"] * u["units"]).groupby("lot")[["s", "a", "walled", "units"]].sum()
     ours = w["s"] / w["a"]
     theirs = kapt["supply_ratio"].astype(float).reindex(ours.index).where(lambda s: s.between(*KAPT_RATIO))
-    ok = ((ours / theirs - 1).abs() <= SUPPLY_GAP) | (theirs.isna() & (built.reindex(ours.index) >= OUTER_WALL_YEAR))
+    near = lambda other: (ours / other - 1).abs() <= SUPPLY_GAP  # noqa: E731
+    floor = u.groupby("lot")["floor_ratio"].first().astype(float)
+    ok = near(theirs) | (theirs.isna() & near(floor) & (w["walled"] / w["units"] > 0.5) & (built.reindex(ours.index) >= OUTER_WALL_YEAR))
     return u.loc[u["lot"].map(ok), ["lot", "pyeong", "supply_m2"]].reset_index(drop=True)
 
 

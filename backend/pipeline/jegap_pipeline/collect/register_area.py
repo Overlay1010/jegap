@@ -35,8 +35,8 @@ class DailyLimit(RuntimeError):
     pass
 
 
-def supply_m2(rows: list[dict], area: float) -> float | None:
-    """응답 줄들에서 전용면적이 area인 한 집을 골라 공급면적. 그런 집이 없거나 더할 공용 줄이 없으면 None."""
+def _shared(rows: list[dict], area: float) -> list[dict]:
+    """응답 줄들에서 전용면적이 area인 한 집을 골라, 공급면적에 들어가는 공용 줄. 그런 집이 없으면 빈 목록."""
     homes: dict[tuple, list[dict]] = {}
     for r in rows:
         homes.setdefault((r["dongNm"], r["hoNm"]), []).append(r)
@@ -44,15 +44,42 @@ def supply_m2(rows: list[dict], area: float) -> float | None:
         own = [float(r["area"]) for r in home if r["exposPubuseGbCdNm"] == "전유"]
         if not own or abs(sum(own) - area) > 0.02:
             continue
-        common = [
-            float(r["area"])
+        return [
+            r
             for r in home
             if r["exposPubuseGbCdNm"] == "공용"
             and r["mainAtchGbCdNm"] == "주건축물"
             and (SHELTER if UNDER.match(r["flrNoNm"].strip()) or "지하실" in r["etcPurps"] else HOMES).search(r["etcPurps"])
         ]
-        return round(area + sum(common), 2) if common else None
-    return None
+    return []
+
+
+def supply_m2(rows: list[dict], area: float) -> float | None:
+    """전용면적이 area인 집의 공급면적. 그런 집이 없거나 더할 공용 줄이 없으면 None."""
+    shared = _shared(rows, area)
+    return round(area + sum(float(r["area"]) for r in shared), 2) if shared else None
+
+
+def has_wall(rows: list[dict], area: float) -> bool:
+    """공용에 벽체가 따로 적혀 있나. 없으면 외벽이 빠져 공급면적이 작게 나오는 단지가 많다."""
+    return any("벽체" in r["etcPurps"] for r in _shared(rows, area))
+
+
+def floor_ratio(title: pd.DataFrame, price: pd.DataFrame) -> pd.Series:
+    """지번마다 건물 연면적(용적률 산정용) ÷ 모든 집 전용면적 합 — 공급 ÷ 전용과 맞대 볼 값."""
+    t = title[(title["mainAtchGbCdNm"] == "주건축물") & (title["platGbCd"].astype(str) == "0")].drop_duplicates("mgmBldrgstPk")
+    lot = t["sigunguCd"].astype(str) + t["bjdongCd"].astype(str).str.zfill(5) + t["bun"].astype(str).str.zfill(4) + t["ji"].astype(str).str.zfill(4)
+    floor = pd.to_numeric(t["vlRatEstmTotArea"], errors="coerce").groupby(lot).sum()
+    return (floor[floor > 0] / price.groupby("lot")["area_m2"].sum()).dropna()
+
+
+def homes() -> pd.DataFrame:
+    """공시가격 호 단위 원본 — 지번 · 동 · 호 · 전용면적."""
+    price = sorted((ROOT / EXT / "official_price").glob("apt_official_price_seoul_*.parquet"))[-1]
+    o = pd.read_parquet(price, columns=["법정동코드", "본번", "부번", "동명", "호명", "전용면적"])
+    z = lambda c, w: o[c].astype(str).str.zfill(w)  # noqa: E731
+    o["lot"], o["area_m2"] = z("법정동코드", 10) + z("본번", 4) + z("부번", 4), pd.to_numeric(o["전용면적"], errors="coerce").round(2)
+    return o
 
 
 def targets() -> pd.DataFrame:
@@ -64,10 +91,7 @@ def targets() -> pd.DataFrame:
     t["pyeong"] = t["area_m2"].round().astype(int)
     n = t.groupby(["lot", "pyeong", "area_m2"]).size().rename("n").reset_index()
     rep = n.sort_values("n", ascending=False, kind="stable").drop_duplicates(["lot", "pyeong"])
-    price = sorted((ROOT / EXT / "official_price").glob("apt_official_price_seoul_*.parquet"))[-1]
-    o = pd.read_parquet(price, columns=["법정동코드", "본번", "부번", "동명", "호명", "전용면적"])
-    z = lambda c, w: o[c].astype(str).str.zfill(w)  # noqa: E731
-    o["lot"], o["area_m2"] = z("법정동코드", 10) + z("본번", 4) + z("부번", 4), pd.to_numeric(o["전용면적"], errors="coerce").round(2)
+    o = homes()
     o["pyeong"] = o["area_m2"].round()
     units = o.groupby(["lot", "pyeong"]).size().rename("units").reset_index()
     home = o.drop_duplicates(["lot", "area_m2"])[["lot", "area_m2", "동명", "호명"]]
@@ -114,8 +138,19 @@ def collect(todo: pd.DataFrame) -> None:
 
 def table() -> pd.DataFrame:
     raw = [json.loads(line) for line in RAW.open(encoding="utf-8")]
-    t = pd.DataFrame([{**{k: x[k] for k in ("lot", "pyeong", "area_m2", "units")}, "supply_m2": supply_m2(x["rows"], x["area_m2"])} for x in raw])
-    return t.sort_values(["lot", "pyeong"])[["lot", "pyeong", "area_m2", "supply_m2", "units"]]
+    t = pd.DataFrame(
+        [
+            {
+                **{k: x[k] for k in ("lot", "pyeong", "area_m2", "units")},
+                "supply_m2": supply_m2(x["rows"], x["area_m2"]),
+                "wall": has_wall(x["rows"], x["area_m2"]),
+            }
+            for x in raw
+        ]
+    )
+    title = sorted((ROOT / EXT).glob("building_register_apt_seoul_*.parquet"))[-1]
+    t["floor_ratio"] = t["lot"].map(floor_ratio(pd.read_parquet(title), homes())).round(4)
+    return t.sort_values(["lot", "pyeong"])[["lot", "pyeong", "area_m2", "supply_m2", "units", "wall", "floor_ratio"]]
 
 
 def main() -> None:
