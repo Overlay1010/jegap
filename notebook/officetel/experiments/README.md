@@ -1,0 +1,15 @@
+# 오피스텔 모델 실험 (노트북 04)
+
+`04_model.ipynb`가 읽는 실험 결과와 그 결과를 만든 스크립트. 중간 결과는 `work/officetel04/`(커밋 안 함), 요약은 이 폴더의 csv.
+
+| 순서 | 명령 | 내용 |
+|---|---|---|
+| 1 | `python o4_feat.py` · `serve` · `nobulk` | 입력 표 (계약일 기준 · 판 기준일 기준 · 일괄 매매 뺀 것), 각 40초 |
+| 2 | `python o4_blocks.py` | 입력 묶음 고르기 |
+| 3 | `python o4_form.py A` · `B` | 맞히는 값의 형태 · 손실 |
+| 4 | `python o4_tune.py 0` · `1` | 설정 무작위 탐색 44개 → `o4_tune.csv` |
+| 5 | `python o4_wf.py C` · `2023-09_2025-06` | 새 시드로 확인 · 달마다 다시 배우기 |
+| 6 | `python o4_b.py` | 최근 거래 보정 B → `o4_recent.csv` |
+| 7 | `python o4_final.py 2025-07_2025-12` · `2026-01_2026-06`, `python o4_judge.py 검증` · `시험` | 검증 · 시험 |
+| 8 | `python o4_bulk.py now` · `drop` | 일괄 매매 빼기 시험 (시험 결과를 본 뒤, 학습 기간 안에서만) |
+| 9 | `python o4_report.py` | 2 ~ 5 · 8을 `o4_select.csv`로 |
