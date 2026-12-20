@@ -27,6 +27,10 @@
 
 `python o6_similar.py` — 군집 · 좌표 · 조건으로 5곳 뽑기 비교 → `o6_similar.csv` (6초). 기준은 파일 맨 위.
 
+## 공용 코드 비교용 표본
+
+`python o7_expected.py 2023-09_2024-08` · `2024-09_2025-07` · `2025-08_2026-06`(달별 예측, 나란히 돌려 3분쯤) → `python o7_expected.py`(성적 비교 · `packages/apt-core/tests/officetel_*.parquet` 저장). 같은 날 전세가 여러 건일 때의 정렬을 고친 값이다.
+
 ## 기준시가가 늦게 올라올 때
 
 `python o4_lag.py 2025` · `2026` — 1 ~ 3월 거래에 전년도 기준시가를 붙였을 때의 오차 (각 1분 반). 결과는 [v4-design](../../../docs/v4-design.md) 1-6.

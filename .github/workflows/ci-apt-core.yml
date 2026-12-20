@@ -10,6 +10,7 @@ on:
     paths:
       - "packages/apt-core/**"
       - "data/v2_5year_seoul/processed/**"
+      - "data/officetel_seoul/**"
       - "data/external/**"
       - "models/**"
       - "uv.lock"

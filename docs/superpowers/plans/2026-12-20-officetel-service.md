@@ -61,10 +61,10 @@
 - `features(rows, trades, rents, files) -> DataFrame[COLS + 직전가 · 직전층]` — `rows`는 `건물 · 면적 · 층 · 기준일`과 건물 칸. 학습(기준일 = 계약일)과 서비스(기준일 = 판 날짜)가 같은 함수
 - `COLS: list[str]`, `PARAMS: dict`
 
-- [ ] **Step 1: 실패 테스트** — `test_features_match_notebook`: 저장된 2,000행을 다시 계산해 28칸 모두 `np.isclose(equal_nan=True)`. `test_base_price_falls_back_to_last_year`: 2026 파일을 빼고 2026-01 거래를 넣으면 2025 파일 값. `test_reporting_lag`: 기준일 29일 전 거래는 안 쓰고 30일 전 거래는 쓴다. `test_building_id`: 같은 이름이라도 지번이 다르면 다른 번호, 다시 계산하면 같은 번호
-- [ ] **Step 2:** `uv run --no-sync pytest packages/apt-core/tests/test_officetel.py -q` → FAIL (모듈 없음)
-- [ ] **Step 3: 구현** — `experiments/o4_feat.py`에서 28칸에 쓰는 부분만 옮긴다(주변 · 구 · 건물 정보 · 시장 · 위치 칸은 모델에 안 들어가 옮기지 않음). `recent()`는 그대로. `PublicDataReader` 대신 법정동코드는 `data/external/boundary/seoul_dong.geojson`의 `emd_cd` + `00`을 쓴다(거래에 나온 265개 동 모두 같은 코드, 2026-12-20 확인)
-- [ ] **Step 4:** 같은 명령 → PASS. 전체 거래(해제 뺀 약 7.5만 행) 계산 시간을 재서 적는다
+- [x] **Step 1: 실패 테스트** — `test_features_match_notebook`: 저장된 2,000행을 다시 계산해 28칸 모두 `np.isclose(equal_nan=True)`. `test_base_price_falls_back_to_last_year`: 2026 파일을 빼고 2026-01 거래를 넣으면 2025 파일 값. `test_reporting_lag`: 기준일 29일 전 거래는 안 쓰고 30일 전 거래는 쓴다. `test_building_id`: 같은 이름이라도 지번이 다르면 다른 번호, 다시 계산하면 같은 번호
+- [x] **Step 2:** `uv run --no-sync pytest packages/apt-core/tests/test_officetel.py -q` → FAIL (모듈 없음)
+- [x] **Step 3: 구현** — `experiments/o4_feat.py`에서 28칸에 쓰는 부분만 옮긴다(주변 · 구 · 건물 정보 · 시장 · 위치 칸은 모델에 안 들어가 옮기지 않음). `recent()`는 그대로. `PublicDataReader` 대신 법정동코드는 `data/external/boundary/seoul_dong.geojson`의 `emd_cd` + `00`을 쓴다(거래에 나온 265개 동 모두 같은 코드, 2026-12-20 확인)
+- [x] **Step 4:** 같은 명령 → PASS. 전체 거래(해제 뺀 약 7.5만 행) 계산 시간을 재서 적는다
 
 ### Task 2: 모델 · 80% 범위 · 비슷한 건물
 
@@ -75,10 +75,12 @@
 - `segment(feat, oof) -> DataFrame[직전 · 흐름]`, `band(oof, month, seg) -> DataFrame[lo · hi]` — `models.interval`의 `recent_residual` · `flow_band` · `table` · `attach`를 부른다
 - `neighbors(buildings) -> DataFrame[complex_id · scope · rank · similar_id · distance]`, `tags(buildings, year) -> Series[str]`
 
-- [ ] **Step 1: 실패 테스트** — `test_prediction_matches_notebook`: 2026-06월 예측이 노트북 `p0`와 log 차이 1e-6 이하. `test_band_matches_notebook`: 같은 달 `lo` · `hi` 일치. `test_neighbors_match_notebook`: 노트북 06의 5곳과 같은 목록(표본 200곳). `test_new_building_gets_price`: 거래 한 건 · 기준시가 · 전세 없음 → 유한한 값, `건물 거래 없음` 구간. `test_tags`: 5 · 10년, 250 · 500m, 149 · 150호 경계
-- [ ] **Step 2:** FAIL 확인 → **Step 3: 구현** → **Step 4:** PASS, `packages/apt-core` 테스트 전체 PASS
+- [x] **Step 1: 실패 테스트** — `test_prediction_matches_notebook`: 2026-06월 예측이 노트북 `p0`와 log 차이 1e-6 이하. `test_band_matches_notebook`: 같은 달 `lo` · `hi` 일치. `test_neighbors_match_notebook`: 노트북 06의 5곳과 같은 목록(표본 200곳). `test_new_building_gets_price`: 거래 한 건 · 기준시가 · 전세 없음 → 유한한 값, `건물 거래 없음` 구간. `test_tags`: 5 · 10년, 250 · 500m, 149 · 150호 경계
+- [x] **Step 2:** FAIL 확인 → **Step 3: 구현** → **Step 4:** PASS, `packages/apt-core` 테스트 전체 PASS
 
 판마다 필요한 학습은 18번(흐름을 보는 395일 + 범위 3개월 = 예측 17개월, 그리고 이번 달 모델)이다. 개발 PC에서 CPU 2개로 한 번에 7.9초(49,251행)이므로 전부 합쳐 2분 반쯤이다. 그래서 아파트처럼 지난 모델 · 잔차를 저장하지 않고 판마다 다시 계산한다.
+
+**결과 (2026-12-20):** 시험 16개 통과, 2026-06월 예측 · 범위가 노트북과 차이 0. 계획과 달라진 것 — ① 노트북의 '직전 전세' 정렬을 원본 순서로 고침(성적 그대로, v4-design 1-6) ② 학습에 `deterministic` · `force_row_wise`를 켬(없으면 스레드 수에 따라 어떤 달은 2.4% 달라짐) ③ `buildings()`를 여기서 만듦(Task 5의 `building_rows`가 쓴다) ④ 입력 계산은 7.5만 행에 자료 읽기까지 20초쯤
 
 ### Task 3: 수집
 
