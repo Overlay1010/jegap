@@ -1,4 +1,4 @@
-"""서빙 표 쓰기 (설계 3-2). 한 트랜잭션으로 쓰고 마지막에 serving_current만 바꾼다 (2-5: 실패하면 전 판이 그대로 서빙된다)."""
+"""서빙 표 쓰기 (설계 3-2). 한 트랜잭션으로 쓰고 마지막에 serving_current의 그 유형 줄만 바꾼다 (2-5: 실패하면 전 판이 그대로 서빙된다)."""
 
 from __future__ import annotations
 
@@ -153,30 +153,33 @@ def publish(
     similar: pd.DataFrame,
     fair: pd.DataFrame,
     trades: pd.DataFrame,
-    flow: pd.DataFrame,
-    events: pd.DataFrame,
-    schools: pd.DataFrame,
+    flow: pd.DataFrame | None,
+    events: pd.DataFrame | None,
+    schools: pd.DataFrame | None,
     supply: pd.DataFrame,
+    kind: str = "apartment",
 ) -> dict:
     """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책 · 학교는 통째 교체 (거래의 처음 본 날짜는 남긴다).
     평형 표(area_version)는 이 판의 fair · trades로 여기서 계산한다 (규칙 한 곳 — areas.area_rows).
-    supply = 단지 × 평형의 공급면적 (complex_id · pyeong · supply_m2, 아는 곳만)."""
+    supply = 단지 × 평형의 공급면적 (complex_id · pyeong · supply_m2, 아는 곳만).
+    kind = 유형. 다른 유형의 단지 · 거래 · 판은 건드리지 않는다. 흐름 · 정책 · 학교는 유형이 따로 없어 None이면 그대로 둔다."""
     counts = {}
     apply_schema(conn)
     conn.commit()  # 칸 추가는 표를 잠근다 — 판을 쓰는 수십 초 동안 화면 조회가 기다리지 않게 먼저 끝낸다
     with conn.transaction():
         conn.execute(
-            """INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file, note)
-                        VALUES (%(version)s, %(confirmed_month)s, %(train_rows)s, %(model_file)s, %(note)s)
+            """INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file, note, kind)
+                        VALUES (%(version)s, %(confirmed_month)s, %(train_rows)s, %(model_file)s, %(note)s, %(kind)s)
                         ON CONFLICT (version) DO UPDATE SET confirmed_month = EXCLUDED.confirmed_month, train_rows = EXCLUDED.train_rows,
                         model_file = EXCLUDED.model_file, note = EXCLUDED.note, published_at = now()""",
-            version,
+            {**version, "kind": kind},
         )
         conn.execute("DELETE FROM serving.area_version WHERE version = %s AND base_date = %s", (version["version"], base_date))
         conn.execute("DELETE FROM serving.fair_price WHERE version = %s AND base_date = %s", (version["version"], base_date))
         # 단지 표는 지우지 않고 갱신한다 — 보관 중인 다른 판의 fair_price가 가리키는 단지를 외래 키가 지킨다
-        conn.execute("DELETE FROM serving.similar_complex")
+        conn.execute("DELETE FROM serving.similar_complex WHERE complex_id IN (SELECT complex_id FROM serving.complex WHERE kind = %s)", (kind,))
         conn.execute("CREATE TEMP TABLE new_complex (LIKE serving.complex) ON COMMIT DROP")
+        complexes = complexes.assign(kind=kind)
         counts["complex"] = copy(conn, "new_complex", complexes)
         cols = ", ".join(complexes.columns)  # 열 이름으로 옮긴다 (ALTER로 더한 열은 표 끝에 붙어 순서가 DataFrame과 다를 수 있다)
         conn.execute(f"""INSERT INTO serving.complex ({cols}) SELECT {cols} FROM new_complex
@@ -194,19 +197,24 @@ def publish(
         av = av.merge(supply, on=["complex_id", "pyeong"], how="left", validate="one_to_one")
         counts["area_version"] = copy(conn, "serving.area_version", av)
         conn.execute("CREATE TEMP TABLE seen ON COMMIT DROP AS SELECT trade_key, first_seen FROM serving.trade")
-        for table, df in [("trade", trades), ("region_flow_weekly", flow), ("policy_event", events), ("school", schools)]:
-            conn.execute(f"DELETE FROM serving.{table}")
-            counts[table] = copy(conn, f"serving.{table}", df)
+        conn.execute("DELETE FROM serving.trade WHERE kind = %s", (kind,))
+        counts["trade"] = copy(conn, "serving.trade", trades.assign(kind=kind))
+        for table, df in [("region_flow_weekly", flow), ("policy_event", events), ("school", schools)]:
+            if df is not None:
+                conn.execute(f"DELETE FROM serving.{table}")
+                counts[table] = copy(conn, f"serving.{table}", df)
         conn.execute("UPDATE serving.trade t SET first_seen = s.first_seen FROM seen s WHERE s.trade_key = t.trade_key AND s.first_seen < t.first_seen")
         conn.execute(
-            """INSERT INTO serving.serving_current (id, version, base_date) VALUES (true, %s, %s)
-                        ON CONFLICT (id) DO UPDATE SET version = EXCLUDED.version, base_date = EXCLUDED.base_date""",
-            (version["version"], base_date),
+            """INSERT INTO serving.serving_current (kind, version, base_date) VALUES (%s, %s, %s)
+                        ON CONFLICT (kind) DO UPDATE SET version = EXCLUDED.version, base_date = EXCLUDED.base_date""",
+            (kind, version["version"], base_date),
         )
         for table in ("area_version", "fair_price"):
             conn.execute(
-                f"""DELETE FROM serving.{table} WHERE base_date < (SELECT min(base_date) FROM
-                    (SELECT DISTINCT base_date FROM serving.area_version WHERE base_date <= %s ORDER BY 1 DESC LIMIT {KEEP}) k)""",
-                (base_date,),
+                f"""WITH v AS (SELECT version FROM serving.model_version WHERE kind = %(kind)s)
+                    DELETE FROM serving.{table} WHERE version IN (SELECT version FROM v) AND base_date < (SELECT min(base_date) FROM
+                    (SELECT DISTINCT base_date FROM serving.area_version WHERE version IN (SELECT version FROM v) AND base_date <= %(day)s
+                     ORDER BY 1 DESC LIMIT {KEEP}) k)""",
+                {"kind": kind, "day": base_date},
             )
     return counts

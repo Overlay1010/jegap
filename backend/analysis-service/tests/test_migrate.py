@@ -21,3 +21,20 @@ def test_missing_column_is_added_and_rows_stay(empty_db):
     assert _has(empty_db, "dong_code") == 1
     assert empty_db.execute("SELECT count(*) FROM serving.school").fetchone()[0] == 1
     assert migrate.migrate(empty_db) is True  # 여러 번 돌아도 된다
+
+
+def test_one_row_current_becomes_one_row_per_kind(empty_db):
+    """유형 칸이 없던 DB(2026-12-20 전): 지금 공개된 아파트 판이 그대로 아파트 판이 된다."""
+    empty_db.execute(migrate.SCHEMA.read_text(encoding="utf-8"))
+    empty_db.execute("""DROP TABLE serving.serving_current;
+        CREATE TABLE serving.serving_current (id boolean PRIMARY KEY DEFAULT true CHECK (id), version text NOT NULL REFERENCES serving.model_version,
+                                              base_date date NOT NULL);
+        ALTER TABLE serving.complex DROP COLUMN kind; ALTER TABLE serving.trade DROP COLUMN kind; ALTER TABLE serving.model_version DROP COLUMN kind;
+        INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file) VALUES ('2026-12', '2026-10', 1, 'm');
+        INSERT INTO serving.serving_current (version, base_date) VALUES ('2026-12', '2026-12-18')""")
+    for _ in range(2):  # 여러 번 돌아도 된다
+        assert migrate.migrate(empty_db) is True
+        assert empty_db.execute("SELECT kind, version, base_date::text FROM serving.serving_current").fetchall() == [("apartment", "2026-12", "2026-12-18")]
+    empty_db.execute("INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file) VALUES ('x', '2026-10', 1, 'm')")
+    empty_db.execute("INSERT INTO serving.serving_current (kind, version, base_date) VALUES ('officetel', 'x', '2026-12-18')")
+    assert empty_db.execute("SELECT count(*) FROM serving.model_version WHERE kind = 'apartment'").fetchone()[0] == 2

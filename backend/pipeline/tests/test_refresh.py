@@ -57,7 +57,7 @@ def test_failed_calculation_collects_weekly_sources_again(tmp_path):
     snap = tmp_path / "2026-12-18"
     for kind in ("trade", "rent"):
         (snap / "raw" / kind).mkdir(parents=True)
-    refresh.forget_weekly(snap)
+    refresh.forget_weekly(snap, refresh.WEEKLY["apartment"])
     assert set(json.loads((snap / "manifest.json").read_text())["steps"]) == {"rent"}
     assert [p.name for p in (snap / "raw").iterdir()] == ["rent"] and (snap / "data/rent").exists()
 
@@ -105,3 +105,56 @@ def test_message_hides_keys(monkeypatch):
     monkeypatch.setattr(refresh.requests, "post", lambda url, json, timeout: sent.append(json["content"]))
     refresh.tell("실패: http://x/secret-key-1/json https://discord.example/x")
     assert "secret-key-1" not in sent[0] and "discord.example" not in sent[0]
+
+
+# ---- 유형마다 따로 (오피스텔은 아파트 다음)
+@pytest.fixture
+def steps(monkeypatch, tmp_path):
+    """refresh.main이 부른 단계와 알림. fail에 단계 이름을 넣으면 그 단계가 실패한다."""
+    s = {"run": [], "told": [], "fail": set(), "served": {}, "cleaned": 0}
+
+    def run(module, *args):
+        name = module.rsplit(".", 1)[-1] + (":officetel" if "officetel" in args else "")
+        s["run"].append(name)
+        if name in s["fail"]:
+            raise RuntimeError(f"{name} 실패")
+
+    monkeypatch.setattr(refresh, "WORK", tmp_path)
+    monkeypatch.setattr(refresh, "run", run)
+    monkeypatch.setattr(refresh, "tell", s["told"].append)
+    monkeypatch.setattr(refresh, "retire", lambda today: None)
+    monkeypatch.setattr(refresh, "served", lambda kind: s["served"].get(kind))
+    monkeypatch.setattr(refresh, "forget_weekly", lambda snap, steps: None)
+    monkeypatch.setattr(refresh, "clean", lambda *a: s.update(cleaned=s["cleaned"] + 1))
+    monkeypatch.setattr("sys.argv", ["refresh"])
+    return s
+
+
+def test_officetel_runs_after_apartment(steps):
+    refresh.main()
+    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel"]
+    assert len(steps["told"]) == 2 and "오피스텔" in steps["told"][1] and steps["cleaned"] == 1
+
+
+def test_officetel_failure_keeps_apartment_edition(steps):
+    """오피스텔이 실패해도 아파트는 이미 공개됐다. 다시 실행되게 종료 코드 1."""
+    steps["fail"] = {"officetel"}
+    with pytest.raises(SystemExit):
+        refresh.main()
+    assert steps["run"][:2] == ["collect", "monthly"] and "완료" in steps["told"][0]
+    assert "오피스텔" in steps["told"][1] and "실패" in steps["told"][1]
+    assert steps["cleaned"] == 1  # 오피스텔이 몇 주 실패해도 옛 수집 폴더가 쌓이지 않게
+
+
+def test_retry_runs_only_the_kind_that_failed(steps):
+    steps["served"] = {"apartment": refresh.edition(pd.Timestamp.now())}
+    refresh.main()
+    assert steps["run"] == ["collect:officetel", "officetel"]
+
+
+def test_apartment_failure_does_not_stop_officetel(steps):
+    steps["fail"] = {"monthly"}
+    with pytest.raises(SystemExit):
+        refresh.main()
+    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel"]
+    assert "실패" in steps["told"][0] and "완료" in steps["told"][1]

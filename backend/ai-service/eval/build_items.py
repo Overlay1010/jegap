@@ -20,7 +20,7 @@ from jegap_pipeline import db
 HERE = Path(__file__).resolve().parent
 BASE = """SELECT a.complex_id, a.pyeong, c.households, c.built_year, a.total, a.judgeable
           FROM serving.area_version a JOIN serving.serving_current s USING (version, base_date) JOIN serving.complex c USING (complex_id)
-          WHERE a.is_default AND {where} ORDER BY {order} LIMIT 6"""
+          WHERE s.kind = 'apartment' AND a.is_default AND {where} ORDER BY {order} LIMIT 6"""
 KINDS = {
     "고가": ("a.judgeable AND a.n1 >= 5", "a.total DESC"),
     "중저가": ("a.judgeable AND a.n1 >= 5 AND a.total < 80000", "md5(a.complex_id)"),

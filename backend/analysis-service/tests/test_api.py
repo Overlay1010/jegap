@@ -41,8 +41,9 @@ def client():
 def _row(judgeable: bool) -> dict:
     with psycopg.connect(DB) as conn:
         r = conn.execute(
-            """SELECT f.complex_id, f.area_m2, f.floor, f.fair_price, f.range_low, f.range_high, f.log_lo, f.log_hi, f.reference_reason
-                            FROM serving.fair_price f JOIN serving.serving_current c USING (version, base_date)
+            """WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT f.complex_id, f.area_m2, f.floor, f.fair_price, f.range_low, f.range_high, f.log_lo, f.log_hi, f.reference_reason
+                            FROM serving.fair_price f JOIN apt c USING (version, base_date)
                             WHERE f.judgeable = %s AND NOT EXISTS (SELECT 1 FROM serving.fair_price o WHERE o.version = f.version
                                   AND o.base_date = f.base_date AND o.complex_id = f.complex_id AND o.area_m2 <> f.area_m2 AND abs(o.area_m2 - f.area_m2) < 1)
                             ORDER BY f.complex_id, f.area_m2, f.floor LIMIT 1""",
@@ -124,7 +125,8 @@ def test_search_finds_by_name_and_address(client):
 def test_default_area_is_most_traded_last_year(client):
     # 평형(반올림 ㎡)마다 기준일 전 1년 해제 아닌 거래를 합쳐 가장 많은 평형
     with psycopg.connect(OWNER) as conn:
-        rows = conn.execute("""SELECT t.area_m2, count(*) FROM serving.trade t JOIN serving.serving_current c ON true
+        rows = conn.execute("""WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT t.area_m2, count(*) FROM serving.trade t JOIN apt c ON true
             WHERE NOT t.cancelled AND t.contract_date <= c.base_date AND t.contract_date > c.base_date - 365 AND t.complex_id = '11680-218'
             GROUP BY 1""").fetchall()
     by_key: dict[int, int] = {}
@@ -138,8 +140,9 @@ def test_default_area_is_most_traded_last_year(client):
 def grouped():
     """같은 평형에 소수점만 다른 면적이 여럿인 단지 · 평형 하나 (예: 헬리오시티 84.94 ~ 84.99㎡ → 85㎡)."""
     with psycopg.connect(DB) as conn:
-        cid, key, n = conn.execute("""SELECT f.complex_id, round(f.area_m2)::int, count(DISTINCT f.area_m2) FROM serving.fair_price f
-            JOIN serving.serving_current c USING (version, base_date) WHERE f.judgeable
+        cid, key, n = conn.execute("""WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT f.complex_id, round(f.area_m2)::int, count(DISTINCT f.area_m2) FROM serving.fair_price f
+            JOIN apt c USING (version, base_date) WHERE f.judgeable
             GROUP BY 1, 2 HAVING count(DISTINCT f.area_m2) >= 3 ORDER BY 3 DESC, 1 LIMIT 1""").fetchone()
     return cid, key
 
@@ -204,8 +207,9 @@ def test_api_account_cannot_change_serving_tables():
 def test_search_only_returns_complexes_in_current_version(client):
     # 단지 표에는 옛 판에만 있는 단지가 남는다(보관 판의 외래 키) — 검색에 나오면 눌렀을 때 평형이 없는 화면이 된다
     with psycopg.connect(OWNER) as conn:
-        stale = conn.execute("""SELECT c.name FROM serving.complex c WHERE NOT EXISTS (SELECT 1 FROM serving.fair_price f
-            JOIN serving.serving_current s USING (version, base_date) WHERE f.complex_id = c.complex_id) ORDER BY c.complex_id""").fetchall()
+        stale = conn.execute("""WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT c.name FROM serving.complex c WHERE c.kind = 'apartment' AND NOT EXISTS (SELECT 1 FROM serving.fair_price f
+            JOIN apt s USING (version, base_date) WHERE f.complex_id = c.complex_id) ORDER BY c.complex_id""").fetchall()
     for (name,) in stale:
         for item in client.get(f"/api/complexes?q={name}").json()["items"]:
             assert client.get(f"/api/complexes/{item['complex_id']}").json()["areas"], name
@@ -215,8 +219,9 @@ def test_search_only_returns_complexes_in_current_version(client):
 def _av(cid: str) -> dict:
     with psycopg.connect(DB) as conn:
         rows = conn.execute(
-            """SELECT a.pyeong, a.area_exact, a.total, a.is_default FROM serving.area_version a
-            JOIN serving.serving_current c USING (version, base_date) WHERE a.complex_id = %s""",
+            """WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT a.pyeong, a.area_exact, a.total, a.is_default FROM serving.area_version a
+            JOIN apt c USING (version, base_date) WHERE a.complex_id = %s""",
             (cid,),
         ).fetchall()
     return {p: {"exact": float(e), "total": t, "default": d} for p, e, t, d in rows}
@@ -261,7 +266,7 @@ def test_fair_price_uses_area_version_exact(client, grouped):
 def test_rollback_reads_old_area_version(client):
     # 판 되돌리기(serving_current 한 줄 바꾸기) 뒤에는 평형 · 대표 면적이 그 판의 area_version 값이어야 한다 (거래 표는 새 판 그대로라도)
     with psycopg.connect(OWNER) as conn:
-        cur = conn.execute("SELECT version, base_date FROM serving.serving_current").fetchone()
+        cur = conn.execute("SELECT version, base_date FROM serving.serving_current WHERE kind = 'apartment'").fetchone()
         # 평형이 둘 이상이고, 그중 면적이 여럿 묶인 평형이 있는 단지
         cid, key = conn.execute(
             """SELECT a.complex_id, a.pyeong FROM serving.area_version a WHERE a.version = %s AND a.base_date = %s
@@ -294,7 +299,7 @@ def test_rollback_reads_old_area_version(client):
                 index_change, last_price_adjusted FROM serving.fair_price WHERE version = %s AND base_date = %s AND complex_id = %s AND area_m2 = %s""",
                 (cur[0], cur[1], cid, e),
             )
-        conn.execute("UPDATE serving.serving_current SET version = '1999-01'")
+        conn.execute("UPDATE serving.serving_current SET version = '1999-01' WHERE kind = 'apartment'")
     try:
         p = client.get(f"/api/complexes/{cid}").json()
         f = client.get(f"/api/complexes/{cid}/fair-price?area={key}").json()
@@ -307,7 +312,7 @@ def test_rollback_reads_old_area_version(client):
         assert j["fair_price"] == f["floors"][0]["fair_price"] and j["version"] == "1999-01"
     finally:
         with psycopg.connect(OWNER) as conn:
-            conn.execute("UPDATE serving.serving_current SET version = %s, base_date = %s", cur)
+            conn.execute("UPDATE serving.serving_current SET version = %s, base_date = %s WHERE kind = 'apartment'", cur)
             conn.execute("DELETE FROM serving.judgment_events WHERE version = '1999-01'")
             conn.execute("DELETE FROM serving.fair_price WHERE version = '1999-01'")
             conn.execute("DELETE FROM serving.area_version WHERE version = '1999-01'")
@@ -330,7 +335,8 @@ def test_map_counts_and_values(client, mapdata):
     rows = [dict(zip(COLS, r, strict=True)) for r in m["complexes"]]
     with psycopg.connect(DB) as conn:
         n = conn.execute(
-            """SELECT count(DISTINCT complex_id) FROM serving.fair_price f JOIN serving.serving_current c USING (version, base_date)"""
+            """WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT count(DISTINCT complex_id) FROM serving.fair_price f JOIN apt c USING (version, base_date)"""
         ).fetchone()[0]
     assert len(rows) == n and len({r["complex_id"] for r in rows}) == n
     assert all(abs(r["value"] - r["total"] / r["area"] * 3.3058) <= 0.05 for r in rows)  # 0.1만원 단위
@@ -379,8 +385,9 @@ def test_search_returns_regions_and_schools(client):
 def test_school_search_joint_zone(client):
     # 공동통학구역(배정 학교 둘) 단지는 두 학교 검색 모두에 나온다
     with psycopg.connect(DB) as conn:
-        cid, names = conn.execute("""SELECT c.complex_id, c.assigned_school FROM serving.complex c WHERE c.assigned_school LIKE '%% · %%'
-            AND EXISTS (SELECT 1 FROM serving.area_version a JOIN serving.serving_current s USING (version, base_date) WHERE a.complex_id = c.complex_id)
+        cid, names = conn.execute("""WITH apt AS (SELECT * FROM serving.serving_current WHERE kind = 'apartment')
+            SELECT c.complex_id, c.assigned_school FROM serving.complex c WHERE c.assigned_school LIKE '%% · %%'
+            AND EXISTS (SELECT 1 FROM serving.area_version a JOIN apt s USING (version, base_date) WHERE a.complex_id = c.complex_id)
             ORDER BY 1 LIMIT 1""").fetchone()
     for name in names.split(" · "):
         body = client.get(f"/api/schools/{name}/complexes").json()
@@ -398,7 +405,7 @@ def test_map_refreshes_when_same_version_is_rewritten(client):
     first = client.get("/api/map?kind=apartment")
     cid, total = first.json()["complexes"][0][0], first.json()["complexes"][0][9]
     with psycopg.connect(OWNER) as conn:
-        cur = conn.execute("SELECT version, base_date FROM serving.serving_current").fetchone()
+        cur = conn.execute("SELECT version, base_date FROM serving.serving_current WHERE kind = 'apartment'").fetchone()
         old_pub = conn.execute("SELECT published_at FROM serving.model_version WHERE version = %s", (cur[0],)).fetchone()[0]
         conn.execute("UPDATE serving.area_version SET total = total + 1 WHERE version = %s AND base_date = %s AND complex_id = %s AND is_default", (*cur, cid))
         conn.execute("UPDATE serving.model_version SET published_at = published_at + interval '1 second' WHERE version = %s", (cur[0],))

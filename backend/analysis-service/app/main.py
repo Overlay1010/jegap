@@ -63,7 +63,7 @@ def q(sql: str, params=(), one=False):
 def current() -> dict:
     row = q(
         """SELECT c.version, c.base_date, v.confirmed_month FROM serving.serving_current c
-               JOIN serving.model_version v USING (version)""",
+               JOIN serving.model_version v USING (version) WHERE c.kind = 'apartment'""",
         one=True,
     )
     if row is None:

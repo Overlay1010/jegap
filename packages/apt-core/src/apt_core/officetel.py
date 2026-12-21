@@ -1,8 +1,10 @@
 """오피스텔 예상 거래가 (노트북 officetel/04 · 05 · 06, 설계 v4-design 1-6).
 
-자료 읽기(read) → 입력 28개(features) → 모델(train) → 80% 범위(band), 비슷한 건물(neighbors) · 규칙 태그(tags).
+자료 읽기(read) → 입력 34개(features) → 모델(train) → 80% 범위(band), 비슷한 건물(neighbors) · 규칙 태그(tags).
 학습 행(기준일 = 계약일)과 서비스 행(기준일 = 판 날짜)이 같은 함수를 쓴다.
 참고하는 거래는 계약일이 기준일 30일 전까지인 것만 — 신고 기한이 30일이라 그 전에는 다 알 수 없다. 직거래는 참고하지 않는다.
+
+2026-12-21 다시 만듦(실험 o9): 1년 넘은 같은 건물 거래와 2016 ~ 2020 거래를 오래될수록 약하게 쓰고(history), 학습을 2021-01부터 한다.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ COLS = [
     "층차", "직전_기준시가보정㎡당", "직전3건중위㎡당", "같은면적1년건수",
     "건물180비율", "건물180㎡당", "건물180건수", "건물365비율", "건물365㎡당", "건물365건수", "건물추정㎡당",
     "전세5건㎡당", "전세1년건수", "월세환산㎡당", "월세1년건수", "건물전세㎡당", "건물월세환산㎡당",
+    "긴건물_기준시가", "긴건물_㎡당", "긴건물_무게", "긴면적_기준시가", "긴면적_㎡당", "긴면적_무게",
 ]  # fmt: skip
 PARAMS = dict(
     objective="huber", alpha=0.244, n_estimators=900, learning_rate=0.03, num_leaves=95, min_child_samples=10, subsample=0.8, subsample_freq=1,
@@ -37,7 +40,8 @@ PARAMS = dict(
     n_jobs=min(4, os.cpu_count() or 1),  # 코어를 다 쓰면 다른 프로그램이 도는 PC에서 크게 느려진다
     deterministic=True, force_row_wise=True,  # 없으면 스레드 수에 따라 나무가 갈려 어떤 달은 예측이 2% 넘게 달라진다
 )  # fmt: skip
-TRAIN_START = pd.Timestamp("2021-07-01")
+TRAIN_START = pd.Timestamp("2021-01-01")
+MARKET = 120  # 구 시세 = 그날 30 ~ 120일 전 거래의 가운데값
 SEGMENTS, ALPHA, WINDOW = ["직전", "흐름"], 0.08, 3  # 80% 범위: m-4 ~ m-2월 잔차의 8% · 92% (노트북 05)
 OOF_MONTHS = 17  # 판 하나에 필요한 달별 예측: 범위 창 3개월 + 그보다 395일 앞까지의 흐름
 K = 5
@@ -96,12 +100,31 @@ def read_price(path: Path, year: int) -> pd.DataFrame:
 
 
 def read(folder: Path, dong_geojson: Path) -> dict:
-    """data/officetel_seoul 모양의 폴더 → trades(해제 뺀 매매, 원본 줄 순서) · rents · levels · price(가장 최근 고시분, 호별)."""
+    """data/officetel_seoul 모양의 폴더 → trades(해제 뺀 매매, 원본 줄 순서) · past(2016 ~ 2020 매매, 참고만) · rents · levels · price(최근 고시분, 호별)."""
+    files = {}
+    for p in sorted((folder / "processed").glob("officetel_base_price_seoul_*.parquet")):
+        files.setdefault(int(p.stem[-8:-4]), p)  # 2022년은 1월 · 2월 파일이 같은 내용이라 앞의 것
+    price = [read_price(p, y) for y, p in files.items()]
+    levels = price_levels(pd.concat(price, ignore_index=True))
+    dong = {k: v + "00" for k, v in dong_table(dong_geojson).items()}
+
     raw = pd.read_parquet(folder / "processed" / "officetel_trade_raw.parquet")
-    t = raw[raw["cdealType"].fillna("") != "O"].reset_index(drop=True)
+    trades = _trades(raw[raw["cdealType"].fillna("") != "O"].reset_index(drop=True), dong)
+    geo = pd.read_csv(folder / "raw" / "geocode.csv", dtype={k: str for k in KEYS}).drop_duplicates(KEYS)
+    trades[["위도", "경도"]] = trades[KEYS].merge(geo, on=KEYS, how="left", validate="many_to_one")[["위도", "경도"]].to_numpy()
+    trades["기준시가㎡당"] = base_price(trades, levels, trades["계약일"])
+    past = _trades(pd.read_parquet(folder / "processed" / "officetel_trade_2016_2020.parquet").assign(dealingGbn=None), dong)
+    past["기준시가㎡당"] = base_price(past, levels, past["계약일"].clip(lower=pd.Timestamp(min(files), 1, 1)))  # 2016 ~ 2019에는 2020년 값
+
+    r = pd.read_parquet(folder / "processed" / "officetel_rent_raw.parquet", columns=[*KEYS, "excluUseAr", "deposit", "monthlyRent", "계약일"])
+    rents = r[["계약일", "deposit", "monthlyRent"]].assign(건물=building_id(r), 면적=r["excluUseAr"].astype(float))
+    rents["면적키"] = rents["면적"].round()
+    return {"trades": trades, "past": past, "rents": rents, "levels": levels, "price": price[-1]}
+
+
+def _trades(t: pd.DataFrame, dong: dict) -> pd.DataFrame:
     lot = t["jibun"].str.split("-", expand=True).reindex(columns=[0, 1])
     area = t["excluUseAr"].astype(float)
-    dong = {k: v + "00" for k, v in dong_table(dong_geojson).items()}
     trades = t[[*KEYS, "계약일", "거래금액"]].assign(
         건물=building_id(t),
         구=t["sggCd"].map(SEOUL_GU),
@@ -117,20 +140,7 @@ def read(folder: Path, dong_geojson: Path) -> dict:
     )
     if (bad := trades["법정동코드"].isna()).any():
         raise ValueError(f"경계 파일에 없는 법정동: {sorted(trades.loc[bad, 'umdNm'].unique())[:5]}")
-    geo = pd.read_csv(folder / "raw" / "geocode.csv", dtype={k: str for k in KEYS}).drop_duplicates(KEYS)
-    trades[["위도", "경도"]] = trades[KEYS].merge(geo, on=KEYS, how="left", validate="many_to_one")[["위도", "경도"]].to_numpy()
-
-    r = pd.read_parquet(folder / "processed" / "officetel_rent_raw.parquet", columns=[*KEYS, "excluUseAr", "deposit", "monthlyRent", "계약일"])
-    rents = r[["계약일", "deposit", "monthlyRent"]].assign(건물=building_id(r), 면적=r["excluUseAr"].astype(float))
-    rents["면적키"] = rents["면적"].round()
-
-    files = {}
-    for p in sorted((folder / "processed").glob("officetel_base_price_seoul_*.parquet")):
-        files.setdefault(int(p.stem[-8:-4]), p)  # 2022년은 1월 · 2월 파일이 같은 내용이라 앞의 것
-    price = [read_price(p, y) for y, p in files.items()]
-    levels = price_levels(pd.concat(price, ignore_index=True))
-    trades["기준시가㎡당"] = base_price(trades, levels, trades["계약일"])
-    return {"trades": trades, "rents": rents, "levels": levels, "price": price[-1]}
+    return trades
 
 
 def dong_table(path: Path) -> dict[tuple[str, str], str]:
@@ -188,7 +198,7 @@ def _days(s: pd.Series) -> np.ndarray:
 
 
 def features(rows: pd.DataFrame, src: dict) -> pd.DataFrame:
-    """rows(건물 · 구 · 법정동코드 · 번지 · 호 · 위도 · 경도 · 준공 · 면적 · 면적키 · 층 · 기준일) → COLS 28칸 + 직전가(실제 금액) · 직전층."""
+    """rows(건물 · 구 · 법정동코드 · 번지 · 호 · 위도 · 경도 · 준공 · 면적 · 면적키 · 층 · 기준일) → COLS 34칸 + 직전가(실제 금액) · 직전층."""
     unit, f = ["건물", "면적키"], rows[["위도", "경도", "면적", "층"]].copy()
     day = rows["기준일"]
     f["구c"] = pd.Categorical(rows["구"], categories=sorted(SEOUL_GU.values()))
@@ -196,7 +206,8 @@ def features(rows: pd.DataFrame, src: dict) -> pd.DataFrame:
     f["월번호"] = (day.dt.year - 2021) * 12 + day.dt.month
     f["기준시가㎡당"] = base_price(rows, src["levels"], day)
 
-    ref = src["trades"][src["trades"]["거래유형"].ne("직거래")]
+    ref = pd.concat([d for d in (src["past"], src["trades"]) if len(d)], ignore_index=True)
+    ref = ref[ref["거래유형"].ne("직거래")]
     ref = ref.assign(비율=ref["㎡당"] / ref["기준시가㎡당"], 일=_days(ref["계약일"]))
     same, building = _Past(rows, ref, unit), _Past(rows, ref, ["건물"])
     f["직전가"], f["직전㎡당"], f["직전층"] = same.last("거래금액"), same.last("㎡당"), same.last("층")
@@ -208,6 +219,7 @@ def features(rows: pd.DataFrame, src: dict) -> pd.DataFrame:
         f[f"건물{w}비율"], f[f"건물{w}㎡당"] = building.median("비율", w), building.median("㎡당", w)
         f[f"건물{w}건수"] = building.count(w)
     f["건물추정㎡당"] = f["건물365비율"] * f["기준시가㎡당"]
+    f = f.join(history(rows, ref, f["기준시가㎡당"]))
 
     r = src["rents"]
     r = r.assign(환산=(r["deposit"] + r["monthlyRent"] * 12 / RENT_YIELD) / r["면적"])
@@ -219,6 +231,55 @@ def features(rows: pd.DataFrame, src: dict) -> pd.DataFrame:
     f["건물전세㎡당"] = _Past(rows, full, ["건물"]).median("환산", YEAR)
     f["건물월세환산㎡당"] = _Past(rows, monthly, ["건물"]).median("환산", YEAR)
     return f
+
+
+def _market(ref: pd.DataFrame, value: np.ndarray, rows: pd.DataFrame, day: np.ndarray) -> np.ndarray:
+    """rows마다 구의 [day − 120일, day − 30일] 거래의 value 가운데값 (5건부터)."""
+    out, ref_gu, gu, ref_day = np.full(len(rows), np.nan), ref["구"].to_numpy(), rows["구"].to_numpy(), _days(ref["계약일"])
+    for g in pd.unique(gu):
+        k = np.flatnonzero((ref_gu == g) & ~np.isnan(value))
+        k = k[np.argsort(ref_day[k], kind="stable")]
+        at, v, q = ref_day[k], value[k], np.flatnonzero(gu == g)
+        u, back = np.unique(day[q], return_inverse=True)
+        span = zip(np.searchsorted(at, u - MARKET), np.searchsorted(at, u - LAG, side="right"), strict=True)
+        out[q] = np.array([np.median(v[a:b]) if b - a >= 5 else np.nan for a, b in span])[back]
+    return out
+
+
+def history(rows: pd.DataFrame, ref: pd.DataFrame, price: pd.Series) -> pd.DataFrame:
+    """같은 건물의 모든 옛 거래로 본 지금 ㎡당 가격 (실험 o9). 거래마다 '그때 구 시세보다 얼마나 비쌌나'를 무게로 평균 내 지금 구 시세에 더한다.
+    긴건물 = 오래될수록(1년에 절반) · 면적이 다를수록 약하게, 긴면적 = 같은 평형만(2년에 절반). _기준시가는 기준시가 대비, _㎡당은 ㎡당 가격으로."""
+    names = ["긴건물_기준시가", "긴건물_㎡당", "긴건물_무게", "긴면적_기준시가", "긴면적_㎡당", "긴면적_무게"]
+    ref_day, day = _days(ref["계약일"]), _days(rows["기준일"])
+    p, r = np.log(ref["㎡당"].to_numpy(float)), np.log((ref["㎡당"] / ref["기준시가㎡당"]).to_numpy(float))
+    gap = np.column_stack([r - _market(ref, r, ref, ref_day), p - _market(ref, p, ref, ref_day)])  # 기준시가 대비 · ㎡당
+    ref_area, ref_key = np.log(ref["면적"].to_numpy(float)), ref["면적키"].to_numpy()
+    order = np.argsort(ref_day, kind="stable")
+    by = pd.Series(order).groupby(ref["건물"].to_numpy()[order]).apply(np.array).to_dict()
+
+    def mean(w, v):
+        ok = ~np.isnan(v)
+        s = w[ok].sum()
+        return (w[ok] @ v[ok] / s if s > 1e-6 else np.nan), s
+
+    one = rows.groupby(["건물", "면적", "면적키", "기준일"], sort=False).ngroup().to_numpy()  # 층만 다른 행은 같은 이력을 본다
+    first = np.unique(one, return_index=True)[1]
+    v = np.full((len(first), 6), np.nan)
+    unit = zip(rows["건물"].to_numpy()[first], np.log(rows["면적"].to_numpy(float)[first]), rows["면적키"].to_numpy()[first], day[first], strict=True)
+    for e, (b, area, key, d) in zip(v, unit, strict=True):
+        h = by.get(b)
+        if h is None or not len(h := h[: np.searchsorted(ref_day[h], d - LAG, side="right")]):
+            continue
+        w = 0.5 ** ((d - ref_day[h]) / YEAR) * np.exp(-np.abs(ref_area[h] - area) / 0.2)
+        (e[0], e[2]), e[1] = mean(w, gap[h, 0]), mean(w, gap[h, 1])[0]
+        if len(h := h[ref_key[h] == key]):
+            w = 0.5 ** ((d - ref_day[h]) / (2 * YEAR))
+            (e[3], e[5]), e[4] = mean(w, gap[h, 0]), mean(w, gap[h, 1])[0]
+    v = v[one]
+    by_price, by_m2 = _market(ref, r, rows, day)[:, None], _market(ref, p, rows, day)[:, None]
+    v[:, [0, 3]] = np.exp(v[:, [0, 3]] + by_price + np.log(price.to_numpy(float))[:, None])
+    v[:, [1, 4]] = np.exp(v[:, [1, 4]] + by_m2)
+    return pd.DataFrame(v, columns=names, index=rows.index)
 
 
 # ---- 모델 · 80% 범위

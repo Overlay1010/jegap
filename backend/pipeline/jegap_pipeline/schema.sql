@@ -4,7 +4,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE SCHEMA IF NOT EXISTS serving;
 
 CREATE TABLE IF NOT EXISTS serving.model_version (
-    version        text PRIMARY KEY,          -- YYYY-MM
+    version        text PRIMARY KEY,          -- YYYY-MM, 오피스텔은 YYYY-MM-officetel
     confirmed_month text NOT NULL,            -- 학습 확정월 (m-2)
     train_rows     integer NOT NULL,
     model_file     text NOT NULL,
@@ -12,14 +12,23 @@ CREATE TABLE IF NOT EXISTS serving.model_version (
     note           text
 );
 
+-- 유형(kind) = apartment · officetel. 유형마다 판이 하나씩 공개된다 (2026-12-21)
+ALTER TABLE serving.model_version ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'apartment';
+
 CREATE TABLE IF NOT EXISTS serving.serving_current (
-    id        boolean PRIMARY KEY DEFAULT true CHECK (id),   -- 1행
+    kind      text PRIMARY KEY DEFAULT 'apartment',           -- 유형마다 1행
     version   text NOT NULL REFERENCES serving.model_version,
     base_date date NOT NULL                                   -- 현재 공개 판의 기준일 (금요일 또는 1일)
 );
 
+DO $$ BEGIN   -- 한 줄뿐이던 표(2026-12-20 전) → 그 줄이 아파트 판이 된다
+    IF EXISTS (SELECT FROM information_schema.columns WHERE table_schema = 'serving' AND table_name = 'serving_current' AND column_name = 'id') THEN
+        ALTER TABLE serving.serving_current DROP COLUMN id, ADD COLUMN kind text NOT NULL DEFAULT 'apartment', ADD PRIMARY KEY (kind);
+    END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS serving.complex (
-    complex_id     text PRIMARY KEY,          -- 국토부 단지일련번호
+    complex_id     text PRIMARY KEY,          -- 국토부 단지일련번호, 오피스텔은 {구 코드}-O{지번 · 이름 해시} (apt_core.officetel.building_id)
     name           text NOT NULL,
     gu             text NOT NULL,
     dong           text NOT NULL,
@@ -41,6 +50,7 @@ CREATE TABLE IF NOT EXISTS serving.complex (
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS assigned_school text;      -- 공동통학구역이면 " · "로 두 학교
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS assigned_school_m double precision;
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS school_zone_date date;     -- 학구도 데이터 기준일
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'apartment';
 CREATE INDEX IF NOT EXISTS complex_name_trgm ON serving.complex USING gin (name gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS complex_road_trgm ON serving.complex USING gin (address_road gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS complex_jibun_trgm ON serving.complex USING gin (address_jibun gin_trgm_ops);
@@ -94,6 +104,7 @@ CREATE TABLE IF NOT EXISTS serving.trade (
     registered_date date,
     first_seen    date NOT NULL
 );
+ALTER TABLE serving.trade ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'apartment';
 CREATE INDEX IF NOT EXISTS trade_complex_area ON serving.trade (complex_id, area_m2, contract_date DESC);
 
 CREATE TABLE IF NOT EXISTS serving.region_flow_weekly (

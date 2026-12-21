@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from jegap_pipeline.collect import EXT, PROC, ROOT, WORK, molit, places, stats, supply
+from jegap_pipeline.collect import EXT, PROC, ROOT, WORK, molit, officetel, places, stats, supply
 
 # apt_core.sources.read가 읽는 파일 (공시가격 호 단위 원본 제외 — 커밋된 중간 표를 쓴다). 수집 단계가 바꾸지 않는 것은 저장소 값 그대로
 SEED = [
@@ -44,7 +44,15 @@ MANUAL = [
         "supply_area_seoul.csv",
     ]
 ]
-GLOBS = [EXT / "kosis" / "*.parquet", EXT / "applyhome" / "apt_announcements_seoul_*.parquet", EXT / "kapt" / "kapt_*_seoul_*.parquet"]
+GLOBS = [
+    officetel.DATA / "processed" / "officetel_base_price_seoul_*.parquet",
+    officetel.DATA / "processed" / "officetel_*_raw.parquet",
+    officetel.DATA / "processed" / "officetel_trade_2016_2020.parquet",  # 다시 받지 않는 옛 거래
+    officetel.DATA / "raw" / "geocode.csv",
+    EXT / "kosis" / "*.parquet",
+    EXT / "applyhome" / "apt_announcements_seoul_*.parquet",
+    EXT / "kapt" / "kapt_*_seoul_*.parquet",
+]
 
 
 def seed(snap: Path) -> None:
@@ -60,6 +68,7 @@ def seed(snap: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True, help="판 기준일 (수집 폴더 이름)")
+    ap.add_argument("--kind", choices=["apartment", "officetel"], default="apartment")
     ap.add_argument("--only", nargs="*", help="이 단계만")
     ap.add_argument("--redo", nargs="*", default=[], help="끝난 단계도 다시")
     a = ap.parse_args()
@@ -82,6 +91,12 @@ def main() -> None:
         "stores": lambda: places.stores(snap),
         "workplace": lambda: places.workplace(snap),
     }
+    if a.kind == "officetel":
+        steps = {
+            "officetel_trade": lambda: officetel.collect(snap, "trade", end),
+            "officetel_rent": lambda: officetel.collect(snap, "rent", end),
+            "officetel_geocode": lambda: officetel.geocode(snap),
+        }
     manifest_path = snap / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"day": a.day, "steps": {}}
     for name, fn in steps.items():

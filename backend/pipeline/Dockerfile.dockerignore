@@ -17,6 +17,10 @@
 !data/v2_5year_seoul/processed/edss
 !data/v2_5year_seoul/processed/academy/store_education_2020_2026.parquet
 !data/v2_5year_seoul/processed/supply
+!data/officetel_seoul/processed/officetel_*_raw.parquet
+!data/officetel_seoul/processed/officetel_trade_2016_2020.parquet
+!data/officetel_seoul/processed/officetel_base_price_seoul_*.parquet
+!data/officetel_seoul/raw/geocode.csv
 !data/external/geocode_cache.csv
 !data/external/housing_policy_events_v2.csv
 !data/external/policy_*.csv

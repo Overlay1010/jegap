@@ -7,27 +7,38 @@ import psycopg
 from jegap_pipeline import serving
 from psycopg.rows import dict_row
 
+NONE = pd.DataFrame(columns=["complex_id", "scope", "rank", "similar_id", "distance"])
 
-def _publish(conn, day, trades, **kw):
-    cx = pd.DataFrame([{"complex_id": "11110-1", "name": "가", "gu": "종로구", "dong": "나", "lat": 37.5, "lon": 127.0}])
+
+def _publish(conn, day, trades, cid="11110-1", similar=NONE, common=True, **kw):
+    cx = pd.DataFrame([{"complex_id": cid, "name": "가", "gu": "종로구", "dong": "나", "lat": 37.5, "lon": 127.0}])
     cols = """address_jibun address_road households top_floor built_year station_exit_m elementary_school elementary_m assigned_school assigned_school_m
               school_zone_date dong_code parking_per_household""".split()
     cx[cols] = None
     cx["tags"], cx["rebuild_stage"], cx["main_complex"] = "", "", False
-    fair = pd.DataFrame([{"base_date": day, "complex_id": "11110-1", "area_m2": 84.9, "floor": 3, "fair_price": 100, "range_low": 90, "range_high": 110,
+    fair = pd.DataFrame([{"base_date": day, "complex_id": cid, "area_m2": 84.9, "floor": 3, "fair_price": 100, "range_low": 90, "range_high": 110,
                           "log_lo": -0.1, "log_hi": 0.1, "pred_log": 4.6, "segment_kind": "기존", "segment_band": "b", "segment_flow": "f",
                           "judgeable": True, "reference_reason": "", "last_price": 100, "last_days": 30, "last_floor": 3, "index_change": 0.0,
                           "last_price_adjusted": 100}])  # fmt: skip
-    version = {"version": f"{day:%Y-%m}", "confirmed_month": "2026-10", "train_rows": 1, "model_file": "m", "note": ""}
+    version = {
+        "version": f"{day:%Y-%m}" + ("" if cid == "11110-1" else "-officetel"),
+        "confirmed_month": "2026-10",
+        "train_rows": 1,
+        "model_file": "m",
+        "note": "",
+    }
     return serving.publish(
-        conn, version, day, cx, pd.DataFrame(columns=["complex_id", "scope", "rank", "similar_id", "distance"]), fair, trades,
-        pd.DataFrame(columns=["week", "gu"]), pd.DataFrame(columns=["event_id"]), pd.DataFrame(columns=["name"]),
+        conn, version, day, cx, similar, fair, trades,
+        *([pd.DataFrame(columns=["week", "gu"]), pd.DataFrame(columns=["event_id"]), SCHOOL] if common else [None] * 3),
         pd.DataFrame({"complex_id": [], "pyeong": pd.Series(dtype=int), "supply_m2": []}), **kw,
     )  # fmt: skip
 
 
-def _trades(*keys, seen):
-    return pd.DataFrame([{"trade_key": k, "complex_id": "11110-1", "area_m2": 84.9, "floor": 3, "building": None, "contract_date": date(2026, 11, 1),
+SCHOOL = pd.DataFrame([{"name": "가초", "kind": "초등학교", "lat": 37.5, "lon": 127.0, "year": 2026}])
+
+
+def _trades(*keys, seen, cid="11110-1"):
+    return pd.DataFrame([{"trade_key": k, "complex_id": cid, "area_m2": 84.9, "floor": 3, "building": None, "contract_date": date(2026, 11, 1),
                           "price": 100, "trade_type": "중개거래", "cancelled": False, "cancel_date": None, "registered_date": None, "first_seen": seen}
                          for k in keys])  # fmt: skip
 
@@ -45,6 +56,40 @@ def test_only_recent_editions_are_kept(empty_db):
     days = [r[0] for r in empty_db.execute("SELECT DISTINCT base_date FROM serving.fair_price ORDER BY 1").fetchall()]
     assert days == [date(2026, 11, 6) + timedelta(weeks=i) for i in range(2, serving.KEEP + 2)]
     assert empty_db.execute("SELECT count(*) FROM serving.area_version").fetchone()[0] == serving.KEEP
+
+
+OFFICETEL = "11500-O0a1b2c3d"
+
+
+def _officetel(conn, day, *keys):
+    similar = pd.DataFrame([{"complex_id": OFFICETEL, "scope": "same_gu", "rank": 1, "similar_id": OFFICETEL, "distance": 0.0}])
+    return _publish(conn, day, _trades(*keys, seen=day, cid=OFFICETEL), cid=OFFICETEL, similar=similar, common=False, kind="officetel")
+
+
+def test_publish_keeps_other_kind(empty_db):
+    """오피스텔 판을 써도 아파트 거래 · 비슷한 단지 · 판 · 학교가 남고, 그 반대도 같다."""
+    apt = pd.DataFrame([{"complex_id": "11110-1", "scope": "seoul", "rank": 1, "similar_id": "11110-1", "distance": 0.0}])
+    _publish(empty_db, date(2026, 12, 4), _trades("a", seen=date(2026, 12, 4)), similar=apt)
+    _officetel(empty_db, date(2026, 12, 11), "o1", "o2")
+    _publish(empty_db, date(2026, 12, 18), _trades("a", "b", seen=date(2026, 12, 18)), similar=apt)
+    q = lambda s: empty_db.execute(s).fetchall()  # noqa: E731
+    assert q("SELECT trade_key, kind FROM serving.trade ORDER BY 1") == [("a", "apartment"), ("b", "apartment"), ("o1", "officetel"), ("o2", "officetel")]
+    assert q("SELECT complex_id, scope FROM serving.similar_complex ORDER BY 1") == [("11110-1", "seoul"), (OFFICETEL, "same_gu")]
+    assert q("SELECT kind, version, base_date FROM serving.serving_current ORDER BY 1") == [
+        ("apartment", "2026-12", date(2026, 12, 18)),
+        ("officetel", "2026-12-officetel", date(2026, 12, 11)),
+    ]
+    assert q("SELECT complex_id, kind FROM serving.complex ORDER BY 1") == [("11110-1", "apartment"), (OFFICETEL, "officetel")]
+    assert q("SELECT name FROM serving.school") == [("가초",)]
+
+
+def test_editions_are_kept_per_kind(empty_db):
+    """오래된 판은 유형마다 따로 센다 — 오피스텔을 쓰다가 아파트의 되돌릴 판이 지워지면 안 된다."""
+    _publish(empty_db, date(2026, 11, 6), _trades("a", seen=date(2026, 11, 6)))
+    for i in range(1, serving.KEEP + 2):
+        _officetel(empty_db, date(2026, 11, 6) + timedelta(weeks=i), "o")
+    n = dict(empty_db.execute("SELECT v.kind, count(*) FROM serving.fair_price JOIN serving.model_version v USING (version) GROUP BY 1").fetchall())
+    assert n == {"apartment": 1, "officetel": serving.KEEP}
 
 
 def test_readers_are_not_blocked_while_publishing(empty_db, monkeypatch):

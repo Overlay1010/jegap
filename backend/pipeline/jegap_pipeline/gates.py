@@ -37,14 +37,15 @@ def prices(old: pd.DataFrame, new: pd.DataFrame) -> None:
         raise Stop(f"전 판 대비 예상 가격 변화 가운데 값 {move:+.1%} (기준 ±{PRICE_MOVE:.0%}, 겹치는 {len(m):,}행)")
 
 
-def check(conn: psycopg.Connection, new_trades: pd.DataFrame, fair: pd.DataFrame) -> None:
-    """지금 서비스 중인 판과 맞댄다. 아직 판이 없으면(첫 설치) 넘어간다."""
+def check(conn: psycopg.Connection, new_trades: pd.DataFrame, fair: pd.DataFrame, kind: str = "apartment") -> None:
+    """지금 서비스 중인 같은 유형의 판과 맞댄다. 아직 판이 없으면(첫 설치) 넘어간다."""
     if conn.execute("SELECT to_regclass('serving.serving_current')").fetchone()[0] is None:
         return
-    read = lambda q: pd.DataFrame(conn.execute(q).fetchall(), columns=["complex_id", "a", "b", "c"])  # noqa: E731
-    old = read("""SELECT complex_id, area_m2::float8, floor, fair_price FROM serving.fair_price JOIN serving.serving_current USING (version, base_date)""")
+    read = lambda q: pd.DataFrame(conn.execute(q, (kind,)).fetchall(), columns=["complex_id", "a", "b", "c"])  # noqa: E731
+    old = read("""SELECT complex_id, area_m2::float8, floor, fair_price FROM serving.fair_price JOIN serving.serving_current c USING (version, base_date)
+                  WHERE c.kind = %s""")
     if old.empty:
         return
     prices(old.set_axis(["complex_id", "area_m2", "floor", "fair_price"], axis=1), fair.astype({"area_m2": float}))
-    t = read("SELECT complex_id, contract_date, 0, 0 FROM serving.trade")
+    t = read("SELECT complex_id, contract_date, 0, 0 FROM serving.trade WHERE kind = %s")
     trades(bundles(t["complex_id"], t["a"]), bundles(new_trades["complex_id"], new_trades["contract_date"]))

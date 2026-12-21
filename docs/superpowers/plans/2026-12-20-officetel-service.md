@@ -88,9 +88,9 @@
 
 **Interfaces — Produces:** `collect(snap, kind: "trade" | "rent", end) -> failed`, `assemble(snap, kind, end)`, `geocode(snap)`. 파일 자리는 저장소와 같은 `data/officetel_seoul/...`
 
-- [ ] **Step 1: 실패 테스트** — `test_officetel_assemble_matches_repo`: 저장소의 구 × 월 CSV를 합치면 커밋된 `officetel_trade_raw.parquet`과 같다. `test_empty_month_is_kept`: 거래 0건 달도 '받음'으로 남는다. `test_forget_weekly_drops_officetel_trades`
-- [ ] **Step 2:** FAIL → **Step 3:** `molit.fetch_month`와 `places._kakao`를 그대로 쓰고 노트북 01의 저장 규칙을 옮긴다. 시작 2021-01. 새 건물만 좌표를 찾는다 → **Step 4:** PASS
-- [ ] **Step 5: 실제 한 달 확인** — `collect --only officetel_trade`를 구 1곳 · 최근 2개월만 돌려 행 수 확인(무료 API). 하루 호출 한도와 걸린 시간을 적는다. 기준시가 파일은 사람이 1년에 한 번(3월) 받아 커밋한다 — 할 일을 v4-design에 날짜와 함께 남긴다
+- [x] **Step 1: 실패 테스트** — `test_officetel_assemble_matches_repo`: 저장소의 구 × 월 CSV를 합치면 커밋된 `officetel_trade_raw.parquet`과 같다. `test_empty_month_is_kept`: 거래 0건 달도 '받음'으로 남는다. `test_forget_weekly_drops_officetel_trades`
+- [x] **Step 2:** FAIL → **Step 3:** `molit.fetch_month`와 `places._kakao`를 그대로 쓰고 노트북 01의 저장 규칙을 옮긴다. 시작 2021-01. 새 건물만 좌표를 찾는다 → **Step 4:** PASS
+- [x] **Step 5: 실제 한 달 확인** — `collect --only officetel_trade`를 구 1곳 · 최근 2개월만 돌려 행 수 확인(무료 API). 하루 호출 한도와 걸린 시간을 적는다. 기준시가 파일은 사람이 1년에 한 번(3월) 받아 커밋한다 — 할 일을 v4-design에 날짜와 함께 남긴다
 
 ### Task 4: DB — 유형마다 판 하나
 
@@ -101,9 +101,9 @@
 - `publish(..., kind: str = "apartment")`: `flow` · `events` · `schools`는 `None`이면 그 표를 건드리지 않는다. 오피스텔 판 이름 = `2026-12-officetel`
 - `gates.check(conn, trades, fair, kind)`, `refresh.served(kind)`
 
-- [ ] **Step 1: 실패 테스트** — `test_publish_keeps_other_kind`: 아파트 → 오피스텔 → 아파트 순으로 쓴 뒤 두 유형의 거래 · 비슷한 단지 · 판이 모두 남고, 아파트 흐름 · 학교 표가 그대로. `test_editions_are_kept_per_kind`: 유형마다 `KEEP`개. `test_old_database_is_upgraded`: `id` 열이 있는 옛 DB에 적용해도 지금 판이 그대로 읽힌다
-- [ ] **Step 2:** FAIL → **Step 3:** `DELETE`(거래 · 비슷한 단지 · 오래된 판 정리 두 표) 네 곳에 유형 조건을 넣는다 → **Step 4:** PASS
-- [ ] **Step 5:** 되돌리는 법을 v4-design에 적는다: 옛 API로 돌아갈 때는 `serving_current`에서 오피스텔 줄을 지운다(옛 코드는 한 줄만 있다고 본다)
+- [x] **Step 1: 실패 테스트** — `test_publish_keeps_other_kind`: 아파트 → 오피스텔 → 아파트 순으로 쓴 뒤 두 유형의 거래 · 비슷한 단지 · 판이 모두 남고, 아파트 흐름 · 학교 표가 그대로. `test_editions_are_kept_per_kind`: 유형마다 `KEEP`개. `test_old_database_is_upgraded`: `id` 열이 있는 옛 DB에 적용해도 지금 판이 그대로 읽힌다
+- [x] **Step 2:** FAIL → **Step 3:** `DELETE`(거래 · 비슷한 단지 · 오래된 판 정리 두 표) 네 곳에 유형 조건을 넣는다 → **Step 4:** PASS
+- [x] **Step 5:** 되돌리는 법을 v4-design에 적는다: 옛 API로 돌아갈 때는 `serving_current`에서 오피스텔 줄을 지운다(옛 코드는 한 줄만 있다고 본다)
 
 ### Task 5: 판 만들기와 매주 갱신
 
@@ -113,9 +113,11 @@
 
 `fair_price`의 설명 칸: `last_price` = 직전 거래의 실제 금액, `last_price_adjusted` = 같은 값, `index_change` = NULL(오피스텔은 지수 보정을 하지 않는다). `households` = 기준시가의 호수, 도로명 · 학교 · 주차 · 재건축은 비운다.
 
-- [ ] **Step 1: 실패 테스트** — `test_floors_follow_base_price`: 상가뿐인 1 ~ 2층은 안 나오고, 거래된 층은 기준시가에 없어도 나온다. `test_judgeable_is_one_year`: 365일은 비교함, 366일은 안 함, 1년 안 거래가 직거래뿐이면 안 하고 오피스텔 문구가 나온다. `test_officetel_failure_keeps_apartment_edition`: 오피스텔 단계가 실패하면 알림 한 줄, 아파트 판은 새 날짜, 종료 코드 1(다시 실행하면 오피스텔만 이어서). `test_officetel_runs_when_only_apartment_is_current`
-- [ ] **Step 2:** FAIL → **Step 3: 구현** → **Step 4:** PASS
-- [ ] **Step 5: 실제 판** — 저장소 자료로 2026-12-18 판을 만들어 건물 수 · 행 수 · 비교 가능 비율 · 걸린 시간 · 최대 메모리를 적는다. 오피스텔은 아파트와 다른 프로세스로 돌아 최대 메모리가 더해지지 않는다(한도 4.5GiB, 아파트 실측 3.89GiB)
+- [x] **Step 1: 실패 테스트** — `test_floors_follow_base_price`: 상가뿐인 1 ~ 2층은 안 나오고, 거래된 층은 기준시가에 없어도 나온다. `test_judgeable_is_one_year`: 365일은 비교함, 366일은 안 함, 1년 안 거래가 직거래뿐이면 안 하고 오피스텔 문구가 나온다. `test_officetel_failure_keeps_apartment_edition`: 오피스텔 단계가 실패하면 알림 한 줄, 아파트 판은 새 날짜, 종료 코드 1(다시 실행하면 오피스텔만 이어서). `test_officetel_runs_when_only_apartment_is_current`
+- [x] **Step 2:** FAIL → **Step 3: 구현** → **Step 4:** PASS
+- [x] **Step 5: 실제 판** — 저장소 자료로 2026-12-18 판을 만들어 건물 수 · 행 수 · 비교 가능 비율 · 걸린 시간 · 최대 메모리를 적는다. 오피스텔은 아파트와 다른 프로세스로 돌아 최대 메모리가 더해지지 않는다(한도 4.5GiB, 아파트 실측 3.89GiB)
+
+**결과 (Task 3 ~ 5, 2026-12-21):** 실제 판은 v4-design 1-6. 계획과 달라진 것 — ① 수집은 `--kind officetel`로 따로 부른다(아파트 공개를 기다리게 하지 않으려고) ② `trade` · `model_version`에도 `kind`(단지 표에 없는 옛 거래까지 정확히 지우고, 오래된 판을 유형마다 세려고) ③ `refresh --only <유형>`(검사에 걸린 유형만 `--force`하려고) ④ 이름이 `(2-3)`처럼 지번뿐인 건물은 "등촌동 2-3"으로 보여 준다 ⑤ 이름으로 찾은 좌표는 그 법정동 안일 때만
 
 ### Task 6: 분석 API
 

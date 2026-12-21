@@ -1,4 +1,6 @@
-"""오피스텔 계산(apt_core.officetel) ↔ 노트북 officetel/04 · 05 · 06 산출물 (notebook/officetel/experiments/o7_expected.py가 만든 표본)."""
+"""오피스텔 계산(apt_core.officetel) ↔ 노트북 실험 산출물 (notebook/officetel/experiments/o9_expected.py · 비슷한 건물은 o7_expected.py가 만든 표본)."""
+
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
@@ -45,10 +47,10 @@ def same_rows(src, e):
     assert (t["계약일"].to_numpy() == e["계약일"].to_numpy()).all() and (t["거래금액"].to_numpy() == e["거래금액"].to_numpy()).all()
 
 
-# ---- 1. 입력 28개
+# ---- 1. 입력 34개
 def test_features_match_notebook(src, feat, expected):
     same_rows(src, expected)
-    assert len(of.COLS) == 28
+    assert len(of.COLS) == 34
     for c in [c for c in of.COLS if c != "구c"]:
         a, b = feat.loc[expected.index, c].to_numpy(float), expected[c].to_numpy(float)
         ok = np.isclose(a, b, rtol=1e-12, atol=1e-12, equal_nan=True)
@@ -56,8 +58,8 @@ def test_features_match_notebook(src, feat, expected):
     assert (feat.loc[expected.index, "구c"].astype(str) == expected["구"]).all()
 
 
-def tiny(trades, rents=(), price=None):
-    """건물 하나짜리 작은 자료. trades = (계약일, 면적, 층, 금액, 거래유형)."""
+def tiny(trades, rents=(), price=None, past=0):
+    """건물 하나짜리 작은 자료. trades = (계약일, 면적, 층, 금액, 거래유형). 앞의 past건은 2016 ~ 2020 거래 쪽으로 뗀다."""
     base = {"구": "강서구", "법정동코드": "1150010500", "번지": "0001", "호": "0000", "위도": 37.5, "경도": 126.8, "준공": 2015.0}
     t = pd.DataFrame(trades, columns=["계약일", "면적", "층", "거래금액", "거래유형"]).assign(건물="11500-O1", **base)
     t["계약일"], t["면적키"], t["㎡당"] = pd.to_datetime(t["계약일"]), t["면적"].round(), t["거래금액"] / t["면적"]
@@ -65,7 +67,8 @@ def tiny(trades, rents=(), price=None):
     r["계약일"], r["면적키"] = pd.to_datetime(r["계약일"]), r["면적"].astype(float).round()
     price = pd.DataFrame(price or [], columns=["연도", "층", "면적키", "고시㎡당"]).astype(float).assign(법정동코드="1150010500", 번지="0001", 호="0000")
     levels = of.price_levels(price)
-    return {"trades": t.assign(**{"기준시가㎡당": of.base_price(t, levels, t["계약일"])}), "rents": r, "levels": levels}
+    t["기준시가㎡당"] = of.base_price(t, levels, t["계약일"])
+    return {"trades": t.iloc[past:].reset_index(drop=True), "past": t.iloc[:past], "rents": r, "levels": levels}
 
 
 def ask(src, day, **kw):
@@ -79,6 +82,36 @@ def test_reporting_lag():
     assert ask(s, "2026-03-30")["직전가"] == 10000  # 29일 전 거래는 아직 안 씀
     after = ask(s, "2026-03-31")
     assert (after["직전가"], after["직전경과일"], after["같은면적1년건수"]) == (12000, 30, 2)
+
+
+def with_market(own, levels, past=0):
+    """own = 우리 건물 거래. levels = {날짜: 그 무렵 같은 구 다른 건물의 ㎡당 가격} — 구 시세는 그날 30 ~ 120일 전 거래 5건부터 나온다."""
+    other = [(str(date.fromisoformat(d) - timedelta(days=40 + i)), 60.0, 3, 60 * v, "중개거래") for d, v in levels.items() for i in range(6)]
+    s = tiny(sorted([*own, *other]), price=[(2019, 3, 20, 100.0)], past=past)
+    for k in ("past", "trades"):
+        s[k] = s[k].assign(건물=np.where(s[k]["면적"] == 60, "11500-O2", "11500-O1"))
+    return s
+
+
+def test_old_trades_are_remembered():
+    """1년 넘은 같은 건물 거래와 2016 ~ 2020 거래도 쓴다 — 오래될수록 · 면적이 다를수록 약하게 (2026-12-21)."""
+    own = [("2019-06-01", 20.0, 3, 9000, "빈칸"), ("2024-01-01", 20.0, 3, 10000, "중개거래"), ("2024-01-01", 40.0, 3, 40000, "중개거래")]
+    s = with_market(own, {"2019-06-01": 200, "2024-01-01": 200, "2022-01-01": 200, "2026-01-01": 200}, past=7)  # 2019년 7건
+    me = dict(건물="11500-O1", 면적=20.0, 면적키=20.0)
+    x = ask(s, "2026-01-01", **me)
+    assert x["직전가"] == 10000 and x["건물365건수"] == 0  # 1년 안에는 없지만
+    assert x["긴건물_무게"] == pytest.approx(0.5 ** (731 / 365) * (1 + np.exp(-np.log(2) / 0.2)) + 0.5 ** (2406 / 365))
+    assert x["긴면적_무게"] == pytest.approx(0.5 ** (731 / 730) + 0.5 ** (2406 / 730))
+    assert 450 < x["긴면적_㎡당"] < 500  # 2019년 450과 2024년 500 사이
+    assert ask(s, "2022-01-01", **me)["직전가"] == 9000  # 2019년 거래
+
+
+def test_history_follows_market_level():
+    """옛 거래는 그때 구 시세와의 차이만 빌려 온다: 구 전체가 두 배가 되면 추정도 두 배."""
+    s = with_market([("2022-01-01", 20.0, 3, 6000, "중개거래")], {"2022-01-01": 200, "2026-01-01": 400})
+    x = ask(s, "2026-01-01", 건물="11500-O1", 면적=20.0, 면적키=20.0)
+    assert x["긴면적_㎡당"] == x["긴건물_㎡당"] == pytest.approx(600)  # 300 × 400 / 200
+    assert x["긴면적_기준시가"] == pytest.approx(600)  # 기준시가 100의 3배 × 400 / 200
 
 
 def test_base_price_falls_back_to_last_year():
@@ -146,10 +179,10 @@ def test_band_matches_notebook(june, oof, expected):
 
 
 def test_model_uses_only_confirmed_months(src, feat):
-    """6월 모델은 4월 말까지의 거래로 배운다 (신고 기한) · 직거래 · 2021-07 전 거래는 배우지 않는다."""
+    """6월 모델은 4월 말까지의 거래로 배운다 (신고 기한) · 직거래 · 2021년 전 거래는 배우지 않는다 (참고만 한다)."""
     use = of.training_rows(src["trades"], pd.Period("2026-06"))
     t = src["trades"][use]
-    assert (t["계약일"].min(), t["계약일"].max()) == (pd.Timestamp("2021-07-01"), pd.Timestamp("2026-04-30"))
+    assert (t["계약일"].min(), t["계약일"].max()) == (pd.Timestamp("2021-01-01"), pd.Timestamp("2026-04-30"))
     assert not t["거래유형"].eq("직거래").any()
 
 
