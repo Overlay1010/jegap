@@ -1,0 +1,24 @@
+# 매주 목요일 오전 9시쯤(한국 시간) 정부 · 서울시 보도자료에서 부동산 정책을 골라 디스코드로. 금요일 판을 만들기 전에 정책표를 고칠 수 있게 (v4-design 2-2)
+name: policy-watch
+
+on:
+  schedule:
+    - cron: "7 0 * * 4"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.1
+      - name: 보도자료를 읽고 디스코드로 알림
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: uv run --no-project --with requests python backend/pipeline/jegap_pipeline/policy_watch.py
