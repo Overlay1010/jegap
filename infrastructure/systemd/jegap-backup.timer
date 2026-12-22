@@ -1,0 +1,8 @@
+[Unit]
+Description=매일 04:00 KST 백업
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Seoul
+# 서버가 꺼져 있어 놓쳤으면 켜질 때 한 번
+Persistent=true
+[Install]
+WantedBy=timers.target

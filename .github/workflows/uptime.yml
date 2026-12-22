@@ -1,0 +1,41 @@
+# 1시간마다 데모가 살아 있는지 보고, 아니면 디스코드로. 집값이 8일 넘게 안 바뀌었으면(매주 금요일 갱신이 멈춤) 하루 한 번 알린다. 저장소 변수 DEMO_URL이 비어 있으면 쉰다 (서버를 일부러 끌 때 비운다)
+name: uptime
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: vars.DEMO_URL != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 화면 · 데이터가 나오는지 (몇 분 끊긴 것은 넘어간다)
+        env:
+          URL: ${{ vars.DEMO_URL }}
+        run: |
+          for path in / /api/meta; do
+            curl -fsS -m 10 --retry 5 --retry-delay 20 --retry-all-errors -o /dev/null "$URL$path"
+          done
+      - name: 집값이 매주 갱신되는지 (한국 시간 오전 10시대에만)
+        env:
+          URL: ${{ vars.DEMO_URL }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          [ "$(date -u +%H)" = 01 ] || exit 0
+          day=$(curl -fsS -m 10 "$URL/api/meta" | jq -r .base_date)
+          [ $(( ($(date +%s) - $(date -d "$day" +%s)) / 86400 )) -le 8 ] || bash infrastructure/scripts/alert.sh "제값 집값이 $day 판에서 멈춰 있습니다 — 서버에서 kubectl -n jegap get jobs 를 보세요."
+      - name: 디스코드로 알림
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MSG: "제값 데모가 열리지 않습니다: ${{ vars.DEMO_URL }} — ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        run: bash infrastructure/scripts/alert.sh "$MSG"

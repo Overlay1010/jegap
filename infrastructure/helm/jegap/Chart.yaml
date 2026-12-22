@@ -1,0 +1,5 @@
+apiVersion: v2
+name: jegap
+description: JeGap 데모 — Postgres · analysis · ai · web (docs/v4-design.md 5장)
+type: application
+version: 0.1.0

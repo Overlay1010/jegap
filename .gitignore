@@ -42,8 +42,50 @@ notebook/v2_5year_notebook/model/regression/v2_experiments/nb_feat.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/nb_neighbors.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/unit_feat.parquet
 notebook/v2_5year_notebook/model/regression/v2_experiments/resid_feat.parquet
+notebook/v2_5year_notebook/model/regression/v2_experiments/land_feat.parquet
 
 # K-apt API 원본 응답 (단지별 JSON 3,415개, 05c_collect_kapt.py 재개용 캐시) — 합친 parquet만 커밋
 data/external/kapt/raw/
 # 학구도 SHP 원본 (공공데이터포털 한국교육시설안전원 15159262~, 약 58MB) — 연계정보 CSV만 커밋
 data/external/schoolzone/*.zip
+
+# 손으로 적은 매물 호가 표본 원본 (캡처 · 표) — 저장소에 올리지 않음, 통계 결과만 커밋 (docs/asking-price-check.md)
+data/private/
+.claude/
+# 현재 목록만 주는 원천의 월 스냅숏 (07_snapshot_monthly.py, v4-design 5-10) — 용량이 커서 저장소에 올리지 않음
+data/snapshots/
+
+# Python 빌드 · 캐시 부산물
+__pycache__/
+*.egg-info/
+
+# uv 작업공간 가상환경 · ruff 캐시
+.venv/
+.ruff_cache/
+
+# ② 수집 폴더 (API 원본 · 판 입력, 날짜별) — 서버는 작업용 PVC, 개발 PC는 여기
+work/
+
+# 브레인스토밍 시안 (로컬)
+.superpowers/
+
+# 웹 빌드 때 data/external/boundary에서 복사 (copy-boundary.mjs)
+frontend/web/public/boundary/
+
+# Playwright 결과
+frontend/web/test-results/
+frontend/web/playwright-report/
+
+# README GIF 중간 프레임 (frontend/web/scripts/readme-shots.mjs)
+docs/images/frames/
+
+# 배포 (2026-12-15): 서버용 비밀값 · Terraform 상태(비밀값이 들어갈 수 있음) · DB 내보낸 파일
+.env.*
+*.tfstate*
+*.tfvars
+!*.tfvars.example
+.terraform/
+*.dump
+
+# 위치 자료 원본 (지하철 승하차 · 상권 매출 · 세대원수 파일, 다시 받을 수 있음) — 정리한 표만 커밋
+data/external/location/raw/

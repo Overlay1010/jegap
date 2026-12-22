@@ -1,0 +1,43 @@
+# 공통 값. 환경마다 다른 것은 values-local.yaml · values-prod.yaml
+image:
+  prefix: ghcr.io/overlay1010/jegap-
+  tag: ""          # 반드시 넘긴다 (git SHA). latest를 쓰지 않는다
+  pullPolicy: IfNotPresent
+host: ""           # 비우면 모든 주소 (PC 예행)
+secretsRev: ""     # 비밀값의 판 번호 — 바뀌면 파드가 다시 뜬다 (deploy.sh가 넘김)
+tls:
+  issuer: ""       # cert-manager ClusterIssuer 이름. 비우면 http만, 있으면 http를 https로 보낸다
+rateLimit:         # IP별, /api만. 화면 파일은 안 건다 — 첫 방문에 33개를 받고, 통신사 IP 하나를 여러 사람이 함께 쓴다
+  perMinute: 500   # 빠른 정상 사용(5초마다 단지 하나) 분당 약 100번의 5배. 0이면 끔 (부하 시험 때)
+  burst: 200
+postgres:
+  image: postgres:17.12   # = infrastructure/compose.yaml
+  storage: 10Gi
+  sharedBuffers: 256MB    # 서빙 DB를 메모리에 올려 둔다 (5-1)
+  memory: 1Gi
+refresh:           # 집값 자동 갱신 (매주 금요일 · 매달 1일)
+  suspend: false
+  # 없으면 수집이 실패하고 디스코드로 알린다 (지금 판은 그대로)
+  secrets: [DATA_GO_KR_API_KEY, MOLIT_RENT_API_KEY, KSKILL_BOK_ECOS_API_KEY, KSKILL_KOSIS_API_KEY, RONE_API_KEY, SEOUL_API_KEY, KAKAO_REST_API_KEY, DISCORD_WEBHOOK_URL]
+apps:
+  analysis:
+    port: 8000
+    path: /api
+    ready: { httpGet: { path: /api/meta, port: 8000 } }   # 공개된 판이 있어야 준비된 것
+    memory: 384Mi
+    secrets: [JEGAP_API_DB]
+    optionalSecrets: [DISCORD_WEBHOOK_URL]   # 앱 오류 알림
+  ai:
+    port: 8001
+    path: /api/ai
+    ready: { tcpSocket: { port: 8001 } }
+    memory: 384Mi
+    env: { JEGAP_ANALYSIS_URL: "http://analysis:8000" }
+    secrets: [JEGAP_AI_DB, JEGAP_AI_IP_SALT]
+    # 없으면 그 기능만 안내 문구로 바뀐다 (신혼부부 답 · 통근 · 추적)
+    optionalSecrets: [ANTHROPIC_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, KAKAO_REST_API_KEY, ODSAY_API_KEY, DISCORD_WEBHOOK_URL]
+  web:
+    port: 8080
+    path: /
+    ready: { httpGet: { path: /, port: 8080 } }
+    memory: 64Mi

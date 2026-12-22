@@ -1,0 +1,11 @@
+{
+ "place_name": "판교역 신분당선",
+ "address": "경기 성남시 분당구 백현동 19-2",
+ "minutes": 42,
+ "transfers": 1,
+ "walk_minutes": 9,
+ "lines": [
+  "수도권 8호선",
+  "신분당선"
+ ]
+}

@@ -1,0 +1,7 @@
+# Python 검사 · 정렬 (CI 보강 2026-12-03). 규칙은 SKN34 저장소와 같은 E · F · I · B, 줄 길이는 이 저장소 코드에 맞춰 160
+line-length = 160
+target-version = "py313"
+extend-exclude = ["notebook", "apart_venv"]
+
+[lint]
+select = ["E", "F", "I", "B"]

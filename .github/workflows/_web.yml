@@ -1,0 +1,31 @@
+# 재사용 workflow: 웹 lint · 단위 테스트 · 빌드 (SKN34 저장소 _web.yml과 같은 순서)
+# 브라우저 화면 테스트(Playwright): 녹화한 API 응답 · 가짜 지도 타일로 돈다 — DB · 키 없음 (docs/web-design.md 7)
+name: _web
+
+on:
+  workflow_call:
+    inputs:
+      app-path:
+        required: true
+        type: string
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ${{ inputs.app-path }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.21.0"   # 개발 PC와 같은 버전 (테스트가 Node의 TypeScript 실행 기능을 씀)
+          cache: npm
+          cache-dependency-path: ${{ inputs.app-path }}/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
