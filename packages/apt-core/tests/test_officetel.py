@@ -144,17 +144,39 @@ def test_building_ids_are_unique(src):
 
 # ---- 2. 모델 · 80% 범위
 def close(a, b):
-    """Windows(표본을 만든 곳)는 사실상 완전 일치. 다른 플랫폼은 수학 함수의 마지막 자리가 달라 나무가 조금 갈릴 수 있다."""
+    """Windows(표본을 만든 곳)에서는 노트북과 완전히 같아야 한다."""
     d = np.abs(np.asarray(a, float) - np.asarray(b, float))
     print(f"최대 |Δlog| = {d.max():.3e}, 평균 {d.mean():.3e}")
-    assert d.max() <= 1e-9 if REFERENCE_PLATFORM else d.mean() <= 1e-3
+    assert d.max() <= 1e-9
+
+
+# 다른 CPU(CI x86 · arm64, 배포 서버 arm64)에서는 다시 학습한 나무가 seed를 바꾼 만큼 갈린다 (2026-12-22): 자료 · 코드 · 입력(1e-12 안)은 같고
+# 입력 · 정답에 마지막 자리 차이를 넣어도 예측은 그대로인데, CI x86은 기계에 따라 같기도 다르기도 했고 arm64는 매번 같은 만큼 달랐다
+# (어느 계산에서 갈리는지는 확인 안 함).
+# 그래서 거기서는 같은 값 대신 같은 정확도를 본다. seed 0 ~ 4 (Windows): 6월 오차율 5.41 ~ 5.47% (노트북 5.46%), 예측 평균 |Δlog| 0.82 ~ 0.86%,
+# 80% 범위 포함률 86.6 ~ 87.4% (노트북 86.6%) · 폭 평균 0.2455 ~ 0.2500. CI 차이(예측 평균 0.3 ~ 0.5%, 범위 0.3 ~ 0.7%)는 그 안이다.
+MAPE_GAP, MEAN_GAP, COVER_GAP, WIDTH_REL = 0.002, 0.02, 0.03, 0.05
+
+
+def mape(p, rows):
+    return np.mean(np.abs(np.exp(np.asarray(p, float) - np.log(rows["㎡당"].to_numpy(float))) - 1))
+
+
+def cover(p, lo, hi, rows):
+    r = np.log(rows["㎡당"].to_numpy(float)) - np.asarray(p, float)
+    return np.mean((r >= np.asarray(lo, float)) & (r <= np.asarray(hi, float)))
 
 
 def test_prediction_matches_notebook(june, expected):
-    booster, _, x = june
+    booster, rows, x = june
     e = expected[expected["p"].notna()]
     assert x.index.equals(e.index) and len(e) == 724
-    close(of.predict_log(booster, x), e["p"])
+    p = of.predict_log(booster, x)
+    if REFERENCE_PLATFORM:
+        return close(p, e["p"])
+    got, want, gap = mape(p, rows), mape(e["p"], rows), np.abs(p - e["p"].to_numpy()).mean()
+    print(f"다른 CPU: 6월 오차율 {got:.3%} (노트북 {want:.3%}), 예측 평균 |Δlog| {gap:.3e}")
+    assert abs(got - want) <= MAPE_GAP and gap <= MEAN_GAP
 
 
 def test_prediction_does_not_depend_on_threads(src, feat, monkeypatch):
@@ -169,13 +191,19 @@ def test_prediction_does_not_depend_on_threads(src, feat, monkeypatch):
 
 
 def test_band_matches_notebook(june, oof, expected):
-    _, rows, x = june
+    booster, rows, x = june
     e = expected[expected["p"].notna()]
     seg = of.segment(rows, x, oof)
-    assert (seg == e[["직전", "흐름"]]).mean().min() == 1 if REFERENCE_PLATFORM else (seg == e[["직전", "흐름"]]).mean().min() > 0.99
     b = of.band(seg, oof, pd.Period("2026-06"))
-    close(b["lo"], e["lo"])
-    close(b["hi"], e["hi"])
+    if REFERENCE_PLATFORM:
+        assert (seg == e[["직전", "흐름"]]).mean().min() == 1
+        close(b["lo"], e["lo"])
+        return close(b["hi"], e["hi"])
+    p = of.predict_log(booster, x)  # 흐름 구간은 지난 잔차로 정해져 모델이 바뀌면 같이 바뀐다
+    got, want = cover(p, b["lo"], b["hi"], rows), cover(e["p"], e["lo"], e["hi"], rows)
+    w, w0 = (b["hi"] - b["lo"]).mean(), (e["hi"] - e["lo"]).mean()
+    print(f"다른 CPU: 범위 포함률 {got:.2%} (노트북 {want:.2%}), 폭 평균 {w:.4f} (노트북 {w0:.4f}), 구간 일치 {(seg == e[['직전', '흐름']]).mean().min():.1%}")
+    assert abs(got - want) <= COVER_GAP and abs(w / w0 - 1) <= WIDTH_REL
 
 
 def test_model_uses_only_confirmed_months(src, feat):
