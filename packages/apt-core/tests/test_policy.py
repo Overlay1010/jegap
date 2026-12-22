@@ -146,8 +146,9 @@ def test_zone_link_check_catches_mistakes(inputs):
     assert any(p.startswith("P156: 대상 구 중") for p in check(gu=g[~(g["start_event_id"].eq("P156") & g["자치구"].eq("강서구"))]))
     # ⑤ '연장'인데 이어 줄 구간이 없음
     assert any(p.startswith("P050: '연장'") for p in check(dong=d[~d["start_event_id"].eq("P033")]))
-    # ⑥ 만료됐는데 열려 있음: 2026-12-31 만료 서울 전역 · 강남3구 · 용산 아파트 토허 → 2027-01-02에 25개 구 모두
-    late = [p for p in check(as_of="2027-01-02") if "토허구역_구전역" in p]
+    # ⑥ 만료됐는데 열려 있음: 2027-06-30 만료 서울 전역 토허(P215) → 2027-07-01에 25개 구 모두
+    assert not any("토허구역_구전역" in p for p in check(as_of="2027-06-30"))
+    late = [p for p in check(as_of="2027-07-01") if "토허구역_구전역" in p]
     assert len(late) == 25
 
 
