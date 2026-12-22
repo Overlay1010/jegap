@@ -5,7 +5,7 @@ import { api } from './api.ts'
 import { T } from './copy.ts'
 import { cameInApp, go, Status, useLoad } from './load.tsx'
 import MapView, { type Focus } from './map/MapView.tsx'
-import { href, parse, type Route } from './route.ts'
+import { href, parse, type HouseType, type Route } from './route.ts'
 import ComplexPanel from './screens/ComplexPanel.tsx'
 import Home from './screens/Home.tsx'
 import { Privacy, RegionPanel, SchoolPanel, useSchool } from './screens/ListPanel.tsx'
@@ -27,7 +27,14 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(() => initialTheme(localStorage.getItem(THEME_KEY), window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false))
   useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   const toggle = () => { const t = theme === 'dark' ? 'light' : 'dark'; localStorage.setItem(THEME_KEY, t); setTheme(t) }
-  const map = useLoad(() => api.map(), [])
+  // 지도 유형: 첫 화면 · 지역은 주소대로, 건물은 그 건물의 유형, 학교는 아파트 (학구도는 아파트만)
+  const [cxType, setCxType] = useState<HouseType | null>(null)
+  const type: HouseType = route.kind === 'home' || route.kind === 'region' ? (route.type ?? 'apartment') : route.kind === 'complex' ? (cxType ?? 'apartment') : 'apartment'
+  const map = useLoad(() => api.map(type), [type])
+  const pick = (t: HouseType) => {
+    const typed = t === 'officetel' ? { type: t } : {}
+    go(href(route.kind === 'region' ? { kind: 'region', gu: route.gu, dong: route.dong, ...typed } : { kind: 'home', ...typed }))
+  }
   const [hover, setHover] = useState<string | null>(null)
   const [moved, setMoved] = useState(false)   // 첫 화면에서 사용자가 지도를 끌면 카드를 접는다
   const [home, setHome] = useState(0)   // 로고를 누를 때마다 +1 → 지도를 서울 전체로 (이미 첫 화면이면 주소가 안 바뀌어서)
@@ -61,13 +68,16 @@ export default function App() {
             </svg>
             {T.brand}
           </a>
-          {map.data && <span className="muted">{T.topScope(map.data.base_date)}</span>}
+          <div className="kinds" role="group" aria-label={T.kindToggle}>
+            {(['apartment', 'officetel'] as const).map((t) => <button key={t} aria-pressed={t === type} onClick={() => t !== type && pick(t)}>{T.kinds[t]}</button>)}
+          </div>
+          {map.data && <span className="muted">{T.topScope(map.data.base_date, map.data.kind)}</span>}
           <button className="theme" onClick={toggle} aria-label={T.themeToggle} aria-pressed={theme === 'dark'}>{theme === 'dark' ? T.themeLight : T.themeDark}</button>
         </header>
         {route.kind === 'home' && <Home data={map.data} collapsed={moved} />}
         {map.data && route.kind === 'region' && <RegionPanel data={map.data} gu={route.gu} dong={route.dong} onHover={setHover} />}
         {map.data && route.kind === 'school' && <SchoolPanel data={map.data} name={route.name} s={school} onHover={setHover} />}
-        {route.kind === 'complex' && <ComplexPanel key={route.id} id={route.id} area={route.area} floor={route.floor} onClose={close} />}
+        {route.kind === 'complex' && <ComplexPanel key={route.id} id={route.id} area={route.area} floor={route.floor} onClose={close} onKind={setCxType} />}
         {map.error && <div className="map-error"><Status error reload={map.reload} /></div>}
         {/* 지도는 DOM 맨 뒤 — Tab이 말풍선 수십 개보다 검색 · 목록 · 패널에 먼저 닿게 (화면에서는 absolute로 뒤에 깔림) */}
         <MapView data={map.data} theme={theme} focus={focus} selected={selected} hovered={hover} home={home}

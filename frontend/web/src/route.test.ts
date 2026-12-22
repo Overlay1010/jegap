@@ -21,3 +21,12 @@ test('주소 만들기 왕복', () => {
     assert.deepEqual(parse(href(r)), r)
   }
 })
+
+test('주택 유형: 첫 화면 · 지역 주소에 kind, 없으면 아파트', () => {
+  assert.deepEqual(parse('#/?kind=officetel'), { kind: 'home', type: 'officetel' })
+  assert.deepEqual(parse('#/region/강서구?kind=officetel'), { kind: 'region', gu: '강서구', dong: undefined, type: 'officetel' })
+  assert.deepEqual(parse('#/?kind=villa'), { kind: 'home' })
+  assert.equal(href({ kind: 'home', type: 'officetel' }), '#/?kind=officetel')
+  assert.equal(href({ kind: 'region', gu: '강서구', dong: '등촌동', type: 'officetel' }), `#/region/${encodeURIComponent('강서구')}/${encodeURIComponent('등촌동')}?kind=officetel`)
+  for (const r of [{ kind: 'home', type: 'officetel' }, { kind: 'region', gu: '송파구', dong: '문정동', type: 'officetel' }] as const) assert.deepEqual(parse(href(r)), r)
+})

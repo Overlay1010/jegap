@@ -7,6 +7,7 @@ import { won, wonShort } from '../src/format.ts'
 const F = (n: string) => JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `${n}.json`), 'utf-8'))
 const ids = F('ids') as { helio: string; area: number; floor: number }
 const map = F('map'), fair = F('fair'), judge = F('judge')
+const oids = F('o-ids') as { id: string; name: string; area: number; floor: number }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const EMPTY = { items: [], regions: [], schools: [] }
 
@@ -19,14 +20,17 @@ async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
     const u = new URL(r.request().url())
     const p = decodeURIComponent(u.pathname)
     const json = (b: unknown) => r.fulfill({ json: b })
-    if (p === '/api/meta') return json(F('meta'))
-    if (p === '/api/map') return json(map)
+    if (p === '/api/meta') return json(F(u.searchParams.get('kind') === 'officetel' ? 'o-meta' : 'meta'))
+    if (p === '/api/map') return json(u.searchParams.get('kind') === 'officetel' ? F('o-map') : map)
     if (p === '/api/complexes') { try { return json(F(`search-${u.searchParams.get('q')}`)) } catch { return json(EMPTY) } }
     if (p === `/api/complexes/${ids.helio}`) return json(F('profile'))
     if (p === `/api/complexes/${ids.helio}/fair-price`) return json(fair)
     if (p === `/api/complexes/${ids.helio}/trades`) return json(F('trades'))
     if (p.startsWith('/api/regions/')) return json(F('flow'))
-    if (p === '/api/judgments') return json(judge)
+    if (p === `/api/complexes/${oids.id}`) return json(F('o-profile'))
+    if (p === `/api/complexes/${oids.id}/fair-price`) return json(F('o-fair'))
+    if (p === `/api/complexes/${oids.id}/trades`) return json(F('o-trades'))
+    if (p === '/api/judgments') return json(JSON.parse(r.request().postData() ?? '{}').complex_id === oids.id ? F('o-judge') : judge)
     if (p.startsWith('/api/schools/')) return json(F('school'))
     if (p.startsWith('/api/ai/')) {
       const body = JSON.parse(r.request().postData() ?? '{}')
@@ -62,6 +66,7 @@ test('첫 화면 → 지역 검색 → 단지 → 층 · 매물 가격 → 결�
   await page.getByRole('option', { name: /^지역\s*송파구/ }).click()
   const n = map.complexes.filter((c: unknown[]) => c[2] === '송파구').length
   await expect(page.getByText(T.regionCount('송파구', n))).toBeVisible()
+  await expect(page.locator('#sort option').first()).toHaveText('세대수 순')
   const row = page.locator('.cx-list a', { hasText: '헬리오시티' })
   const total = won(fair.total)
   await expect(row).toContainText(total)
@@ -132,9 +137,9 @@ test('닫기: 바로 들어온 단지는 평형을 바꿔도 한 번에 첫 화�
   await fake(page)
   await page.goto(`/#/c/${ids.helio}`)
   await expect(page.locator('.summary .big')).toBeVisible()
-  const chips = page.locator('.chips .chip')
-  await chips.nth(0).click()
-  await chips.nth(1).click()
+  const pick = page.getByRole('combobox', { name: T.area }), areas = F('profile').areas as number[]
+  await pick.selectOption(String(areas[0]))
+  await pick.selectOption(String(areas[1]))
   await page.getByRole('button', { name: T.close }).click()
   await expect(page).toHaveURL(/#\/$/)
   await expect(page.locator('.panel-right')).toHaveCount(0)
@@ -144,7 +149,7 @@ test('닫기: 목록에서 연 단지는 목록으로 돌아간다', async ({ pa
   await fake(page)
   await page.goto('/#/region/' + encodeURIComponent('송파구'))
   await page.locator('.cx-list a', { hasText: '헬리오시티' }).click()
-  await page.locator('.chips .chip').nth(0).click()
+  await page.getByRole('combobox', { name: T.area }).selectOption(String((F('profile').areas as number[])[1]))
   await page.getByRole('button', { name: T.close }).click()
   await expect(page.locator('.cx-list a').first()).toBeVisible()
 })
@@ -271,9 +276,9 @@ test('공급 평형과 세대당 주차', async ({ page }) => {
   await page.goto(`/#/c/${ids.helio}?area=85`)
   await expect(page.locator('.cx-head')).toContainText('주차 세대당 1.3대')
   await expect(page.locator('#cx-fair')).toContainText('전용 85㎡(33평형 · 실 26평) 예상 거래가')
-  const chips = page.locator('.areas .chip')
-  await expect(chips.filter({ hasText: '85㎡' })).toHaveText('85㎡(33평형 · 실 26평)')
-  await expect(chips.filter({ hasText: '49㎡' })).toHaveText('49㎡(실 15평)')
+  const options = page.getByRole('combobox', { name: T.area }).locator('option')
+  await expect(options.filter({ hasText: '85㎡' })).toHaveText('85㎡(33평형 · 실 26평)')
+  await expect(options.filter({ hasText: '49㎡' })).toHaveText('49㎡(실 15평)')
 })
 
 // ---- S4 AI 상담 1단계 (docs/ai-design.md 4장) ----
@@ -432,7 +437,7 @@ test('단지 창을 열면 바로 예상 거래가가 보인다 (배정 초등�
   const bar = (await page.locator('.panel-right .panel-foot').boundingBox())!, price = (await page.locator('.summary .big').boundingBox())!
   expect(price.y + price.height).toBeLessThanOrEqual(bar.y)
   expect((await page.locator('#cx-school').boundingBox())!.y).toBeGreaterThan(price.y)
-  await expect(page.locator('.areas .chip.on')).toBeInViewport({ ratio: 1 })   // 평형이 많아도 고른 것이 보인다
+  await expect(page.getByRole('combobox', { name: T.area })).toBeInViewport({ ratio: 1 })   // 평형이 많아도 고르는 칸이 보인다
 })
 
 // ---- 자유 질문 (ai-design 4-5, 사용자 2026-12-16) ----
@@ -480,4 +485,71 @@ test('자유 질문: 다 쓰면 칸이 닫히고 버튼은 계속 쓸 수 있다
   await expect(page.getByLabel(T.askLabel, { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: T.qWhy }).click()
   await expect(page.locator('.ai-answer')).toHaveText(aiAnswer.text)
+})
+
+test('오피스텔: 단추로 지도 · 목록이 바뀌고 건물 패널에는 아파트 전용 칸이 없다 · 뒤로 가기로 아파트', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/region/송파구')
+  const apt = page.getByRole('button', { name: T.kinds.apartment, exact: true }), otel = page.getByRole('button', { name: T.kinds.officetel, exact: true })
+  await expect(apt).toHaveAttribute('aria-pressed', 'true')
+  await otel.click()
+  await expect(otel).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/kind=officetel/)
+  const omap = F('o-map'), n = omap.complexes.length
+  await expect(page.getByText(T.regionCount('송파구', n, 'officetel'))).toBeVisible()
+  await expect(page.locator('#sort option').first()).toHaveText('실 수 순')
+  await expect(page.locator('.topbar')).toContainText(T.topScope(omap.base_date, 'officetel'))
+  const row = page.locator('.cx-list a', { hasText: oids.name }).first()
+  await expect(row).toContainText(T.unit.officetel)
+  await row.click()
+  await expect(page.locator('.summary .big')).toHaveText(won(F('o-fair').total))
+  await expect(page.locator('#cx-school')).toHaveCount(0)
+  await expect(page.locator('#cx-flow')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: T.aiOpen })).toHaveCount(0)
+  await expect(page.locator('#cx-similar li')).toHaveCount(5)
+  await expect(page.locator('#cx-similar')).toContainText(T.similarTitleO)
+  await expect(otel).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('#j-floor').selectOption(String(oids.floor))
+  await page.locator('#j-ask').fill(String(F('o-judge').asking_price))
+  await page.getByRole('button', { name: T.judge, exact: true }).click()
+  await expect(page.locator('.result h3')).toHaveText(JUDGMENT[F('o-judge').judgment].label)
+  await expect(page.locator('.explain li')).toHaveCount(3)   // 지수 줄 없이
+  await page.goBack()
+  await page.goBack()
+  await expect(apt).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText(T.regionCount('송파구', map.complexes.filter((c: unknown[]) => c[2] === '송파구').length))).toBeVisible()
+})
+
+test('검색: 오피스텔 건물을 고르면 오피스텔 지도로', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  await page.getByRole('combobox').fill(oids.name)
+  await page.getByRole('option', { name: new RegExp(`^${T.kinds.officetel}\\s*${oids.name}`) }).click()
+  await expect(page.getByRole('button', { name: T.kinds.officetel, exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.cx-head')).toContainText(T.unit.officetel)
+})
+
+// 면적이 많으면 목록 상자, 적으면 단추 — 옆으로 넘기지 않는다 (사용자 2026-12-22)
+test('면적이 많으면 목록 상자에서 고른다', async ({ page }) => {
+  await fake(page)
+  const p = F('o-profile'), areas = p.areas as number[]
+  await page.goto(`/#/c/${oids.id}`)
+  const pick = page.getByRole('combobox', { name: T.area })
+  await expect(pick.locator('option')).toHaveCount(areas.length)
+  await expect(pick).toHaveValue(String(p.default_area))
+  await expect(page.locator('.chips.areas')).toHaveCount(0)
+  const other = areas.find((x) => x !== p.default_area)!
+  await pick.selectOption(String(other))
+  await expect(page).toHaveURL(new RegExp(`area=${other}`))
+  if (wide(page)) expect((await page.locator('.summary .big').boundingBox())!.y).toBeLessThan(400)
+})
+
+test('면적이 적으면 단추 · 옆으로 밀리지 않고 줄을 바꾼다', async ({ page }) => {
+  await fake(page)
+  const p = F('profile'), few = (p.areas as number[]).slice(0, 4)
+  await page.route(`**/api/complexes/${ids.helio}`, (r) => r.fulfill({ json: { ...p, areas: few, default_area: few[0] } }))
+  await page.goto(`/#/c/${ids.helio}`)
+  await expect(page.locator('.chips.areas .chip')).toHaveCount(4)
+  expect(await page.locator('.chips.areas').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await expect(page.getByRole('combobox', { name: T.area })).toHaveCount(0)
 })

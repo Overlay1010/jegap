@@ -365,9 +365,9 @@ def neighbors(b: pd.DataFrame) -> pd.DataFrame:
 
 
 def tags(b: pd.DataFrame) -> pd.Series:
-    """규칙 태그. 연식 · 역은 아파트(tags.rule_tags)와 같은 기준 · 말. 150호 = 아파트의 작은 단지 경계와 같은 수 (집합건물법 제26조의2도 150개에서 나눈다)."""
+    """규칙 태그. 연식 · 역은 아파트(tags.rule_tags)와 같은 기준 · 말. 150실 = 아파트의 작은 단지 경계와 같은 수 (집합건물법 제26조의2도 150개에서 나눈다)."""
     t = pd.DataFrame(index=b.index)
-    t["규모"] = np.where(b["호수"] >= 150, "150호 이상", "")
+    t["규모"] = np.where(b["호수"] >= 150, "150실 이상", "")
     t["연식"] = np.select([b["연식"] <= 5, b["연식"] <= 10], ["신축", "준신축"], "")
     t["교통"] = np.select([b["역거리"] <= 250, b["역거리"] <= 500], ["역 출입구 250m 이내", "역 출입구 500m 이내"], "")
     return t.agg(lambda r: " · ".join(x for x in r if x), axis=1)

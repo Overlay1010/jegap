@@ -10,9 +10,9 @@ import { href } from '../route.ts'
 import SearchBox from '../SearchBox.tsx'
 import Sheet from '../Sheet.tsx'
 
-type ListProps = { rows: MapComplex[]; onHover: (id: string | null) => void }
+type ListProps = { rows: MapComplex[]; unit: string; onHover: (id: string | null) => void }
 
-function ComplexList({ rows, onHover }: ListProps) {
+function ComplexList({ rows, unit, onHover }: ListProps) {
   const [sort, setSort] = useState<Sort>('households')
   const [band, setBand] = useState<Band>('all')
   const shown = sortFilter(rows, sort, band)
@@ -25,7 +25,7 @@ function ComplexList({ rows, onHover }: ListProps) {
         </select>
         <label className="sr-only" htmlFor="sort">정렬</label>
         <select id="sort" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-          {(Object.keys(T.sort) as Sort[]).map((s) => <option key={s} value={s}>{T.sort[s]}</option>)}
+          {(Object.keys(T.sort) as Sort[]).map((s) => <option key={s} value={s}>{s === 'households' ? T.sortCount(unit) : T.sort[s]}</option>)}
         </select>
       </div>
       <ul className="cx-list">
@@ -35,7 +35,7 @@ function ComplexList({ rows, onHover }: ListProps) {
               onFocus={() => onHover(c.id)} onBlur={() => onHover(null)}>
               <span>
                 <b>{c.name}</b>
-                <small>{[c.dong, c.households ? `${c.households.toLocaleString()}${T.households}` : '', c.builtYear ? `${c.builtYear}년` : ''].filter(Boolean).join(' · ')}</small>
+                <small>{[c.dong, c.households ? `${c.households.toLocaleString()}${unit}` : '', c.builtYear ? `${c.builtYear}년` : ''].filter(Boolean).join(' · ')}</small>
               </span>
               <span className="v">
                 <small>{T.areaLabel(Math.round(c.area))}</small>
@@ -55,15 +55,16 @@ export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: st
   const stat = dong ? data.dong.find((d) => d.gu === gu && d.dong === dong) : data.gu.find((g) => g.gu === gu)
   const flow = data.gu.find((g) => g.gu === gu)?.sale_4w_pct
   const name = dong ? `${gu} ${dong}` : gu
+  const type = data.kind === 'officetel' ? ('officetel' as const) : undefined
   return (
     <Sheet className="panel-left" label={name}>
-      <SearchBox initial={name} compact />
+      <SearchBox initial={name} compact type={type} />
       <div className="sum">
-        <b>{T.regionCount(name, rows.length)}</b>
+        <b>{T.regionCount(name, rows.length, data.kind)}</b>
         {stat && <span>{T.regionMedian(won(stat.value))}</span>}
-        {flow != null && <span>{T.flowTitle(gu)} {flow >= 0 ? '+' : ''}{flow.toFixed(2)}%</span>}
+        {flow != null && data.kind === 'apartment' && <span>{T.flowTitle(gu)} {flow >= 0 ? '+' : ''}{flow.toFixed(2)}%</span>}
       </div>
-      {rows.length === 0 ? <p className="muted">{T.regionEmpty}</p> : <ComplexList rows={rows} onHover={onHover} />}
+      {rows.length === 0 ? <p className="muted">{T.regionEmpty}</p> : <ComplexList rows={rows} unit={T.unit[data.kind]} onHover={onHover} />}
       <Footer />
     </Sheet>
   )
@@ -87,7 +88,7 @@ export function SchoolPanel({ data, name, s, onHover }: { data: MapData; name: s
             <b>{T.schoolCount(name, rows.length)}</b>
             <span>{T.schoolNote(s.data.zone_date)}</span>
           </div>
-          {rows.length === 0 ? <p className="muted">{T.schoolEmpty}</p> : <ComplexList rows={rows} onHover={onHover} />}
+          {rows.length === 0 ? <p className="muted">{T.schoolEmpty}</p> : <ComplexList rows={rows} unit={T.households} onHover={onHover} />}
         </>
       )}
       <Footer />

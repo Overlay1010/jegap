@@ -60,15 +60,27 @@ def q(sql: str, params=(), one=False):
         return cur.fetchone() if one else cur.fetchall()
 
 
-def current() -> dict:
+KINDS = {"apartment": "서울 아파트", "officetel": "서울 오피스텔"}  # 유형마다 판이 하나씩 (serving_current)
+
+
+def current(kind: str = "apartment") -> dict:
+    if kind not in KINDS:
+        raise HTTPException(400, "모르는 주택 유형입니다")
     row = q(
         """SELECT c.version, c.base_date, v.confirmed_month FROM serving.serving_current c
-               JOIN serving.model_version v USING (version) WHERE c.kind = 'apartment'""",
+               JOIN serving.model_version v USING (version) WHERE c.kind = %s""",
+        (kind,),
         one=True,
     )
     if row is None:
         raise HTTPException(503, "공개된 판이 없습니다")
     return row
+
+
+def current_of(cid: str) -> tuple[dict, dict]:
+    """(그 건물의 유형의 지금 판, 건물). 건물이 없으면 404."""
+    cx = complex_or_404(cid)
+    return current(cx["kind"]), cx
 
 
 def complex_or_404(cid: str) -> dict:
@@ -88,8 +100,8 @@ def count_event(kind: str, cid: str = "") -> None:
 
 
 @app.get("/api/meta")
-def meta():
-    return {**current(), "scope": "서울 아파트"}
+def meta(kind: str = "apartment"):
+    return {**current(kind), "kind": kind, "scope": KINDS.get(kind)}
 
 
 @app.get("/api/complexes")
@@ -103,16 +115,17 @@ def search(q_: str = Query("", alias="q", max_length=50)):
     toks = text.split()[:5]
     cur = current()
     rows = q(
-        """SELECT complex_id, name, gu, dong, address_road, households, built_year FROM serving.complex
+        """SELECT complex_id, name, gu, dong, address_road, households, built_year, kind FROM serving.complex
                 WHERE (SELECT bool_and(concat_ws(' ', name, gu, dong, address_jibun, address_road) ILIKE '%%' || t || '%%')
                        FROM unnest(%(toks)s::text[]) t)
                   -- 지금 판에 예상 거래가가 있는 단지만 (단지 표는 보관 중인 옛 판을 위해 지우지 않는다 — 12월 판 기준 옛 판에만 있는 단지 5곳)
-                  AND EXISTS (SELECT 1 FROM serving.fair_price f WHERE f.version = %(v)s AND f.base_date = %(d)s AND f.complex_id = complex.complex_id)
+                  AND EXISTS (SELECT 1 FROM serving.fair_price f JOIN serving.serving_current s USING (version, base_date)
+                              WHERE s.kind = complex.kind AND f.complex_id = complex.complex_id)
                 ORDER BY (name = %(first)s) DESC, (name ILIKE %(first)s || '%%') DESC, similarity(name, %(first)s) DESC,
                          households DESC NULLS LAST LIMIT 10""",
-        {"toks": toks, "first": toks[0], "v": cur["version"], "d": cur["base_date"]},
+        {"toks": toks, "first": toks[0]},
     )
-    # 지역 · 학교 (웹 설계 4-2): 첫 단어가 구 · 동 이름이나 학교 이름에 들어가면. 지금 판에 단지가 있는 구 · 동만
+    # 지역 · 학교 (웹 설계 4-2): 첫 단어가 구 · 동 이름이나 학교 이름에 들어가면. 지금 아파트 판에 단지가 있는 구 · 동만
     regions = q(
         """SELECT gu, dong FROM (
                SELECT DISTINCT c.gu, NULL::text AS dong FROM serving.complex c WHERE c.gu ILIKE '%%' || %(t)s || '%%'
@@ -154,8 +167,7 @@ def _group_or_404(cur: dict, cid: str, area: float) -> dict:
 
 @app.get("/api/complexes/{cid}")
 def complex_profile(cid: str, record: bool = True):
-    cur = current()
-    cx = complex_or_404(cid)
+    cur, cx = current_of(cid)
     groups = _areas(cur, cid)
     similar = q(
         """SELECT s.scope, s.rank, c.complex_id, c.name, c.gu, c.dong, c.households, c.built_year, c.tags
@@ -186,8 +198,7 @@ def _area(area: float) -> Decimal:
 def fair_price(cid: str, area: float):
     """area = 평형(반올림 ㎡). 소수점 면적을 줘도 그 평형으로 본다. 값은 평형의 대표 면적 행 (area_version).
     total = 대표 면적 층별 예상 거래가 가운데 값, value = 3.3㎡당 — 지도 · 목록과 같은 열이라 같은 값 (화면은 계산하지 않는다)."""
-    cur = current()
-    complex_or_404(cid)
+    cur, _ = current_of(cid)
     g = _group_or_404(cur, cid, area)
     rows = q(
         """SELECT floor, fair_price, range_low, range_high, judgeable, reference_reason, segment_kind, segment_band, segment_flow,
@@ -202,8 +213,7 @@ def fair_price(cid: str, area: float):
 @app.get("/api/complexes/{cid}/trades")
 def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
     """area = 평형. 같은 평형(반올림 ㎡)의 모든 면적 거래 — 설명 단계 ①의 '기준으로 삼은 거래'가 이 목록에 있다 (모델과 같은 묶음)."""
-    cur = current()
-    complex_or_404(cid)
+    cur, cx = current_of(cid)
     key = _key(area)
     g = _areas(cur, cid).get(key)
     members = g["members"] if g else []
@@ -220,6 +230,8 @@ def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
         r["after_base_date"] = r["contract_date"] > cur["base_date"]
         recent = r["contract_date"] > cur["base_date"] - timedelta(days=30)
         r["not_in_model"] = r["contract_date"] >= cur["base_date"] or (recent and r["trade_type"] != "중개거래")
+        if cx["kind"] == "officetel":  # 오피스텔 판은 30일 전까지의 거래만, 직거래는 언제든 쓰지 않는다 (apt_core.officetel)
+            r["not_in_model"] = recent or r["trade_type"] == "직거래"
     return {**cur, "area_m2": key, "trades": rows, "cancelled_count": cancelled}
 
 
@@ -266,7 +278,7 @@ class JudgmentIn(BaseModel):
 
 @app.post("/api/judgments")
 def judge(body: JudgmentIn):
-    cur = current()
+    cur, _ = current_of(body.complex_id)
     g = _areas(cur, body.complex_id).get(_key(body.area))
     exact = g["area_exact"] if g else _area(body.area)
     row = q(
@@ -305,8 +317,8 @@ def judge(body: JudgmentIn):
             "last_price": row["last_price"],
             "last_floor": row["last_floor"],
             "last_contract_date": cur["base_date"] - timedelta(days=int(row["last_days"])),
-            # index_change = 모델 입력 log(지수 비율) → %
-            "index_change_pct": math.expm1(row["index_change"]) * 100,
+            # index_change = 모델 입력 log(지수 비율) → %. 오피스텔은 지수로 보정하지 않아 없다 (화면은 그 줄을 뺀다)
+            "index_change_pct": None if row["index_change"] is None else math.expm1(row["index_change"]) * 100,
             "adjusted_price": row["last_price_adjusted"],
             "model_adjust_pct": (row["fair_price"] / row["last_price_adjusted"] - 1) * 100,
         }
@@ -339,7 +351,6 @@ def judge(body: JudgmentIn):
 
 
 # ---- 지도 · 학교 (웹 설계 docs/web-design.md 5-1, 2026-12-06) ----
-KINDS = {"apartment"}  # 다른 주택 유형은 다음 버전 (설계 4-8) — 같은 주소에 kind만 늘린다
 _map_cache: dict[tuple, tuple[bytes, bytes]] = {}
 _map_lock = threading.Lock()
 
@@ -357,8 +368,8 @@ def _published(cur: dict) -> str:
     return str(q("SELECT published_at FROM serving.model_version WHERE version = %s", (cur["version"],), one=True)["published_at"].timestamp())
 
 
-def _map_body(cur: dict, published: str) -> tuple[bytes, bytes]:
-    """(그대로, gzip). 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (부하 시험 2026-12-15)"""
+def _map_body(kind: str, cur: dict, published: str) -> tuple[bytes, bytes]:
+    """(그대로, gzip). 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (부하 시험 2026-12-15). 유형마다 하나씩 담아 둔다"""
     key = (cur["version"], cur["base_date"], published)
     if key in _map_cache:
         return _map_cache[key]
@@ -388,13 +399,14 @@ def _map_body(cur: dict, published: str) -> tuple[bytes, bytes]:
     dong = [{"code": c, "gu": g, "dong": d, "value": _median(v), "n": len(v)} for (c, g, d), v in sorted(by_dong.items())]
     body = {
         **cur,
-        "kind": "apartment",
+        "kind": kind,
         "breaks": {"gu": _breaks([x["value"] for x in gu]), "dong": _breaks([x["value"] for x in dong]), "complex": _breaks([o[10] for o in out])},
         "gu": gu,
         "dong": dong,
         "complexes": out,
     }
-    _map_cache.clear()  # 판 하나만 담아 둔다
+    for old in [k for k in _map_cache if k[0] == cur["version"]]:
+        del _map_cache[old]  # 같은 판의 옛 값만 지운다 (판 이름에 유형이 들어 있다)
     raw = json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     _map_cache[key] = raw, gzip.compress(raw)
     return _map_cache[key]
@@ -402,15 +414,13 @@ def _map_body(cur: dict, published: str) -> tuple[bytes, bytes]:
 
 @app.get("/api/map")
 def map_data(kind: str = "apartment", if_none_match: str | None = Header(None), accept_encoding: str = Header("")):
-    if kind not in KINDS:
-        raise HTTPException(400, "지금은 아파트만 제공합니다")
-    cur = current()
+    cur = current(kind)
     published = _published(cur)
     tag = f'"{kind}-{cur["version"]}-{cur["base_date"]}-{published}"'
     if if_none_match == tag:
         return Response(status_code=304, headers={"ETag": tag})
     with _map_lock:  # 막 뜬 직후 함께 온 요청이 저마다 만들지 않게
-        raw, zipped = _map_body(cur, published)
+        raw, zipped = _map_body(kind, cur, published)
     headers = {"ETag": tag}
     if "gzip" in accept_encoding.lower():
         raw, headers = zipped, headers | {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}

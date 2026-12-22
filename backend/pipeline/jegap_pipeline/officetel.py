@@ -2,6 +2,7 @@
 
     uv run python -m jegap_pipeline.collect --day 2026-12-18 --kind officetel     # 먼저 수집
     uv run python -m jegap_pipeline.officetel --day 2026-12-18
+    uv run python -m jegap_pipeline.officetel --day 2026-08-07 --repo   # 수집 없이 저장소 자료로 (CI · 로컬 확인)
 
 학습 한 번이 10초쯤이라 지난 모델 · 잔차를 저장하지 않고 판마다 다시 계산한다. 계산은 모두 apt_core.officetel.
 """
@@ -22,7 +23,7 @@ from apt_core.features import location
 from apt_core.models.grade import STALE_DAYS
 
 from jegap_pipeline import db, gates, serving
-from jegap_pipeline.collect import EXT, WORK
+from jegap_pipeline.collect import EXT, ROOT, WORK
 from jegap_pipeline.collect.officetel import DATA
 from jegap_pipeline.complexes import DONG_GEOJSON
 
@@ -137,11 +138,16 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True, help="판 기준일 = 수집 폴더 이름")
     ap.add_argument("--no-publish", action="store_true", help="서빙 표에 쓰지 않고 예상 거래가만 수집 폴더에 저장")
+    ap.add_argument("--repo", action="store_true", help="수집 폴더 대신 저장소 자료(data/...)로. 처음 본 날짜 = 기준일")
     ap.add_argument("--force", action="store_true", help="공개 전 검사(gates)를 건너뛴다 — 걸린 값을 사람이 확인한 뒤에만")
     a = ap.parse_args()
     day = pd.Timestamp(a.day)
-    month, snap = day.to_period("M"), WORK / f"{day:%Y-%m-%d}"
-    collected = date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["officetel_trade"]["finished"][:10])
+    month, snap = day.to_period("M"), ROOT if a.repo else WORK / f"{day:%Y-%m-%d}"
+    collected = (
+        day.date()
+        if a.repo
+        else date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["officetel_trade"]["finished"][:10])
+    )
     step = time.time()
 
     def log(msg):
@@ -170,7 +176,8 @@ def main() -> None:
         raise RuntimeError("오피스텔 예측에 NaN · 무한대")
     log(f"건물 {len(b):,}곳 · 예상 거래가 {len(fair):,}행 (비교해 줄 수 있는 행 {100 * fair['judgeable'].mean():.1f}%)")
     if a.no_publish:
-        fair.to_parquet(snap / "officetel_fair_price.parquet", index=False)
+        (out := WORK / f"{day:%Y-%m-%d}").mkdir(parents=True, exist_ok=True)
+        fair.to_parquet(out / "officetel_fair_price.parquet", index=False)
         return
 
     trades = trade_rows(pd.read_parquet(snap / DATA / "processed" / "officetel_trade_raw.parquet"), collected)

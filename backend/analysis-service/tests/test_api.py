@@ -4,6 +4,7 @@ import math
 import os
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 
 import pandas as pd
 import psycopg
@@ -364,8 +365,77 @@ def test_map_gu_and_dong_values_are_medians(mapdata):
     assert math.isclose(d["value"], rows.loc[rows["code"] == d["code"], "value"].median(), rel_tol=1e-9)
 
 
-def test_map_rejects_other_kinds(client):
-    assert client.get("/api/map?kind=officetel").status_code == 400
+def test_unknown_kind_is_400(client):
+    assert client.get("/api/map?kind=villa").status_code == 400
+    assert client.get("/api/meta?kind=villa").status_code == 400
+
+
+# ---- 오피스텔 (계획 2026-12-20-officetel-service Task 6): 같은 주소, 판은 건물의 유형으로 고른다 ----
+def _orow(judgeable: bool) -> dict:
+    with psycopg.connect(DB) as conn:
+        r = conn.execute(
+            """SELECT f.complex_id, a.pyeong, f.floor, f.fair_price, f.log_lo, f.log_hi FROM serving.fair_price f
+               JOIN serving.serving_current c USING (version, base_date)
+               JOIN serving.area_version a ON (a.version, a.base_date, a.complex_id, a.area_exact) = (f.version, f.base_date, f.complex_id, f.area_m2)
+               WHERE c.kind = 'officetel' AND f.judgeable = %s ORDER BY f.complex_id, f.area_m2, f.floor LIMIT 1""",
+            (judgeable,),
+        ).fetchone()
+    return dict(zip(["complex_id", "area", "floor", "fair", "lo", "hi"], r, strict=True))
+
+
+def test_map_by_kind(client):
+    a, o = client.get("/api/map?kind=apartment").json(), client.get("/api/map?kind=officetel").json()
+    assert o["kind"] == "officetel" and a["kind"] == "apartment" and o["version"] != a["version"]
+    ids = {r[0] for r in o["complexes"]}
+    assert ids and not ids & {r[0] for r in a["complexes"]} and all("-O" in i for i in ids)
+    assert o["breaks"]["complex"] != a["breaks"]["complex"] and len(o["breaks"]["complex"]) == 4
+    assert client.get("/api/map?kind=apartment").headers["etag"] == client.get("/api/map?kind=apartment").headers["etag"] != ""
+    assert client.get("/api/meta?kind=officetel").json()["version"] == o["version"]
+
+
+def test_search_returns_both_kinds(client):
+    o = _orow(True)
+    name = client.get(f"/api/complexes/{o['complex_id']}").json()["complex"]["name"]
+    items = client.get(f"/api/complexes?q={name}").json()["items"]
+    assert any(i["complex_id"] == o["complex_id"] and i["kind"] == "officetel" for i in items)
+    assert all(i["kind"] == "apartment" for i in client.get("/api/complexes?q=은마").json()["items"])
+
+
+def test_officetel_profile(client):
+    o = _orow(True)
+    p = client.get(f"/api/complexes/{o['complex_id']}").json()
+    assert p["complex"]["kind"] == "officetel" and p["version"].endswith("officetel") and o["area"] in p["areas"]
+    near = p["similar"]["same_gu"]
+    assert len(near) == 5 and {s["gu"] for s in near} == {p["complex"]["gu"]} and all("-O" in s["complex_id"] for s in near)
+    f = client.get(f"/api/complexes/{o['complex_id']}/fair-price?area={o['area']}").json()
+    assert f["version"] == p["version"] and any(x["floor"] == o["floor"] for x in f["floors"])
+
+
+def test_officetel_recent_trades_marked(client):
+    """오피스텔 판은 기준일 30일 전까지의 중개거래로 계산한다 (아파트는 최근 거래 보정 B로 기준일 전까지)."""
+    with psycopg.connect(DB) as conn:
+        cid, area = conn.execute("""SELECT t.complex_id, round(t.area_m2)::int FROM serving.trade t JOIN serving.serving_current c ON c.kind = 'officetel'
+            WHERE t.kind = 'officetel' AND NOT t.cancelled AND t.contract_date > c.base_date - 30 AND t.contract_date < c.base_date
+            AND t.trade_type = '중개거래' ORDER BY t.contract_date DESC LIMIT 1""").fetchone()
+    body = client.get(f"/api/complexes/{cid}/trades?area={area}&limit=50").json()
+    base, marks = date.fromisoformat(body["base_date"]), set()
+    for t in body["trades"]:
+        recent = date.fromisoformat(t["contract_date"]) > base - timedelta(days=30)
+        assert t["not_in_model"] == (recent or t["trade_type"] == "직거래"), t
+        marks.add(t["not_in_model"])
+    assert True in marks  # 고른 30일 안 중개거래
+
+
+def test_officetel_judgment(client):
+    o = _orow(True)
+    inside = _judge(client, o, o["fair"])
+    assert inside["judgment"] == "in_range" and inside["version"].endswith("officetel")
+    assert inside["explain"]["index_change_pct"] is None  # 오피스텔은 지수로 보정하지 않는다
+    assert inside["explain"]["adjusted_price"] == inside["explain"]["last_price"]
+    high = _judge(client, o, int(o["fair"] * math.exp(o["hi"] * 2.1)))
+    assert high["judgment"] == "high"
+    ref = _orow(False)
+    assert _judge(client, ref, ref["fair"])["judgment"] == "reference"
 
 
 def test_map_etag_304(client, mapdata):

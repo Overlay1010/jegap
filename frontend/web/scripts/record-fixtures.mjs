@@ -31,4 +31,22 @@ save('flow', await get(`/api/regions/${encodeURIComponent('송파구')}/flow?wee
 save('judge', judge)
 save('school', school)
 save('ids', { helio, area, floor })
-console.log('녹화', { helio, area, floor, complexes: map.complexes.length })
+
+// 오피스텔 (계획 2026-12-20-officetel-service Task 7): 송파구에서 호수가 가장 많은, 첫 평형이 비교되는 건물
+const omap = await get('/api/map?kind=officetel')
+const otel = omap.complexes.filter((c) => c[2] === '송파구' && c[11]).sort((x, y) => (y[6] ?? 0) - (x[6] ?? 0))[0]
+const oprof = await get(`/api/complexes/${otel[0]}`)
+const oarea = oprof.default_area
+const ofair = await get(`/api/complexes/${otel[0]}/fair-price?area=${oarea}`)
+const ofloor = ofair.floors.find((f) => f.judgeable).floor
+const ojudge = await (await fetch(api + '/api/judgments', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ complex_id: otel[0], area: oarea, floor: ofloor, asking_price: ofair.floors.find((f) => f.floor === ofloor).fair_price, session_id: 'pytest' }) })).json()
+save('o-map', { ...omap, complexes: omap.complexes.filter((c) => c[2] === '송파구') })
+save('o-profile', oprof)
+save('o-fair', ofair)
+save('o-trades', await get(`/api/complexes/${otel[0]}/trades?area=${oarea}&limit=5`))
+save('o-judge', ojudge)
+save('o-meta', await get('/api/meta?kind=officetel'))
+save(`search-${oprof.complex.name}`, await get(`/api/complexes?q=${encodeURIComponent(oprof.complex.name)}`))
+save('o-ids', { id: otel[0], name: oprof.complex.name, area: oarea, floor: ofloor })
+console.log('녹화', { helio, area, floor, complexes: map.complexes.length, officetel: otel[1], buildings: omap.complexes.length })

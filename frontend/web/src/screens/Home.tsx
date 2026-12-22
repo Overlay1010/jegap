@@ -8,12 +8,13 @@ import SearchBox from '../SearchBox.tsx'
 import { Footer } from '../Footer.tsx'
 
 export default function Home({ data, collapsed }: { data?: MapData; collapsed: boolean }) {
+  const type = data?.kind === 'officetel' ? ('officetel' as const) : undefined
   const [q, setQ] = useState('')
-  const hot = data ? [...data.gu].filter((g) => g.sale_4w_pct != null).sort((a, b) => b.sale_4w_pct! - a.sale_4w_pct!).slice(0, 3) : []
+  const hot = data && !type ? [...data.gu].filter((g) => g.sale_4w_pct != null).sort((a, b) => b.sale_4w_pct! - a.sale_4w_pct!).slice(0, 3) : []
   return (
     <section className={collapsed ? 'home collapsed' : 'home'} aria-labelledby="home-title">
       <h1 id="home-title">{T.homeTitle}</h1>
-      <SearchBox autoFocus={!collapsed} initial={q} />
+      <SearchBox autoFocus={!collapsed} initial={q} type={type} />
       {!collapsed && (
         <>
           <p className="chips">

@@ -2,6 +2,7 @@
 // 용어 (2026-12-04 사용자 결정): 개발 용어를 화면에 쓰지 않는다 — 적정가 → 예상 거래가, 80% 범위 → 예상 가격대, 판정 → 비교, 참고용 → 비교하기 어려움. 목록은 docs/glossary.md
 
 import { area } from './format.ts'
+import type { HouseType } from './route.ts'
 
 // '2026-12-04' → '2026년 12월 4일', '2026-10' → '2026년 10월'
 export const korDate = (d: string) => {
@@ -20,16 +21,19 @@ export const JUDGMENT: Record<string, { label: string; sub: string }> = {
 
 export const T = {
   service: 'JeGap 제값',
-  scope: '서울 아파트만 · 실거래로 계산한 예상 거래가 (감정평가 아님)',
+  scope: '서울 아파트 · 오피스텔만 · 실거래로 계산한 예상 거래가 (감정평가 아님)',
   searchLabel: '단지명 또는 주소',
   searchPlaceholder: '예: 은마, 잠실동 19',
-  searchEmpty: '검색 결과가 없습니다. 지금은 서울 아파트만 찾을 수 있어요',
+  searchEmpty: '검색 결과가 없습니다. 지금은 서울 아파트 · 오피스텔만 찾을 수 있어요',
   loading: '불러오는 중…',
   error: '불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요',
   retry: '다시 시도',
   back: '← 검색',
   backToComplex: '← 단지로',
   households: '세대',
+  kinds: { apartment: '아파트', officetel: '오피스텔' } as Record<HouseType, string>,
+  kindToggle: '주택 유형',
+  unit: { apartment: '세대', officetel: '실' } as Record<HouseType, string>,   // 오피스텔 = 같은 지번의 오피스텔 실 수 (국세청 기준시가, 상가 뺌). 분양 광고처럼 오피스텔은 '실' (사용자 2026-12-22)
   parking: (n: number) => `주차 세대당 ${n.toFixed(1)}대`,
   built: '년 준공',
   stationExit: '역 출입구',
@@ -39,6 +43,8 @@ export const T = {
   noZone: '배정 초등학교를 찾지 못했어요 (학구도 구역 밖)',
   similarTitle: '비교해 볼 만한 단지',
   similarNote: '입지 · 주택 · 교육 조건이 비슷한 단지입니다. 예상 거래가 계산에는 쓰지 않습니다',
+  similarTitleO: '비교해 볼 만한 건물',
+  similarNoteO: '같은 구에서 역 · 업무지구 거리와 면적 · 연식 · 실 수가 비슷한 건물입니다. 예상 거래가 계산에는 쓰지 않습니다',
   similarSameGu: '같은 구',
   similarSeoul: '서울 전체',
   area: '전용면적',
@@ -57,6 +63,7 @@ export const T = {
   range: '예상 가격대',
   referenceTag: '비교하기 어려워요',
   tradesTitle: '같은 단지 · 같은 평형 최근 거래',
+  tradesTitleO: '같은 건물 · 같은 면적 최근 거래',
   tradesNone: '최근 거래가 없습니다',
   cancelled: (n: number) => `취소된 거래 ${n}건은 목록에서 뺐습니다`,
   afterBase: '가격 기준일 뒤 거래 (예상 거래가에 아직 반영 전)',
@@ -83,29 +90,31 @@ export const T = {
   judge: '비교하기',
   diff: (p: number) => `예상 거래가보다 ${p >= 0 ? '+' : ''}${p.toFixed(1)}%`,
   explainTitle: '예상 거래가는 이렇게 계산했어요',
-  step1: (date: string, floor: number, price: string) => `① 기준으로 삼은 같은 평형 거래: ${date} · ${floor}층 · ${price}`,
-  step2: (gu: string, pct: number, price: string) => `② 그 뒤 ${gu} 집값 변화 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% → 집값 변화만 반영하면 약 ${price}`,
-  step3: (pct: number) => `③ 층 · 단지 특성 · 최근 거래 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (금리 등 시장 상황 포함)`,
-  step4: (fair: string, low: string, high: string) => `④ 예상 거래가 ${fair} · 예상 가격대 ${low} ~ ${high}`,
+  // 번호(①②…)는 화면이 붙인다 — 오피스텔은 지수 줄(②)이 없다
+  step1: (date: string, floor: number, price: string) => `기준으로 삼은 같은 평형 거래: ${date} · ${floor}층 · ${price}`,
+  step2: (gu: string, pct: number, price: string) => `그 뒤 ${gu} 집값 변화 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% → 집값 변화만 반영하면 약 ${price}`,
+  step3: (pct: number) => `층 · 단지 특성 · 최근 거래 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}% (금리 등 시장 상황 포함)`,
+  step3O: (pct: number) => `층 · 건물 특성 · 같은 건물 거래 반영 ${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`,
+  step4: (fair: string, low: string, high: string) => `예상 거래가 ${fair} · 예상 가격대 ${low} ~ ${high}`,
   footerNotAppraisal: '예상 거래가는 실거래가로 학습한 통계 추정이며 감정평가가 아닙니다',
   // 아래 안내는 감정평가 아님 한 줄만, 나머지는 그 뜻이 필요한 자리로 (사용자 2026-12-06 — 기준일은 위 막대에 있음)
   rangeNote: '예상 가격대: 지난 3개월 실제 거래 10건 중 8건이 이 폭 안에서 거래됐어요',
   tradesPending: '최근 한 달 거래는 아직 신고 중이라 빠져 있을 수 있어요 (신고 기한 30일)',
   // ---- 지도 화면 (docs/web-design.md, 2026-12-06) ----
   brand: '제값',
-  topScope: (base: string) => `서울 아파트 · ${korDate(base)} 기준`,
+  topScope: (base: string, kind: HouseType = 'apartment') => `서울 ${kind === 'officetel' ? '오피스텔' : '아파트'} · ${korDate(base)} 기준`,
   themeLight: '밝게',
   themeDark: '어둡게',
   themeToggle: '화면 밝기 바꾸기',
   homeTitle: '보고 있는 집 가격, 실거래 기준으로 어디쯤일까요?',
-  homeSearch: '아파트, 지역 또는 학교 이름으로 검색',
+  homeSearch: '아파트 · 오피스텔, 지역 또는 학교 이름으로 검색',
   homeExamples: '예시',
   examples: ['헬리오시티', '송파구', '잠실초등학교'],
   hotGu: '최근 4주 많이 오른 구',
   groupComplex: '아파트',
   groupRegion: '지역',
   groupSchool: '초등학교',
-  searchNone: '찾는 이름이 없어요. 지금은 서울 아파트 · 구 · 동 · 초등학교만 찾을 수 있어요',
+  searchNone: '찾는 이름이 없어요. 지금은 서울 아파트 · 오피스텔 · 구 · 동 · 초등학교만 찾을 수 있어요',
   mapAttribution: '배경지도 · 경계: 국토교통부 (브이월드)',
   mapFallback: '배경지도를 불러오지 못해 경계만 보여 드려요',
   pinHard: '비교 어려움',
@@ -114,12 +123,14 @@ export const T = {
   pinUnit: '3.3㎡(평)당',
   pinCount: (n: number) => `${n.toLocaleString('ko-KR')}곳`,   // 구 · 동 말풍선: 몇 곳의 가운데 값인지 (사용자 2026-12-06)
   legendMedian: '구 · 동 값 = 그 지역 아파트들의 가운데 값, ○곳 = 계산한 아파트 수',
+  legendMedianO: '구 · 동 값 = 그 지역 오피스텔 건물들의 가운데 값, ○곳 = 계산한 건물 수',
   legendBelow: (v: string) => `${v} 미만`,
   legendUpTo: (v: string) => `~${v}`,
   legendAbove: (v: string) => `${v} 이상`,
-  regionCount: (name: string, n: number) => `${name} 아파트 ${n.toLocaleString('ko-KR')}곳`,
+  regionCount: (name: string, n: number, kind: HouseType = 'apartment') => `${name} ${kind === 'officetel' ? '오피스텔' : '아파트'} ${n.toLocaleString('ko-KR')}곳`,
   regionMedian: (v: string) => `3.3㎡(평)당 가운데 값 ${v}`,
-  regionEmpty: '이 지역에는 지금 계산하는 아파트가 없어요',
+  regionEmpty: '이 지역에는 지금 계산하는 집이 없어요',
+  sortCount: (unit: string) => (unit === '세대' ? '세대수 순' : `${unit} 수 순`),   // 정렬 상자가 좁아 유형마다 한 말만
   sort: { households: '세대수 순', value_desc: '3.3㎡(평)당 높은 순', value_asc: '3.3㎡(평)당 낮은 순', name: '이름 순' },
   band: { all: '전체 평형', le60: '60㎡(실 18평) 이하', '60to85': '60 ~ 85㎡(실 18 ~ 26평)', gt85: '85㎡(실 26평) 넘음' },
   bandNote: '첫 화면 평형 기준',

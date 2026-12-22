@@ -1,10 +1,12 @@
 // analysis API (설계 3-3) 클라이언트. 화면은 계산하지 않는다 — 판정 · 범위 · 참고용은 모두 응답 그대로 (6-1).
 
+import type { HouseType } from './route.ts'
+
 export type Meta = { version: string; base_date: string; confirmed_month: string }
 
 export type ComplexItem = {
   complex_id: string; name: string; gu: string; dong: string; address_road: string | null
-  households: number | null; built_year: number | null
+  households: number | null; built_year: number | null; kind: HouseType   // 오피스텔은 households = 실 수
 }
 
 export type Complex = ComplexItem & {
@@ -46,7 +48,7 @@ export type Judgment = Meta & {
   asking_price: number; diff_pct: number
   bar: { range_start: number; range_end: number; mark: number; beyond: boolean }
   explain: null | {
-    last_price: number; last_floor: number; last_contract_date: string; index_change_pct: number
+    last_price: number; last_floor: number; last_contract_date: string; index_change_pct: number | null   // 오피스텔은 지수 보정이 없어 null
     adjusted_price: number; model_adjust_pct: number
   }
 }
@@ -59,7 +61,7 @@ export type MapComplex = {
 export type GuStat = { gu: string; value: number; n: number; sale_4w_pct: number | null }
 export type DongStat = { code: string; gu: string; dong: string; value: number; n: number }
 export type MapData = Meta & {
-  kind: 'apartment'; breaks: { gu: number[]; dong: number[]; complex: number[] }; gu: GuStat[]; dong: DongStat[]; complexes: MapComplex[]
+  kind: HouseType; breaks: { gu: number[]; dong: number[]; complex: number[] }; gu: GuStat[]; dong: DongStat[]; complexes: MapComplex[]
 }
 type MapRow = [string, string, string, string, number, number, number | null, number | null, number, number, number, boolean]
 export type RegionHit = { gu: string; dong: string | null }
@@ -101,8 +103,8 @@ const SESSION = (() => {
 export const api = {
   meta: () => call<Meta>('/api/meta'),
   search: (q: string) => call<SearchResult>(`/api/complexes?q=${enc(q)}`),
-  map: async () => {
-    const m = await call<Omit<MapData, 'complexes'> & { complexes: MapRow[] }>('/api/map?kind=apartment')
+  map: async (kind: HouseType) => {
+    const m = await call<Omit<MapData, 'complexes'> & { complexes: MapRow[] }>(`/api/map?kind=${kind}`)
     return { ...m, complexes: m.complexes.map(toMapComplex) } as MapData
   },
   school: (name: string) => call<SchoolComplexes>(`/api/schools/${enc(name)}/complexes`),

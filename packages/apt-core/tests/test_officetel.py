@@ -237,5 +237,5 @@ def test_buildings_match_notebook(src):
 def test_tags():
     b = pd.DataFrame({"연식": [5, 6, 10, 11, np.nan], "역거리": [250, 251, 500, 501, np.nan], "호수": [150, 149, 1000, np.nan, np.nan]})
     assert of.tags(b).tolist() == [
-        "150호 이상 · 신축 · 역 출입구 250m 이내", "준신축 · 역 출입구 500m 이내", "150호 이상 · 준신축 · 역 출입구 500m 이내", "", "",
+        "150실 이상 · 신축 · 역 출입구 250m 이내", "준신축 · 역 출입구 500m 이내", "150실 이상 · 준신축 · 역 출입구 500m 이내", "", "",
     ]  # fmt: skip

@@ -67,7 +67,7 @@ def test_building_rows():
     assert c["name"].tolist() == ["가", "등촌동 2-3"]  # 이름이 지번뿐인 건물
     assert c["address_jibun"].tolist() == ["등촌동 1", "등촌동 2-3"] and c["dong_code"].iloc[0] == "11500102"
     assert c["households"].tolist() == [200, pd.NA] or (c["households"].iloc[0] == 200 and pd.isna(c["households"].iloc[1]))
-    assert c["tags"].tolist() == ["150호 이상 · 준신축 · 역 출입구 250m 이내", ""]
+    assert c["tags"].tolist() == ["150실 이상 · 준신축 · 역 출입구 250m 이내", ""]
 
 
 def test_trade_rows_keep_cancelled_and_number_repeats():

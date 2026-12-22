@@ -10,6 +10,7 @@ on:
       - "packages/apt-core/**"
       - "data/v2_5year_seoul/processed/**"
       - "data/external/**"
+      - "data/officetel_seoul/**"
       - "models/**"
       - "uv.lock"
       - "pyproject.toml"
@@ -59,4 +60,7 @@ jobs:
       - name: 일괄 예측 → 서빙 표 (기준일 2026-08-07)
         working-directory: backend/pipeline
         run: uv run --no-sync python -m jegap_pipeline.run --day 2026-08-07
+      - name: 오피스텔 판 (같은 기준일, 저장소 자료)
+        working-directory: backend/pipeline
+        run: uv run --no-sync python -m jegap_pipeline.officetel --day 2026-08-07 --repo
       - run: uv run --no-sync pytest -q -rfEs   # CI에서는 서빙 DB가 없으면 건너뛰지 않고 실패

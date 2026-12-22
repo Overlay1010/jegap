@@ -40,6 +40,10 @@ button, input, select { font: inherit; color: inherit; }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-size: 21px; font-weight: 700; color: var(--ink); text-decoration: none; }
 .logo-bg { fill: var(--navy); } .logo-dot { stroke: var(--navy); }
 :root[data-theme="dark"] .logo-bg { fill: #1f5eff; } :root[data-theme="dark"] .logo-dot { stroke: #1f5eff; }
+.kinds { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; flex: none; }
+.kinds button { border: 0; background: none; padding: 3px 12px; cursor: pointer; font-size: 12.5px; color: inherit; }
+.kinds button[aria-pressed="true"] { background: var(--ink); color: var(--panel); font-weight: 600; }
+.kinds button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .theme { margin-left: auto; border: 1px solid var(--line); background: none; border-radius: 999px; padding: 3px 12px; cursor: pointer; font-size: 12.5px; }
 
 /* 첫 화면 카드 */
@@ -47,6 +51,8 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--panel); border-radius: 20px; padding: 20px 22px 14px; box-shadow: var(--shadow); }
 .home h1 { font-size: 21px; text-align: center; margin-bottom: 12px; }
 .home.collapsed { top: 70px; padding: 10px 12px; } .home.collapsed h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.area-pick { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+.area-pick select { flex: 1; min-width: 0; border: 1px solid var(--muted); background: var(--panel); border-radius: 8px; padding: 9px 10px; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
 .chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 0; font-size: 12.5px; }
 .chip { border: 0; background: var(--chip); color: var(--blue); font-weight: 500; padding: 4px 11px; border-radius: 999px; cursor: pointer; }
 .chip.on { background: var(--navy); color: #fff; } :root[data-theme="dark"] .chip.on { background: var(--blue); color: #0b1530; }
@@ -187,8 +193,7 @@ button, input, select { font: inherit; color: inherit; }
   .ai-panel { top: 0; max-height: none; border-radius: 0; z-index: 900; } .ai-panel .panel-body { padding-top: 14px; } .ai-panel .panel-head .close { top: 8px; }
   /* 손가락으로 누르기 좋은 크기. 입력칸 16px = 아이폰이 저절로 확대하지 않는 크기 */
   .chip { padding: 8px 13px; font-size: 13.5px; } .primary, .secondary { min-height: 48px; }
-  .search input, .search.compact input, .form input, .form select, .filters select { font-size: 16px; }
-  .areas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: -16px; padding-inline: 16px; } .areas .chip { flex: none; }
+  .search input, .search.compact input, .form input, .form select, .filters select, .area-pick select { font-size: 16px; }
   .cx-head p { font-size: 13.5px; } .tags li, .tag-ref { font-size: 12.5px; } .link { font-size: 14px; padding: 10px 0; }
   /* 창이 열려 있으면 남은 지도가 좁다: 범례는 접고 지도 출처는 창 위로 */
   .app:has(.panel) .legend { display: none; } .app:has(.panel) .leaflet-bottom { bottom: 62dvh; }

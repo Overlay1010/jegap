@@ -5,17 +5,23 @@ import { createPortal } from 'react-dom'
 import { api, type FairPrice, type FloorRow, type Flow, type Judgment, type Profile, type Trades } from '../api.ts'
 import { JUDGMENT, T } from '../copy.ts'
 import { area as areaText, parseAsking, won } from '../format.ts'
-import { href } from '../route.ts'
+import { href, type HouseType } from '../route.ts'
 import { Footer } from '../Footer.tsx'
 import { linkTo, Status, swap, useLoad } from '../load.tsx'
 import Sheet from '../Sheet.tsx'
 import AiPanel from './AiPanel.tsx'
 
-type Props = { id: string; area?: number; floor?: number; onClose: () => void }
+// 면적이 이보다 많으면 단추 대신 목록 상자 — 넓은 화면에서 단추가 두 줄을 넘으면 가격이 밀린다.
+// 7개 이상: 아파트 221곳 · 오피스텔 153곳 (2026-12 판). 옆으로 넘기는 줄은 불편해서 쓰지 않는다 (사용자 2026-12-22)
+const MANY_AREAS = 6
 
-export default function ComplexPanel({ id, area, floor, onClose }: Props) {
+type Props = { id: string; area?: number; floor?: number; onClose: () => void; onKind?: (k: HouseType) => void }
+
+export default function ComplexPanel({ id, area, floor, onClose, onKind }: Props) {
   const profile = useLoad(() => api.profile(id), [id])
   const p = profile.data
+  const apt = (p?.complex.kind ?? 'apartment') === 'apartment'   // 오피스텔: 시세 흐름 · 배정 초등학교 · AI는 아파트 자료라 뺀다
+  useEffect(() => { if (p) onKind?.(p.complex.kind ?? 'apartment') }, [p, onKind])
   const a = p ? (area && p.areas.includes(area) ? area : p.default_area ?? undefined) : undefined
   const [bar, setBar] = useState<HTMLElement | null>(null)   // 아래 고정 막대 — 버튼은 평형 · 층 · 가격을 아는 AreaDetail이 채운다
   return (
@@ -24,8 +30,8 @@ export default function ComplexPanel({ id, area, floor, onClose }: Props) {
         <>
           <ProfileHead p={p} />
           {/* 배정 초등학교는 가격 아래 (사용자 2026-12-16): 휴대폰에서 예상 거래가가 먼저 보이게 */}
-          {a !== undefined ? <AreaBody id={id} p={p} area={a} floor={floor} bar={bar} /> : <SchoolCard c={p.complex} />}
-          <FlowCard gu={p.complex.gu} />
+          {a !== undefined ? <AreaBody id={id} p={p} area={a} floor={floor} bar={bar} /> : apt && <SchoolCard c={p.complex} />}
+          {apt && <FlowCard gu={p.complex.gu} />}
           <SimilarCard p={p} />
         </>
       )}
@@ -44,7 +50,7 @@ function ProfileHead({ p }: { p: Profile }) {
       <p className="muted">{c.address_road ?? ''}{c.address_road && c.address_jibun ? ' · ' : ''}{c.address_jibun ? `${c.gu} ${c.address_jibun}` : c.gu}</p>
       <p className="muted">
         {/* API가 준 칸만 보여 준다 (다른 주택 유형 대비, 설계 4-8) */}
-        {[c.households ? `${c.households.toLocaleString()}${T.households}` : '', c.built_year ? `${c.built_year}${T.built}` : '',
+        {[c.households ? `${c.households.toLocaleString()}${T.unit[c.kind ?? 'apartment']}` : '', c.built_year ? `${c.built_year}${T.built}` : '',
           c.parking_per_household != null ? T.parking(c.parking_per_household) : '',
           c.top_floor ? `최고 ${c.top_floor}${T.floorUnit}` : '', c.station_exit_m != null ? `${T.stationExit} ${Math.round(c.station_exit_m)}m` : '']
           .filter(Boolean).join(' · ')}
@@ -78,18 +84,22 @@ function SchoolCard({ c }: { c: Profile['complex'] }) {
 
 function AreaBody({ id, p, area, floor, bar }: { id: string; p: Profile; area: number; floor?: number; bar: HTMLElement | null }) {
   const fp = useLoad(() => api.fairPrice(id, area), [id, area])
-  const chips = useRef<HTMLDivElement>(null)
-  useEffect(() => {   // 휴대폰은 평형이 한 줄로 옆으로 밀린다 — 고른 평형이 가운데 보이게
-    const box = chips.current, on = box?.querySelector<HTMLElement>('.on')
-    if (box && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2
-  }, [area])
   const setArea = (x: number) => swap(href({ kind: 'complex', id, area: x, floor: undefined }))   // 기록을 늘리지 않음 — 닫기 한 번에 닫히게
   return (
     <>
-      <div className="chips areas" role="group" aria-label={T.area} ref={chips}>
-        {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x, p.supply[x])}</button>)}
-      </div>
-      {!fp.data ? <><Status error={fp.error} reload={fp.reload} /><SchoolCard c={p.complex} /></> : <AreaDetail id={id} c={p.complex} supply={p.supply[fp.data.area_m2]} f={fp.data} floor={floor} bar={bar} />}
+      {p.areas.length > MANY_AREAS ? (
+        <label className="area-pick">
+          <span>{T.area}</span>
+          <select value={area} onChange={(e) => setArea(Number(e.target.value))}>
+            {p.areas.map((x) => <option key={x} value={x}>{areaText(x, p.supply[x])}</option>)}
+          </select>
+        </label>
+      ) : (
+        <div className="chips areas" role="group" aria-label={T.area}>
+          {p.areas.map((x) => <button key={x} className={x === area ? 'chip on' : 'chip'} aria-pressed={x === area} onClick={() => setArea(x)}>{areaText(x, p.supply[x])}</button>)}
+        </div>
+      )}
+      {!fp.data ? <><Status error={fp.error} reload={fp.reload} />{p.complex.kind !== 'officetel' && <SchoolCard c={p.complex} />}</> : <AreaDetail id={id} c={p.complex} supply={p.supply[fp.data.area_m2]} f={fp.data} floor={floor} bar={bar} />}
     </>
   )
 }
@@ -100,6 +110,7 @@ function AreaDetail({ id, c, supply, f, floor, bar }: { id: string; c: Profile['
   const [ai, setAi] = useState(false)
   const aiButton = useRef<HTMLButtonElement>(null)
   const reason = f.floors.find((r) => !r.judgeable)?.reference_reason
+  const apt = c.kind !== 'officetel'
   const closeAi = (target?: string) => {
     setAi(false)
     // 근거 칩을 누르면 단지 패널의 그 칸으로, 그냥 닫으면 AI 버튼으로 초점을 돌려준다
@@ -127,13 +138,13 @@ function AreaDetail({ id, c, supply, f, floor, bar }: { id: string; c: Profile['
       </div>
       {reason && <p className="note">{reason}</p>}
       <FloorDrawing rows={f.floors} selected={fl} />
-      <SchoolCard c={c} />
+      {apt && <SchoolCard c={c} />}
       <JudgeForm id={id} gu={c.gu} area={f.area_m2} floors={f.floors} floor={fl} setFloor={setFl} onJudged={setAsking} />
-      <TradesList id={id} area={f.area_m2} />
+      <TradesList id={id} area={f.area_m2} title={apt ? T.tradesTitle : T.tradesTitleO} />
       {bar && createPortal(
         <>
           <button className="secondary" onClick={() => document.getElementById('cx-judge')?.scrollIntoView({ block: 'start' })}>{T.judgeOpen}</button>
-          <button ref={aiButton} className="primary" onClick={openAi}>{T.aiOpen}</button>
+          {apt && <button ref={aiButton} className="primary" onClick={openAi}>{T.aiOpen}</button>}
         </>, bar)}
       {/* 화면 전체 기준으로 놓는다: 단지 패널 안에 두면 그 스크롤에 밀려 잘린다 (2026-12-16) */}
       {ai && createPortal(<AiPanel id={id} name={c.name} area={f.area_m2} floor={fl} asking={asking} onClose={leaveAi} />, document.querySelector('.app')!)}
@@ -244,10 +255,11 @@ function JudgmentCard({ r, gu }: { r: Judgment; gu: string }) {
         <div className="explain">
           <h4>{T.explainTitle}</h4>
           <ol>
-            <li>{T.step1(r.explain.last_contract_date, r.explain.last_floor, won(r.explain.last_price))}</li>
-            <li>{T.step2(gu, r.explain.index_change_pct, won(r.explain.adjusted_price))}</li>
-            <li>{T.step3(r.explain.model_adjust_pct)}</li>
-            <li>{T.step4(won(r.fair_price), won(r.range_low), won(r.range_high))}</li>
+            {[T.step1(r.explain.last_contract_date, r.explain.last_floor, won(r.explain.last_price)),
+              r.explain.index_change_pct != null ? T.step2(gu, r.explain.index_change_pct, won(r.explain.adjusted_price)) : null,
+              r.explain.index_change_pct != null ? T.step3(r.explain.model_adjust_pct) : T.step3O(r.explain.model_adjust_pct),
+              T.step4(won(r.fair_price), won(r.range_low), won(r.range_high))]
+              .filter((s): s is string => s !== null).map((s, i) => <li key={i}>{'①②③④'[i]} {s}</li>)}
           </ol>
         </div>
       )}
@@ -255,16 +267,16 @@ function JudgmentCard({ r, gu }: { r: Judgment; gu: string }) {
   )
 }
 
-function TradesList({ id, area }: { id: string; area: number }) {
+function TradesList({ id, area, title }: { id: string; area: number; title: string }) {
   const tr = useLoad(() => api.trades(id, area), [id, area])
   if (!tr.data) return <Status error={tr.error} reload={tr.reload} />
-  return <TradesView t={tr.data} />
+  return <TradesView t={tr.data} title={title} />
 }
 
-function TradesView({ t }: { t: Trades }) {
+function TradesView({ t, title }: { t: Trades; title: string }) {
   return (
     <section className="card" id="cx-trades" tabIndex={-1}>
-      <h2>{T.tradesTitle}</h2>
+      <h2>{title}</h2>
       {t.trades.length === 0 ? <p>{T.tradesNone}</p> : (
         <ul className="list">
           {t.trades.map((x, i) => (
@@ -319,20 +331,21 @@ function FlowCard({ gu }: { gu: string }) {
 function SimilarCard({ p }: { p: Profile }) {
   const [scope, setScope] = useState<'same_gu' | 'seoul'>('same_gu')
   const items = p.similar[scope]
+  const apt = p.complex.kind !== 'officetel'
   return (
     <section className="card" id="cx-similar" tabIndex={-1}>
-      <h2>{T.similarTitle}</h2>
-      <p className="muted small">{T.similarNote}</p>
-      <div role="tablist" className="tabs">
+      <h2>{apt ? T.similarTitle : T.similarTitleO}</h2>
+      <p className="muted small">{apt ? T.similarNote : T.similarNoteO}</p>
+      {apt && <div role="tablist" className="tabs">
         {(['same_gu', 'seoul'] as const).map((s) => (
           <button key={s} role="tab" aria-selected={scope === s} onClick={() => setScope(s)}>{s === 'same_gu' ? T.similarSameGu : T.similarSeoul}</button>
         ))}
-      </div>
+      </div>}
       <ul className="list">
         {items.map((c) => (
           <li key={c.complex_id}>
             <a href={href({ kind: 'complex', id: c.complex_id, area: undefined, floor: undefined })} onClick={linkTo(href({ kind: 'complex', id: c.complex_id, area: undefined, floor: undefined }))}><strong>{c.name}</strong></a>
-            <span className="muted"> {c.gu} {c.dong}{c.households ? ` · ${c.households.toLocaleString()}${T.households}` : ''}{c.built_year ? ` · ${c.built_year}${T.built}` : ''}</span>
+            <span className="muted"> {c.gu} {c.dong}{c.households ? ` · ${c.households.toLocaleString()}${T.unit[p.complex.kind ?? 'apartment']}` : ''}{c.built_year ? ` · ${c.built_year}${T.built}` : ''}</span>
           </li>
         ))}
       </ul>
