@@ -5,7 +5,8 @@
 - 건축물대장 표제부 · 총괄표제부, 주택인허가 = 법정동(읍 · 면 · 리 포함)마다 파일 하나, K-apt = 단지마다 파일 하나
 - data/snapshots/capital/<월>/<자료>/ (gitignore). 있는 파일은 건너뛰므로 끊기면 같은 명령을 다시 돌린다
 - 하루 한도에 걸리면 한 시간, 서버 오류면 10분 뒤 이어서 받는다. 건수가 맞지 않는 동은 저장하지 않는다
-- 동 목록 = data.go.kr 15123287 국토교통부_법정동코드에서 지금 쓰는 코드 (인천 · 화성의 옛 구는 2026년에 폐지)
+- 동 목록 = data.go.kr 15123287 국토교통부_법정동코드에서 지금 쓰는 코드
+- 인허가만 폐지된 코드도 묻는다: 부천 옛 구(41195 등)에 새 코드에는 없는 2015년까지의 인허가가 남아 있다 (2026-12-23)
 """
 
 from __future__ import annotations
@@ -60,8 +61,9 @@ def items(body: dict) -> list[dict]:
     return x if isinstance(x, list) else [x]
 
 
-def towns(codes: pd.DataFrame) -> list[str]:
-    c = codes.loc[codes["폐지여부"].eq("존재"), "법정동코드"]
+def towns(codes: pd.DataFrame, closed: bool = False) -> list[str]:
+    """경기 · 인천 법정동 코드. closed면 폐지된 코드도."""
+    c = codes.loc[codes["폐지여부"].eq("존재") | closed, "법정동코드"]
     return sorted(c[c.str[:2].isin(["28", "41"]) & c.str[5:].ne("00000")])
 
 
@@ -158,7 +160,7 @@ def main() -> None:
     a = ap.parse_args()
     folder = SNAPSHOTS / "capital" / a.month / a.kind
     folder.mkdir(parents=True, exist_ok=True)
-    codes = towns(lawd_codes())
+    codes = towns(lawd_codes(), closed=a.kind == "permit")
     print(f"{a.kind}: 법정동 {len(codes):,}개, 이미 있는 파일 {len(list(folder.iterdir())):,}개", flush=True)
     while True:
         wait = 10

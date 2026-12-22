@@ -56,7 +56,7 @@ if [ "${NO_DB:-0}" != 1 ]; then
   curl -s --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null http://127.0.0.1:18001/docs
   has "analysis: /api/meta" "$(curl -s http://127.0.0.1:18000/api/meta)" '"base_date":"20'
   ask() { curl -s -X POST http://127.0.0.1:18001/api/ai/answer -H 'content-type: application/json' -d "{\"complex_id\":\"11710-8865\",\"area\":85,\"floor\":18,\"question\":\"$1\"}"; }
-  has "ai: 왜 이 가격(서버 문장)" "$(ask why_price)" '"text":"계산에 쓴 마지막 거래는'
+  has "ai: 왜 이 가격(서버 문장)" "$(ask why_price)" '"text":"기준으로 삼은 거래는'
   has "ai: 신혼부부(서버 문장, AI 키 없이)" "$(ask newlywed)" '"text":"신혼부부라면 이런 점이 맞습니다'
   eq "접속 기록 없음" "$(docker logs t-analysis 2>&1 | grep -c '/api/'; docker logs t-ai 2>&1 | grep -c '/api/')" "$(printf '0\n0')"
 fi

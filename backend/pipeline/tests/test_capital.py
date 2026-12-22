@@ -40,6 +40,7 @@ def test_towns_are_current_gyeonggi_and_incheon_only():
         columns=["법정동코드", "법정동명", "폐지여부"],
     )
     assert capital.towns(t) == ["2827510100", "4182025000", "4182025021"]
+    assert capital.towns(t, closed=True) == ["2826010100", "2827510100", "4182025000", "4182025021"]
 
 
 def test_all_pages_are_saved_and_not_asked_again(monkeypatch, tmp_path):

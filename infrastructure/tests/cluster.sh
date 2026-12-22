@@ -11,13 +11,13 @@ why() { curl -s -m 10 -X POST "$U/api/ai/answer" -H 'content-type: application/j
 eq "첫 화면" "$(code /)" 200
 meta=$(curl -s -m 10 "$U/api/meta"); has "분석 API 기준일" "$meta" '"base_date":"20'
 has "지도 자료" "$(curl -s -m 20 "$U/api/map?kind=apartment" | head -c 400)" '"base_date":"20'
-has "왜 이 가격(서버 문장)" "$(why)" '"text":"계산에 쓴 마지막 거래는'
+has "왜 이 가격(서버 문장)" "$(why)" '"text":"기준으로 삼은 거래는'
 has "신혼부부(서버 문장)" "$(curl -s -m 10 -X POST "$U/api/ai/answer" -H 'content-type: application/json' -d '{"complex_id":"11710-8865","area":85,"floor":18,"question":"newlywed"}')" '"text":"신혼부부라면 이런 점이 맞습니다'
 eq "API 문서가 밖에 안 보임" "$(code /docs) $(code /openapi.json)" "404 404"
 if [ "${RESTART:-0}" = 1 ]; then
   kubectl -n jegap delete pod --all --wait=true >/dev/null
   for _ in $(seq 1 60); do [ "$(curl -s -m 5 "$U/api/meta")" = "$meta" ] && break; sleep 2; done
   eq "파드를 모두 지운 뒤에도 같은 데이터" "$(curl -s -m 5 "$U/api/meta")" "$meta"
-  kubectl -n jegap rollout status deploy/ai --timeout=60s >/dev/null; has "다시 뜬 뒤 왜 이 가격" "$(why)" "계산에 쓴 마지막 거래는"
+  kubectl -n jegap rollout status deploy/ai --timeout=60s >/dev/null; has "다시 뜬 뒤 왜 이 가격" "$(why)" "기준으로 삼은 거래는"
 fi
 [ $fail = 0 ] && echo "모두 통과" || { echo "실패 있음"; exit 1; }

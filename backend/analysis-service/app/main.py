@@ -18,6 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
+import psycopg
 from apt_core.models import grade as gr
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Query, Response
@@ -26,6 +27,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
+
+from app import alert
 
 # 접속 정보: JEGAP_API_DB(접속 문자열) 또는 로컬 compose DB + .env의 API 계정 비밀번호 (5-3: 비밀값은 환경 변수로만, 배포는 Secret)
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
@@ -50,13 +53,18 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="JeGap analysis", lifespan=lifespan)
+alert.install(app, "analysis")
 # 지도 응답 909KB → gzip 261KB (2026-12-06 측정). 휴대폰 4G에서 첫 말풍선이 압축 없이 6.5초 걸려서
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 
 def q(sql: str, params=(), one=False):
     with pool.connection() as conn:
-        cur = conn.execute(sql, params)
+        try:
+            cur = conn.execute(sql, params)
+        except psycopg.errors.FeatureNotSupported:  # 배포 때 칸이 늘면 준비해 둔 SELECT *가 연결마다 한 번 실패한다 (2026-12-23)
+            conn.rollback()
+            cur = conn.execute(sql, params, prepare=False)
         return cur.fetchone() if one else cur.fetchall()
 
 

@@ -105,6 +105,10 @@ eq "웹훅 주소가 서버 기록에 없음" "$(on "journalctl --no-pager | gre
 env_file sk-ant-wrong > "$T/env2"; ALLOW_MISSING=1 rem bash $I/secrets.sh "$T/env2" >/dev/null; rem bash $I/deploy.sh jegap.test >/dev/null 2>&1
 has "키를 바꾸면 파드에 반영됨" "$(rem kubectl -n jegap exec deploy/ai -- printenv ANTHROPIC_API_KEY)" "sk-ant-wrong"
 has "틀린 AI 키여도 신혼부부 답(서버 문장)" "$(curl -s -m 60 -X POST https://jegap.test/api/ai/answer -H 'content-type: application/json' -d '{"complex_id":"11710-8865","area":85,"question":"newlywed"}')" '"text":"신혼부부라면'
+n=$(docker logs t-hook 2>&1 | grep -c 'JeGap error'); curl -s -m 90 -o /dev/null -X POST https://jegap.test/api/ai/ask -H 'content-type: application/json' --data-binary @- <<< '{"complex_id":"11710-8865","area":85,"session_id":"rehearsal","question":"비밀질문 이 동네 집값 흐름은?"}'   # 윈도우 curl은 명령 인자의 한글을 깨뜨린다
+sleep 3; hook=$(docker logs t-hook 2>&1)
+eq "앱 오류가 디스코드로 (한국어 · 영어)" "$(grep -c 'JeGap error' <<< "$hook") $(grep -c '오류 / Error' <<< "$hook")" "$((n+1)) $((n+1))"
+eq "알림에 질문이 없음" "$(grep -c 비밀질문 <<< "$hook")" 0
 
 docker restart t-server >/dev/null; s=$(date +%s); for _ in $(seq 1 90); do [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' https://jegap.test/api/meta)" = 200 ] && break; sleep 2; done
 echo "  서버 재시작 뒤 $(( $(date +%s)-s ))초"; sleep 5; bash infrastructure/tests/cluster.sh https://jegap.test >/dev/null && ok "재시작 뒤 그대로" || bad "재시작 뒤 그대로"

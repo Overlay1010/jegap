@@ -271,3 +271,16 @@ def test_what_the_fifth_eval_showed():
     assert ask.off_scope("도구가 계산한 예상 거래가는 층별 가운데 값입니다.")
     assert ask.off_scope("사용자가 판교역까지 출퇴근 시간을 물었습니다. 이 단지 자료에는 없습니다.")
     assert not ask.off_scope("이 단지는 외국인 사용자가 많은 역 근처 아파트입니다.")
+
+
+def test_failed_answer_is_told_without_the_question(svc, monkeypatch):
+    from jegap_ai import alert
+
+    sent = []
+    monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "x")
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.example/x")
+    monkeypatch.setattr(alert, "_post", lambda url, text: sent.append(text))
+    monkeypatch.setattr(alert, "_seen", {})
+    assert post(RuntimeError("비밀 질문"), question="비밀 질문")["fallback"] == "error"
+    alert.wait()
+    assert len(sent) == 1 and "POST /api/ai/ask" in sent[0] and "RuntimeError" in sent[0] and "비밀" not in sent[0]

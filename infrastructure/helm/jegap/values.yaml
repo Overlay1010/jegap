@@ -26,6 +26,7 @@ apps:
     ready: { httpGet: { path: /api/meta, port: 8000 } }   # 공개된 판이 있어야 준비된 것
     memory: 384Mi
     secrets: [JEGAP_API_DB]
+    optionalSecrets: [DISCORD_WEBHOOK_URL]   # 앱 오류 알림
   ai:
     port: 8001
     path: /api/ai
@@ -34,7 +35,7 @@ apps:
     env: { JEGAP_ANALYSIS_URL: "http://analysis:8000" }
     secrets: [JEGAP_AI_DB, JEGAP_AI_IP_SALT]
     # 없으면 그 기능만 안내 문구로 바뀐다 (신혼부부 답 · 통근 · 추적)
-    optionalSecrets: [ANTHROPIC_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, KAKAO_REST_API_KEY, ODSAY_API_KEY]
+    optionalSecrets: [ANTHROPIC_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL, KAKAO_REST_API_KEY, ODSAY_API_KEY, DISCORD_WEBHOOK_URL]
   web:
     port: 8080
     path: /

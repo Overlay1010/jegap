@@ -15,7 +15,7 @@ from typing import Literal
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import ask, commute, config, evidence, llm, tracing
+from . import alert, ask, commute, config, evidence, llm, tracing
 from .analysis import Analysis, Unavailable
 from .guard import SITE, allowed_numbers, banned_words, unmatched_numbers
 from .store import Store, ip_key
@@ -47,6 +47,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="JeGap ai-service", lifespan=lifespan)
+alert.install(app, "ai")
+NO_ANSWER = ("AI 답 대신 안내 문구", "a notice instead of the AI answer")
 
 
 class AnswerIn(BaseModel):
@@ -102,7 +104,8 @@ def answer(body: AnswerIn, request: Request):
     # ④ Claude
     try:
         reply = llm.generate(st.client, cfg, body.question, ev.facts)
-    except Exception:  # SDK 오류 · 시간 초과 — 재시도는 SDK 기본만 (ai-design 6장)
+    except Exception as e:  # SDK 오류 · 시간 초과 — 재시도는 SDK 기본만 (ai-design 6장)
+        alert.tell("ai", "POST /api/ai/answer", e, NO_ANSWER)
         store.log_call(body.question, pv, cfg.model, "error")
         return {"fallback": "error"}
     # ⑤ 돈은 썼으므로 검사 전에 더한다
@@ -221,7 +224,8 @@ def ask_free(body: AskIn, request: Request):
         outcome, text, tries = ask.answer(st.client, cfg, st.analysis, ctx, [(h.q, h.a) for h in body.history], body.question, on_usage)
         if len(tries) > 1:  # 버린 첫 답도 결과 이름은 남긴다. 비용은 아래 마지막 줄에 합쳐서
             store.log_call("ask", pv, cfg.model, tries[0][0])
-    except Exception:  # 분석 API · SDK 오류 · 시간 초과. 오류 글에 질문이 섞일 수 있어 로그로 남기지 않는다
+    except Exception as e:  # 분석 API · SDK 오류 · 시간 초과. 오류 글에 질문이 섞일 수 있어 로그로 남기지 않는다
+        alert.tell("ai", "POST /api/ai/ask", e, NO_ANSWER)
         outcome = "error"
     store.log_call("ask", pv, cfg.model, outcome, cost_usd=cost, latency_ms=int((time.perf_counter() - t) * 1000), usage=used)
     if outcome not in ("ok", "off_topic"):

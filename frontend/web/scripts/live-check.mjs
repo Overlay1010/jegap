@@ -29,7 +29,7 @@ const result = await p.locator('.result h3').innerText(); await p.locator('.resu
 step = 'AI'
 await p.getByRole('button', { name: /AI에게 물어보기/ }).first().click()
 await p.getByRole('button', { name: /왜 이 가격/ }).click()
-const why = await p.getByText('계산에 쓴 마지막 거래는').first().innerText(); await shot('4-why')
+const why = await p.getByText('기준으로 삼은 거래는').first().innerText(); await shot('4-why')
 console.log(JSON.stringify({ 결과: result, 답: why, 요청: n, 오류: [...new Set(bad)] }, null, 1))
 await b.close()
 process.exit(bad.length ? 1 : 0)

@@ -1,6 +1,9 @@
 """배포 때 새 앱보다 먼저 도는 DB 칸 추가 (app.migrate)."""
 
-from app import migrate
+from app import main, migrate
+from jegap_pipeline import db
+from psycopg.conninfo import make_conninfo
+from psycopg_pool import ConnectionPool
 
 
 def _has(conn, column):
@@ -38,3 +41,17 @@ def test_one_row_current_becomes_one_row_per_kind(empty_db):
     empty_db.execute("INSERT INTO serving.model_version (version, confirmed_month, train_rows, model_file) VALUES ('x', '2026-10', 1, 'm')")
     empty_db.execute("INSERT INTO serving.serving_current (kind, version, base_date) VALUES ('officetel', 'x', '2026-12-18')")
     assert empty_db.execute("SELECT count(*) FROM serving.model_version WHERE kind = 'apartment'").fetchone()[0] == 2
+
+
+def test_added_column_does_not_break_the_running_app(empty_db, monkeypatch):
+    """배포 때 칸이 늘어난 직후, 아직 내려가지 않은 앱의 같은 조회가 계속 되어야 한다."""
+    empty_db.execute(migrate.SCHEMA.read_text(encoding="utf-8"))
+    empty_db.commit()
+    with ConnectionPool(make_conninfo(db.conninfo(), dbname=empty_db.info.dbname), kwargs=main.pool.kwargs, min_size=1, max_size=1) as pool:
+        monkeypatch.setattr(main, "pool", pool)
+        for _ in range(8):  # psycopg는 같은 조회를 5번 넘게 하면 준비해 둔다
+            main.q("SELECT * FROM serving.complex WHERE complex_id = %s", ("x",))
+        empty_db.execute("ALTER TABLE serving.complex ADD COLUMN new_column int")
+        empty_db.commit()
+        for _ in range(8):
+            assert main.q("SELECT * FROM serving.complex WHERE complex_id = %s", ("x",)) == []
