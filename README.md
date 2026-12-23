@@ -249,6 +249,7 @@ notebook/v2_5year_notebook/
 ├─ eda/v3/                        V3 집 단위 재점검 (01 동 · 호별 공시가격 → 02 신규 단지 → 03 단지 가격 변화)
 └─ eda/v1/ · model/*/[123]0_*     V1 기록
 notebook/officetel/               오피스텔 (01 수집 → 02 EDA → 03 위치 → 04 모델 → 05 가격대 → 06 비슷한 건물)
+notebook/capital/                 경기 · 인천 (01 실거래 → 02 거래별 재료 → 03 지역 재료 → 04 건물 정보 · 재건축, 모델은 아직)
 data/
 ├─ v2_5year_seoul/raw · processed  실거래 원본, Feature 테이블 (v2_trade · v2_complex · v2_region_month)
 ├─ officetel_seoul/                오피스텔 실거래 · 건물 자료

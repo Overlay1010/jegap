@@ -29,7 +29,8 @@ STORE_KO = {
 }  # fmt: skip
 
 
-def stores(snap: Path) -> None:
+def store_table() -> pd.DataFrame:
+    """전국 목록 (한글 열 이름)."""
     k, rows, page = key("DATA_GO_KR_API_KEY"), [], 1
     while True:
         body = get(STORE_URL, {"serviceKey": k, "pageNo": page, "numOfRows": 1000, "returnType": "json"}).json()["response"]["body"]
@@ -43,17 +44,25 @@ def stores(snap: Path) -> None:
     d = pd.DataFrame(rows)
     if unknown := set(d.columns) - set(STORE_KO):
         raise ValueError(f"대규모점포 API에 처음 보는 열: {sorted(unknown)} — 열 이름표 갱신")
-    d = d.rename(columns=STORE_KO)[list(STORE_KO.values())].replace("", None)
+    return d.rename(columns=STORE_KO)[list(STORE_KO.values())].replace("", None)
+
+
+def stores(snap: Path) -> None:
+    d = store_table()
     d.to_csv(snap / EXT / "large_scale_store.csv", index=False, encoding="cp949", errors="replace")
     print(f"  대규모점포: {len(d)}곳(전국), 최종수정 ~{d['최종수정시점'].max()}", flush=True)
     store_coords(snap, d)
 
 
-def _kakao(endpoint: str, query: str) -> tuple[float | None, float | None]:
+def kakao(endpoint: str, query: str) -> list[dict]:
     time.sleep(0.2)
-    docs = get(
+    return get(
         f"https://dapi.kakao.com/v2/local/search/{endpoint}.json", {"query": query}, headers={"Authorization": f"KakaoAK {key('KAKAO_REST_API_KEY')}"}
     ).json()["documents"]
+
+
+def _kakao(endpoint: str, query: str) -> tuple[float | None, float | None]:
+    docs = kakao(endpoint, query)
     if endpoint == "keyword":
         seoul = [x for x in docs if str(x.get("road_address_name", "")).startswith("서울") or str(x.get("address_name", "")).startswith("서울")]
         docs = seoul or docs

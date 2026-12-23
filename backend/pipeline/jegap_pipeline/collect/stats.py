@@ -23,8 +23,8 @@ RONE_SUPPLY = {"A_2024_00076": "(월) 매매수급동향_아파트.csv", "A_2024
 RONE_PRICE = {"A_2024_00016": "(월) 매매가격지수_주택종합.csv", "A_2024_00019": "(월) 전세가격지수_주택종합.csv"}
 
 
-def rone_table(statbl_id: str, start: str, cycle: str = "MM") -> pd.DataFrame:
-    """(지역 경로, 기준월, 값) — 서울만. 지역 경로 = CLS_FULLNM ('서울>강북지역>도심권>종로구'). cycle="WK"면 기준월 대신 주(월요일, YYYYMMDD)."""
+def rone_table(statbl_id: str, start: str, cycle: str = "MM", region: str = "서울") -> pd.DataFrame:
+    """(지역 경로, 기준월, 값) — region(정규식)과 그 아래만. 경로 = CLS_FULLNM(서울>강북지역>도심권>종로구). cycle="WK"면 기준월 대신 주(월요일, YYYYMMDD)."""
     rows, page, k = [], 1, key("RONE_API_KEY")
     params = {"KEY": k, "Type": "json", "pSize": 1000, "STATBL_ID": statbl_id, "DTACYCLE_CD": cycle, "START_WRTTIME": start.replace("-", "")}
     while True:
@@ -38,7 +38,7 @@ def rone_table(statbl_id: str, start: str, cycle: str = "MM") -> pd.DataFrame:
     d = pd.DataFrame(rows)
     if d["ITM_NM"].nunique() != 1:
         raise ValueError(f"R-ONE {statbl_id} 항목이 하나가 아님: {set(d['ITM_NM'])}")
-    d = d[d["CLS_FULLNM"].fillna("").str.match(r"^서울(>|$)")]
+    d = d[d["CLS_FULLNM"].fillna("").str.match(rf"^({region})(>|$)")]
     when, at = ("주", d["WRTTIME_DESC"].str.replace("-", "")) if cycle == "WK" else ("기준월", pd.PeriodIndex(d["WRTTIME_IDTFR_ID"], freq="M"))
     out = pd.DataFrame({"경로": d["CLS_FULLNM"], when: at, "값": d["DTA_VAL"].astype(float)})
     if out.duplicated(["경로", when]).any():
@@ -200,9 +200,9 @@ def _seoul_codes(m: pd.DataFrame) -> tuple[str, list[str]]:
     return obj_id, [seoul] + under["ITM_ID"].tolist()
 
 
-def _kosis_table(org, tbl, prd_se, start, end, item_ids=None) -> pd.DataFrame:
+def _kosis_table(org, tbl, prd_se, start, end, item_ids=None, pick=_seoul_codes) -> pd.DataFrame:
     m = pd.DataFrame(kosis_get("statisticsData.do", method="getMeta", type="ITM", orgId=org, tblId=tbl))
-    region_obj, regions = _seoul_codes(m)
+    region_obj, regions = pick(m)
     items = item_ids or m.loc[m["OBJ_ID"].eq("ITEM"), "ITM_ID"].tolist()
     others = [o for o in m["OBJ_ID"].unique() if o not in ("ITEM", region_obj)]  # 지역 외 분류(연령 · 매입자거주지 등)는 전체
     obj_params, cells = {}, len(regions) * len(items)
@@ -233,9 +233,9 @@ def _kosis_table(org, tbl, prd_se, start, end, item_ids=None) -> pd.DataFrame:
     return pd.DataFrame(rows).assign(collected=date.today().strftime("%Y%m%d"))
 
 
-def demographics(snap: Path, end: pd.Period) -> None:
+def kosis_tables(end: pd.Period) -> list[tuple]:
     me = f"{end.year}12"  # 끝은 넉넉히: KOSIS가 있는 달까지만 준다
-    tables = [
+    return [
         ("101", "DT_1B040A3", "M", "201801", me, ["T20"]),
         ("101", "DT_1B040B3", "M", "201801", me, ["T1"]),
         ("101", "DT_1B04006", "M", "201801", me, ["T2"]),
@@ -244,7 +244,10 @@ def demographics(snap: Path, end: pd.Period) -> None:
         ("408", "DT_408_2006_S0077", "M", "201901", me, None),
         ("101", "DT_1JU1501", "Y", "2015", str(end.year - 1), ["T10", "T30"]),
     ]
-    for org, tbl, prd, start, e, items in tables:
+
+
+def demographics(snap: Path, end: pd.Period) -> None:
+    for org, tbl, prd, start, e, items in kosis_tables(end):
         d = _kosis_table(org, tbl, prd, start, e, items)
         d.to_parquet(snap / EXT / "kosis" / f"{tbl}.parquet", index=False)
         print(f"  KOSIS {tbl}: ~{d['PRD_DE'].max()}", flush=True)

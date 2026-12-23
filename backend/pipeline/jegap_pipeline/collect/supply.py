@@ -43,6 +43,15 @@ UNSOLD_META = f"{MOLIT}/portal/cate/statMetaView.do?hRsId=32&hFormId=2082"
 UNSOLD = PROC / "supply" / "unsold_seoul_gu_monthly.parquet"
 
 
+def unsold_file(atts: list[str], ref: pd.Period, meta: str) -> tuple[str, bytes] | None:
+    """그달 전국 파일 (확장자, 내용). 공표 전이면 None."""
+    cands = [a for a in atts if (m := re.search(r"\((\d{4})년\s*(\d{1,2})월말\)", a)) and (int(m[1]), int(m[2])) == (ref.year, ref.month)]
+    name = f"미분양주택현황({ref.year}년{ref.month}월말)_통계누리.xlsx"
+    if not cands or not (content := _download(name if name in cands else cands[0], meta)):
+        return None
+    return ".xlsx", content
+
+
 def unsold(snap: Path, end: pd.Period) -> None:
     have = pd.read_parquet(snap / UNSOLD)
     last = pd.Period(have["ref_month"].max(), "M")
@@ -50,11 +59,9 @@ def unsold(snap: Path, end: pd.Period) -> None:
     raw.mkdir(parents=True, exist_ok=True)
     paths = []
     for ref in pd.period_range(last + 1, end, freq="M"):
-        cands = [a for a in atts if (m := re.search(r"\((\d{4})년\s*(\d{1,2})월말\)", a)) and (int(m[1]), int(m[2])) == (ref.year, ref.month)]
-        name = f"미분양주택현황({ref.year}년{ref.month}월말)_통계누리.xlsx"
-        if not cands or not (content := _download(name if name in cands else cands[0], UNSOLD_META)):
+        if (got := unsold_file(atts, ref, UNSOLD_META)) is None:
             break  # 아직 공표 전 — 이후 달도 없다
-        (path := raw / f"unsold_{ref.strftime('%Y%m')}.xlsx").write_bytes(content)
+        (path := raw / f"unsold_{ref.strftime('%Y%m')}.xlsx").write_bytes(got[1])
         paths.append(path)
     if paths:
         new = sp.parse_unsold(paths)
@@ -81,8 +88,8 @@ def _num(v):
         return None
 
 
-def parse_reference_sheet(book) -> dict:
-    """'참고1 주택유형별 대분류' 시트의 서울 블록별 (제목 날짜, 계, 아파트): ytd · prev_ytd · month (04c 그대로)."""
+def parse_reference_sheet(book, region: str = "서울") -> dict:
+    """'참고1 주택유형별 대분류' 시트의 한 시도(region) 블록별 (제목 날짜, 계, 아파트): ytd · prev_ytd · month (04c 그대로)."""
     sheet = next(s for s in book.sheets() if "대분류" in s.name)
     rows = [sheet.row_values(r) for r in range(sheet.nrows)]
     hdr_r = next(r for r, row in enumerate(rows) if {"구분", "아파트"} <= set(map(_norm, row)))
@@ -96,9 +103,9 @@ def parse_reference_sheet(book) -> dict:
         ym = (int(dm.group(1)), int(dm.group(2))) if dm else None
         c_tot = next(c for c in range(c0, c1) if hdr[c] == "계")
         c_apt = next(c for c in range(c0, c1) if hdr[c] == "아파트")
-        seoul = next(row for row in rows[hdr_r + 1 :] if _norm(row[c0]) == "서울")
+        mine = next(row for row in rows[hdr_r + 1 :] if _norm(row[c0]) == region)
         key_ = "month" if "월계" in label else ("ytd" if "ytd" not in result else "prev_ytd")
-        result[key_] = (ym, _num(seoul[c_tot]), _num(seoul[c_apt]))
+        result[key_] = (ym, _num(mine[c_tot]), _num(mine[c_apt]))
     return result
 
 
@@ -161,9 +168,10 @@ def official(snap: Path, end: pd.Period) -> None:
 APPLYHOME = "https://api.odcloud.kr/api/ApplyhomeInfoDetailSvc/v1/getAPTLttotPblancDetail"
 
 
-def applyhome(snap: Path) -> None:
+def announcements(area: str) -> list[dict]:
+    """그 지역 분양공고 전부."""
     k, per, rows = key("DATA_GO_KR_API_KEY"), 500, []
-    params = {"serviceKey": k, "perPage": per, "returnType": "JSON", "cond[SUBSCRPT_AREA_CODE_NM::EQ]": "서울"}
+    params = {"serviceKey": k, "perPage": per, "returnType": "JSON", "cond[SUBSCRPT_AREA_CODE_NM::EQ]": area}
     first = get(APPLYHOME, {**params, "page": 1}, headers={"User-Agent": "Mozilla/5.0"}).json()
     total, rows = int(first["matchCount"]), list(first["data"])
     for page in range(2, (total + per - 1) // per + 1):
@@ -171,6 +179,11 @@ def applyhome(snap: Path) -> None:
         time.sleep(0.3)
     if len(rows) != total:
         raise ValueError(f"청약홈 {len(rows)}행 ≠ matchCount {total}")
+    return rows
+
+
+def applyhome(snap: Path) -> None:
+    rows = announcements("서울")
     stamp = date.today().strftime("%Y%m%d")
     out = snap / EXT / "applyhome"
     for old in out.glob("apt_announcements_seoul_*.parquet"):  # 한 수집 폴더에는 그날 스냅숏 하나만
