@@ -49,7 +49,11 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for s in analysis ai web pipeline; do docker push "$PREFIX$s:$TAG"; done
+          # GHCR이 조각을 다 받고도 가끔 "unknown blob"으로 거절한다 (2026-12-23, 하나씩 올려도 남) → 같은 이미지를 다시 올린다
+          for s in analysis ai web pipeline; do
+            for n in 1 2 3 4 5; do docker push "$PREFIX$s:$TAG" && continue 2; sleep $((n * 10)); done
+            exit 1
+          done
 
   merge:
     needs: build
@@ -75,5 +79,6 @@ jobs:
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for s in analysis ai web pipeline; do
-            docker buildx imagetools create -t "$PREFIX$s:$SHA" "$PREFIX$s:$SHA-amd64" "$PREFIX$s:$SHA-arm64"
+            for n in 1 2 3 4 5; do docker buildx imagetools create -t "$PREFIX$s:$SHA" "$PREFIX$s:$SHA-amd64" "$PREFIX$s:$SHA-arm64" && continue 2; sleep $((n * 10)); done
+            exit 1
           done
