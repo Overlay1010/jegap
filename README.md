@@ -1,16 +1,16 @@
 # JeGap (제값) — ML 적정가 예측 · LLM 상담 서울 아파트 · 오피스텔 B2C 서비스
 
-**보고 있는 집 가격이 실거래 기준으로 어디쯤인지 알려 주는 서비스.** 서울 아파트 5년치 실거래로 학습한 모델이 단지 · 평형 · 층마다 예상 거래가와 예상 가격대를 계산하고, 사용자가 본 매물 가격(호가)을 넣으면 그 가격대 어디쯤인지와 **그 숫자가 나온 과정**(마지막 거래 → 구 집값 변화 → 층 · 단지 특성)을 보여 준다.
+**보고 있는 집 가격이 실거래 기준으로 어디쯤인지 알려 주는 서비스.** 서울 아파트 5년치 실거래로 학습한 모델과 오피스텔 전용 모델이 단지(건물) · 평형 · 층마다 예상 거래가와 예상 가격대를 계산하고, 사용자가 본 매물 가격(호가)을 넣으면 그 가격대 어디쯤인지와 **그 숫자가 나온 과정**(마지막 거래 → 구 집값 변화 → 층 · 단지 특성)을 보여 준다.
 
 > 이름의 Gap은 거래가와 예상 거래가의 차이를 뜻한다. 예상 거래가는 실거래가로 학습한 통계 추정이며 감정평가가 아니다.
 
 ![데모: 첫 화면 → '송파' 검색 → 송파구 단지 목록 · 동 말풍선 → 헬리오시티 단지 패널 → 층별 예상 가격대 → 매물 가격 28억 비교](docs/images/demo.gif)
 
-> **V4 (2026-12) — 서비스 완성.** 데이터 수집 → 예측 → 서빙 DB → 분석 API → 웹 화면 → AI 상담까지 이어져 있고, `main`에 올리면 서버가 스스로 새 버전으로 바뀝니다. 데모 서버는 비용 때문에 필요할 때만 켭니다(2026-12-23 현재 꺼짐). 사용성 시험은 아직 하지 않았습니다. 다음은 수도권 확장입니다.
+> **V4 (2026-12) — 서비스 완성.** 데이터 수집 → 예측 → 서빙 DB → 분석 API → 웹 화면 → AI 상담까지 이어져 있습니다. 데모 서버는 비용 때문에 필요할 때만 켭니다(2026-12-23 현재 꺼짐). 자동 갱신과 새 버전 자동 배포는 PC에서 서버를 흉내 내 확인했고, 실제 서버에서는 다음에 켤 때 처음 돌아갑니다. 사용성 시험은 아직 하지 않았습니다. 다음은 수도권 확장입니다.
 
 ## 한 번의 흐름
 
-1. **찾기** — 첫 화면 한 칸에서 단지 · 지역(구 · 동) · 초등학교 이름으로 검색. 지도는 넓게 보면 구, 가까이 보면 동, 더 가까이 보면 단지 말풍선(3.3㎡(평)당 예상 거래가, 단지는 전체 가격)
+1. **찾기** — 첫 화면 한 칸에서 아파트 · 오피스텔 · 지역(구 · 동) · 초등학교 이름으로 검색. 위쪽 '아파트 | 오피스텔'로 유형을 바꾼다. 지도는 넓게 보면 구, 가까이 보면 동, 더 가까이 보면 단지 말풍선(3.3㎡(평)당 예상 거래가, 단지는 전체 가격)
 2. **단지 패널** — 평형을 고르면 예상 거래가 · 층별 예상 가격대(도면처럼 층 단면 위 치수선) · 같은 평형 최근 거래 · 구 최근 4주 집값 변화 · 비교해 볼 만한 단지 · 배정 초등학교
 3. **매물 가격 비교** — 층과 가격을 넣으면 "예상 가격대 안이에요 / 높은 편이에요 …"와 차이 %, 예상 거래가가 나온 4단계 설명. 거래가 오래됐거나 없는 집은 판정하지 않고 "비교하기 어려워요"
 
@@ -20,14 +20,14 @@
 | **매물 가격 비교 결과** | **어두운 테마** | **휴대폰** |
 | ![매물 가격 28억 비교 결과와 4단계 설명](docs/images/judge.png) | ![어두운 테마의 지역 화면](docs/images/dark.png) | ![휴대폰 아래 시트의 단지 패널](docs/images/phone.png) |
 
-화면 그림은 브라우저 테스트와 같은 녹화 API 응답으로 다시 만든다 (`frontend/web/scripts/readme-shots.mjs`, DB 없이).
+화면 그림은 2026-12-04 기준 자료를 녹화한 API 응답(브라우저 테스트와 같은 것)으로 다시 만든다 (`frontend/web/scripts/readme-shots.mjs`, DB 없이).
 
 ## 무엇이 다른가
 
-- **사용자가 이미 보는 값과 겨룬다.** 모델은 "같은 단지 · 같은 면적 직전 실거래가"(6.67%)보다 정확해야 의미가 있다 — Test 중개거래 MAPE **5.35%**. 직전 거래가 1년 안에 있는 집에서는 "직전 거래가 × 구 시세 변화" 대비 상대 개선 14 ~ 18%(2024-07 ~ 2026-06 중개거래)로, 그 차이가 왜 나는지를 설명 단계로 보여 준다
-- **시점을 속이지 않는다.** 모든 Feature는 그 거래 시점에 공표돼 있던 값만 쓰고(신고 기한 30일 · 지수 공표일 · 공시일), 서비스 판도 같은 규칙으로 만든다. 노트북 계산을 서비스 패키지(`apt-core`)로 옮기며 **노트북 산출물과 값이 완전히 같음**을 테스트로 증명했다(x64 · arm64 CI)
+- **사용자가 이미 보는 값과 겨룬다.** 모델은 "같은 단지 · 같은 면적 직전 실거래가"(6.67%)보다 정확해야 의미가 있다 — 2026 상반기 중개거래 MAPE는 V2 모델 5.35%, 지금 서비스는 최근 거래 보정을 더해 **4.99%**다. V2 모델은 직전 거래가 1년 안에 있는 집에서는 "직전 거래가 × 구 시세 변화" 대비 상대 개선 14 ~ 18%(2024-07 ~ 2026-06 중개거래)로, 그 차이가 왜 나는지를 설명 단계로 보여 준다 (아파트 기준)
+- **시점을 속이지 않는다.** 모든 Feature는 그 거래 시점에 공표돼 있던 값만 쓰고(신고 기한 30일 · 지수 공표일 · 공시일), 서비스 판도 같은 규칙으로 만든다. 노트북 계산을 서비스 패키지(`apt-core`)로 옮기며 **노트북 산출물과 값이 같음**을 테스트로 확인했다(Windows는 완전히 같음, Linux x64 · arm64 CI는 실수 끝자리 차이만 허용)
 - **안 되는 건 안 된다고 남긴다.** 후보 Feature · 학습 방법은 결과를 보기 전에 정한 기준으로만 채택한다. 지금까지 불채택: 보완 3 ~ 5의 후보 6개, V3 집 단위 점검 후보 전부, V4 신규 단지 보정(2026-12, 아래). 지역 상승 예측은 최근 4주 흐름 기준선을 못 넘어 확률을 보여 주지 않는다
-- **예상 가격대는 실제로 맞는 폭이다.** "지난 3개월 실제 거래 10건 중 8건이 이 폭 안"을 매달 다시 재고(포함률 81.7 ~ 86.7%, 2026-07 ~ 10), 오차가 큰 집단(신규 단지 · 직전 거래 1년+)은 판정하지 않는다
+- **예상 가격대는 실제로 맞는 폭이다.** 최근 3개월 실제 거래 10건 중 8건이 들어오도록 폭을 매달 다시 정하고(실제 포함률 81.7 ~ 86.7%, 2026-07 ~ 10), 오차가 큰 집단(신규 단지 · 직전 거래 1년+)은 판정하지 않는다
 
 ## V4 결과 요약 — 서비스
 
@@ -35,9 +35,9 @@
 |---|---|
 | **최근 거래 보정** | 신고된 지 얼마 안 된 거래의 오차로 지금 예측을 고친다. 2026 상반기 중개거래 MAPE 5.35 → **4.99%**, 마지막 판정 2026-11 4.66 → **4.59%** ([노트북](notebook/v2_5year_notebook/model/regression/12_recent_trades.ipynb)) |
 | **서울 오피스텔** | 전용 모델, 건물 3,015곳. 화면에 있는 집 MAPE 검증 5.28% · 시험 5.90%. 같은 지도에서 '아파트 \| 오피스텔'로 바꿔 본다 ([노트북](notebook/officetel)) |
-| **AI 상담** | 버튼 3개(왜 이 가격 · 신혼부부 · 통근)와 자유 질문. 숫자는 분석 API에서만 받고, 답에 나온 숫자를 모두 검사해 다르면 버린다. 하루 비용 상한 ([설계](docs/ai-design.md)) |
-| **자동 갱신** | 매주 금요일 다시 계산 · 매달 1일 다시 학습. 결과가 이상하면 공개하지 않고 지금 판을 그대로 둔다 |
-| **자동 배포** | k3s + Helm + Argo CD. PC에서 서버를 흉내 낸 연습에서 새 버전으로 바뀌는 동안 끊긴 요청 102번 중 0번 |
+| **AI 상담** | **AI(Claude Haiku 5.5)는 자유 질문에만 쓴다.** 숫자는 분석 API에서만 받고, 답에 나온 숫자를 모두 검사해 근거에 없으면 버린다. 하루 비용 상한. 버튼 3개는 AI가 아니다: '왜 이 가격'과 '신혼부부'는 서버가 규칙으로 쓴 문장, '통근'은 대중교통 경로 검색 ([설계](docs/ai-design.md)). 답의 품질은 채점 AI와 Claude가 읽어 평가했고 사람이 전체를 확인하지는 않았다 |
+| **자동 갱신** | 매주 금요일 다시 계산 · 매달 1일 다시 학습. 결과가 이상하면 공개하지 않고 지금 판을 그대로 둔다. PC에서 확인했고, 실제 서버에서 예약 시각에 돌아간 적은 아직 없다 |
+| **자동 배포** | k3s + Helm + Argo CD. `main`에 올리면 새 버전으로 바뀐다. PC에서 서버를 흉내 낸 연습에서 새 버전으로 바뀌는 동안 끊긴 요청 102번 중 0번 |
 | **알림 (디스코드)** | 앱 오류(짐작되는 원인 포함) · 갱신과 백업 실패 · 사이트가 안 열림 · 매주 정부와 서울시의 부동산 정책 발표 |
 
 시험했지만 넣지 않은 것: 딥러닝(TabM)을 섞으면 4.364 → 4.278%로 나아지지만 미리 정한 기준 0.1%p에 못 미쳐 불채택([노트북](notebook/v2_5year_notebook/model/regression/13_deep_learning.ipynb)). 신규 단지 보정은 아래. 자세한 과정은 [v4-design.md](docs/v4-design.md).
@@ -97,7 +97,7 @@
 
 ### 서빙 DB (Postgres `serving` 스키마)
 
-파이프라인이 미리 계산해 쓰고, analysis API는 읽기만 합니다 (API 계정이 쓸 수 있는 표는 `events_daily` · `judgment_events` 두 개뿐). 원본: [schema.sql](backend/pipeline/jegap_pipeline/schema.sql), 설계: [v4-design.md](docs/v4-design.md) 3-2.
+파이프라인이 미리 계산해 쓰고, analysis API는 읽기만 합니다 (API 계정이 쓸 수 있는 표는 `events_daily` · `judgment_events` 두 개뿐). 그림은 주요 칸만 적었습니다. 원본: [schema.sql](backend/pipeline/jegap_pipeline/schema.sql), 설계: [v4-design.md](docs/v4-design.md) 3-2.
 
 ```mermaid
 erDiagram
@@ -106,11 +106,13 @@ erDiagram
     complex ||--o{ fair_price : "단지"
     complex ||--o{ similar_complex : "기준 단지"
     complex ||--o{ similar_complex : "비교 단지"
+    model_version ||--o{ area_version : "판 버전"
+    complex ||--o{ area_version : "평형"
     complex ||..o{ trade : "단지 (FK 없음)"
     complex ||..o{ judgment_events : "단지 (FK 없음)"
 
     model_version {
-        text version PK "YYYY-MM"
+        text version PK "YYYY-MM, 오피스텔은 YYYY-MM-officetel"
         text confirmed_month "학습 확정월 m-2"
         int train_rows
         text model_file
@@ -122,7 +124,7 @@ erDiagram
         date base_date "기준일 금요일 또는 1일"
     }
     complex {
-        text complex_id PK "국토부 단지일련번호"
+        text complex_id PK "국토부 단지일련번호, 오피스텔은 구 코드 + 해시"
         text name
         text gu
         text dong
@@ -154,6 +156,20 @@ erDiagram
         bool judgeable
         text reference_reason "참고용 사유"
         float last_price "설명 근거"
+    }
+    area_version {
+        text version PK,FK
+        date base_date PK
+        text complex_id PK,FK
+        int pyeong PK "전용면적 반올림 ㎡"
+        int total "대표 면적의 예상 거래가"
+        bool is_default "첫 화면 평형"
+    }
+    school {
+        text name PK
+        text kind
+        float lat
+        float lon
     }
     trade {
         text trade_key PK "해시 + 순번"
@@ -195,10 +211,19 @@ erDiagram
         text judgment
         text version
     }
+    judgment_monthly {
+        date month PK
+        text gu PK
+        text price_band PK
+        text judgment PK
+        numeric ratio PK "호가 / 예상 거래가"
+        int n
+    }
 ```
 
-- `fair_price`는 판(버전 × 기준일)마다 단지 × 전용면적 × 층 약 36만 행입니다. 화면이 보는 판은 `serving_current`가 유형(아파트 · 오피스텔)마다 한 줄로 정하고, 새 판은 한 트랜잭션으로 쓴 뒤 마지막에 이 줄만 바꿉니다.
-- 아직 없는 표 (설계에 있음): `pipeline_runs`(실행 기록)는 만들지 않고 디스코드 알림 · Job 기록으로 대신합니다. `monitoring_monthly`(포함률 · MAPE 감시)는 아직 없습니다. `llm_daily`(AI 비용 · 품질)는 1단계에서 ai-service 자기 기록의 하루 요약 뷰 `ai.daily_summary`로 대신합니다.
+- `fair_price`는 판(버전 × 기준일)마다 단지 × 전용면적 × 층으로 아파트 약 36만 행, 오피스텔 약 8.7만 행입니다. 화면이 보는 판은 `serving_current`가 유형(아파트 · 오피스텔)마다 한 줄로 정하고, 새 판은 한 트랜잭션으로 쓴 뒤 마지막에 이 줄만 바꿉니다.
+- 아직 없는 표 (설계에 있음): `pipeline_runs`(실행 기록)는 만들지 않고 디스코드 알림 · Job 기록으로 대신합니다. `monitoring_monthly`(포함률 · MAPE 감시)는 아직 없습니다. `llm_daily`(AI 비용 · 품질)는 하루 요약 뷰 `ai.daily_summary`로 대신합니다.
+- AI 상담은 따로 `ai` 스키마를 씁니다(`usage_daily` 한도 · `answer` 답 저장 · `call` 호출 기록 · `feedback`). 호출 기록에는 질문과 답의 원문을 넣지 않습니다.
 - `judgment_events`에는 IP · 대화 내용 · 기기 정보를 넣지 않습니다. 12개월이 지난 달은 자동 갱신 때 `judgment_monthly`(월 · 구 · 가격대 · 판정 단계 · 호가/예상 거래가 비율별 건수)로 모으고 원본은 지웁니다.
 
 ### 데이터를 어디에 두나
@@ -207,8 +232,8 @@ erDiagram
 |---|---|---|---|
 | 코드 · 정책 CSV · 노트북 산출물(`data/`의 커밋분) · 모델 | GitHub | 같은 저장소에서 받음 | Git |
 | 서빙 DB (적정가 · 거래 · 판정 기록) | PC의 Docker Postgres | 서버 Postgres (볼륨 10Gi) | 매일 `pg_dump` → 객체 저장소 (AWS 단계 S3, Oracle 단계 OCI Object Storage) |
-| 날짜별 수집 원본 · 학습한 모델 파일 | PC | 서버 작업 볼륨 (20Gi) | 매달 객체 저장소로 복사 |
-| 월 스냅숏 (학구도 · 대규모점포 등 최신판만 받을 수 있는 자료) | PC (`data/snapshots`, gitignore) | 서버 `snapshot-monthly` 작업 | 매달 객체 저장소로 복사 |
+| 날짜별 수집 원본 · 학습한 모델 파일 | PC | 서버 작업 볼륨 (20Gi) | 없음 — 없어지면 다시 받고 다시 학습 |
+| 월 스냅숏 (학구도 · 대규모점포 등 최신판만 받을 수 있는 자료) | PC (`data/snapshots`, gitignore)에서 매달 직접 실행 | 서버 작업은 아직 없음 | 없음 |
 | 공시가격 호 단위 원본 (gitignore) | PC | 두지 않음 — 커밋된 중간 표를 씀 | — |
 
 ## 폴더 구조
@@ -223,12 +248,14 @@ notebook/v2_5year_notebook/
 ├─ model/classification/31_*.ipynb 지역 흐름 (+ v2_experiments/)
 ├─ eda/v3/                        V3 집 단위 재점검 (01 동 · 호별 공시가격 → 02 신규 단지 → 03 단지 가격 변화)
 └─ eda/v1/ · model/*/[123]0_*     V1 기록
+notebook/officetel/               오피스텔 (01 수집 → 02 EDA → 03 위치 → 04 모델 → 05 가격대 → 06 비슷한 건물)
 data/
 ├─ v2_5year_seoul/raw · processed  실거래 원본, Feature 테이블 (v2_trade · v2_complex · v2_region_month)
+├─ officetel_seoul/                오피스텔 실거래 · 건물 자료
 └─ external/                       외부 데이터 (대용량 원본은 .gitignore, 추출 결과만 커밋)
 models/{clustering,regression,classification}/v1 · v2   모델 산출물
 packages/apt-core/                 V4: 노트북 계산을 옮긴 학습 · 서빙 공용 패키지 (노트북 일치 테스트 T1~T9)
-backend/pipeline/                  V4: 일괄 예측 → 서빙 표 쓰기
+backend/pipeline/                  V4: 자료 수집 · 매달 학습 · 일괄 예측 → 서빙 표 쓰기, 정책 발표 알림
 backend/analysis-service/          V4: analysis API (FastAPI, 서빙 표 읽기만)
 backend/ai-service/                V4: AI 상담 (FastAPI, Claude Haiku 5.5 · 숫자 검사 · 한도 · Langfuse, eval/ = 평가 세트)
 frontend/web/                      V4: 웹 화면 (React + Vite + Leaflet, 브라우저 테스트 Playwright)
@@ -246,16 +273,21 @@ python -m venv .venv && .venv\Scripts\activate    # Python 3.13
 pip install -r requirements.txt
 ```
 
-프로젝트 루트에 `.env`를 만들고 아래 키를 넣습니다 (수집 단계에서만 필요하고, 커밋된 `processed` 데이터로 모델 노트북은 바로 실행됩니다).
+프로젝트 루트에 `.env`를 만들고 아래 키를 넣습니다. 모델 노트북은 커밋된 `processed` 데이터로 키 없이 실행됩니다. 서비스를 켤 때 쓰는 값(DB 비밀번호 등)은 [infrastructure/README.md](infrastructure/README.md)에 있습니다.
 
 | 키 | 발급처 | 쓰임 |
 |---|---|---|
 | `DATA_GO_KR_API_KEY` | 공공데이터포털 | 국토부 실거래가 · 건축물대장 등 |
 | `MOLIT_RENT_API_KEY` | 공공데이터포털 | 전월세 실거래 |
-| `KAKAO_REST_API_KEY` | Kakao Developers | 주소 → 좌표 |
+| `KAKAO_REST_API_KEY` | Kakao Developers | 주소 → 좌표, 통근 도착지 찾기 |
 | `KSKILL_KOSIS_API_KEY` | KOSIS | 인구 통계 |
 | `KSKILL_BOK_ECOS_API_KEY` | 한국은행 ECOS | 기준금리 등 |
 | `ODSAY_API_KEY` | ODsay LAB | 대중교통 통근 시간 |
+| `RONE_API_KEY` | 한국부동산원 R-ONE | 집값 지수 등 부동산 통계 |
+| `SEOUL_API_KEY` | 서울 열린데이터광장 | 서울시 자료 수집 |
+| `VWORLD_API_KEY` | 브이월드 | 화면 배경지도, 지역 경계 |
+| `SCHOOLINFO_API_KEY` | 학교알리미 | 학교 자료 (노트북) |
+| `ANTHROPIC_API_KEY` | Claude Console | AI 자유 질문 (유료) |
 
 실행 순서는 `01_data_collection` → `eda/v2` 01~06 → `21` → `11` → `31` → `eda/v3` 01~03입니다 (`eda/v3/01`은 호별 공시가격 원본이 필요해 `eda/v2/05b_download_official_price.py`를 먼저 실행).
 11 · 31의 탐색 · 매달 재학습은 수 시간이 걸려 `v2_experiments/` 스크립트로 돌렸고, 노트북은 저장된 결과를 불러와 해석합니다.
