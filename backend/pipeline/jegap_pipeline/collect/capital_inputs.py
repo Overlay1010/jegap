@@ -7,6 +7,8 @@
 - 학원(상가정보) · 공시가격 · 오피스텔 기준시가(officetel)는 data.go.kr 파일(전국, 한 개 150 ~ 350MB)을 하나씩 받아 경기 · 인천만 남기고 원본은 지운다.
   끊기면 같은 명령을 다시 돌린다. 사람 확인(CAPTCHA)이 뜨면 멈춘다
 - coords = 실거래 네 자료에 나온 단지 · 건물의 좌표 (카카오). 실거래를 다 받은 뒤에 돌린다. 다시 돌리면 없는 것과 실패한 것만 묻는다
+- schools = 학교알리미 기본정보(이름 · 좌표)와 해마다의 학생 · 학급 수. EDSS 학교 통계에는 학교 이름이 없어, 두 자료의 학생 · 학급 수를 맞대 잇는 데 쓴다.
+  school_coords = 그 학교 주소의 좌표 (카카오). schools 뒤에 돌린다
 - 공시가격은 연립 · 다세대도 들어 있다 (원본에 유형 칸이 없다 → 아파트 고르기는 거래 · 대장과 맞대는 노트북에서)
 """
 
@@ -19,14 +21,15 @@ import re
 import time
 import zipfile
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import openpyxl
 import pandas as pd
 import requests
 
-from jegap_pipeline.collect import EXT, ROOT, datago, get, places, stats, supply
-from jegap_pipeline.collect.capital import SNAPSHOTS, lawd_codes, save
+from jegap_pipeline.collect import EXT, ROOT, datago, get, key, places, stats, supply
+from jegap_pipeline.collect.capital import SNAPSHOTS, lawd_codes, save, towns
 
 SIDO = ["인천광역시", "경기도"]
 ROWS = 500_000
@@ -380,6 +383,43 @@ def coords(folder: Path, end: pd.Period) -> None:
     print(f"  좌표: {pd.Series([r['how'] for r in rows]).value_counts().to_dict()}", flush=True)
 
 
+def school_districts() -> list[str]:
+    """지금 시군구와 없어진 시군구(옛 화성시 · 부천시 · 인천 서구)의 5자리 코드. 겹치는 학교는 schools가 하나로 줄인다."""
+    codes = lawd_codes()
+    return sorted({c[:5] for c in [*towns(codes), *towns(codes, closed=True)]})
+
+
+def schools(folder: Path, end: pd.Period) -> None:
+    def ask(kind: str, area: str, level: str, **year) -> list[dict]:
+        params = {"apiKey": key("SCHOOLINFO_API_KEY"), "apiType": kind, "sidoCode": area[:2], "sggCode": area, "schulKndCode": level, **year}
+        body = get("https://www.schoolinfo.go.kr/openApi.do", params).json()
+        if body.get("resultCode") != "success" and "존재하지 않습니다" not in str(body.get("resultMsg")):
+            raise RuntimeError(f"학교알리미 {area}: {body.get('resultMsg')}")
+        time.sleep(0.1)
+        return body.get("list") or []
+
+    areas, levels = school_districts(), ["02", "03", "04"]  # 초 · 중 · 고
+    basic = pd.DataFrame([r for a in areas for v in levels for r in ask("0", a, v)]).drop_duplicates("SCHUL_CODE")
+    save(folder / "basic.parquet", basic)
+    size = pd.concat(
+        [pd.DataFrame([r for a in areas for v in levels for r in ask("09", a, v, pbanYr=str(y))]).assign(기준연도=y) for y in range(2024, end.year + 1)]
+    )
+    size = size.drop_duplicates(["기준연도", "SCHUL_CODE"]).reset_index(drop=True)
+    save(folder / "size.parquet", size)
+    print(f"  학교 {len(basic):,}곳, 해마다 학생 수 {size['기준연도'].value_counts().sort_index().to_dict()}", flush=True)
+
+
+def school_coords(folder: Path, end: pd.Period) -> None:
+    """학교 도로명주소 → 좌표. 학교알리미 좌표는 일부가 틀려(구리 인창중이 16km 밖, 향남 하길초의 경도 922) 주소로 다시 찾는다."""
+    place = folder.parent / "schools"
+    d = pd.read_parquet(place / "basic.parquet", columns=["SCHUL_CODE", "SCHUL_RDNMA"])
+    full = d["SCHUL_RDNMA"].str.contains(r" \d+(?:-\d+)?$", na=False)
+    with ThreadPoolExecutor(8) as pool:  # 하나씩 물으면 3천 곳에 10분이 넘는다
+        found = list(pool.map(lambda a: places._kakao("address", a) if a else (None, None), d["SCHUL_RDNMA"].where(full, None)))
+    save(place / "coords.parquet", d.assign(lat=[f[0] for f in found], lon=[f[1] for f in found]).astype({"lat": float, "lon": float}))
+    print(f"  학교 좌표 {sum(f[0] is not None for f in found):,}/{len(d):,}", flush=True)
+
+
 SOURCES = {
     "kosis": kosis,
     "workers": workers,
@@ -392,6 +432,8 @@ SOURCES = {
     "price": price,
     "officetel": officetel,
     "coords": coords,
+    "schools": schools,
+    "school_coords": school_coords,
 }
 
 

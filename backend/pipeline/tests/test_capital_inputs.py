@@ -220,3 +220,46 @@ def test_officetel_base_price_keeps_officetels_in_the_two_regions(tmp_path):
     plain.write_bytes("\n".join(",".join(r) for r in [head, rows[2]]).encode("cp949"))
     with pytest.raises(ValueError, match="경기"):
         ci.officetel_price(plain)
+
+
+def test_schools_asks_every_district_and_drops_the_same_school_twice(monkeypatch, tmp_path):
+    asked = []
+
+    def answer(url, params=None, **_):
+        asked.append((params["apiType"], params["sggCode"], params["schulKndCode"], params.get("pbanYr")))
+        if params["sggCode"] == "28110":
+            body = {"resultCode": "fail", "resultMsg": "해당 시도 및 시군구에 데이터가 존재하지 않습니다."}
+        else:  # 화성시(옛 코드)와 동탄구(새 코드)가 같은 학교를 준다
+            body = {
+                "resultCode": "success",
+                "list": [{"SCHUL_CODE": "S" + params["schulKndCode"], "SCHUL_KND_SC_CODE": params["schulKndCode"], "COL_S_SUM": 375}],
+            }
+        return type("R", (), {"json": lambda self: body})()
+
+    monkeypatch.setattr(ci, "get", answer)
+    monkeypatch.setattr(ci, "key", lambda name: "k")
+    monkeypatch.setattr(ci, "school_districts", lambda: ["28110", "41590", "41597"])
+    ci.schools(tmp_path, pd.Period("2025-11"))
+    basic, size = pd.read_parquet(tmp_path / "basic.parquet"), pd.read_parquet(tmp_path / "size.parquet")
+    assert len(basic) == 3 and set(basic["SCHUL_KND_SC_CODE"]) == {"02", "03", "04"}
+    assert len(size) == 6 and set(size["기준연도"]) == {2024, 2025}
+    assert ("0", "41597", "02", None) in asked and ("09", "41597", "02", "2025") in asked
+
+
+def test_schools_stops_on_an_unknown_answer(monkeypatch, tmp_path):
+    monkeypatch.setattr(ci, "get", lambda *a, **k: type("R", (), {"json": lambda self: {"resultCode": "fail", "resultMsg": "인증키 오류"}})())
+    monkeypatch.setattr(ci, "key", lambda name: "k")
+    monkeypatch.setattr(ci, "school_districts", lambda: ["41597"])
+    with pytest.raises(RuntimeError, match="인증키 오류"):
+        ci.schools(tmp_path, pd.Period("2025-11"))
+
+
+def test_school_coords_ask_only_full_road_addresses(monkeypatch, tmp_path):
+    (tmp_path / "schools").mkdir()
+    road = ["경기도 구리시 왕숙천로 339", "경기도 의정부시 동일로454번길", None]
+    pd.DataFrame({"SCHUL_CODE": ["S1", "S2", "S3"], "SCHUL_RDNMA": road}).to_parquet(tmp_path / "schools" / "basic.parquet")
+    asked = _kakao(monkeypatch, {road[0]: [{"y": "37.605", "x": "127.146", "address_type": "ROAD_ADDR"}]})
+    ci.school_coords(tmp_path / "school_coords", pd.Period("2025-11"))
+    d = pd.read_parquet(tmp_path / "schools" / "coords.parquet").set_index("SCHUL_CODE")
+    assert d.loc["S1", ["lat", "lon"]].tolist() == [37.605, 127.146]
+    assert d.loc[["S2", "S3"], "lat"].isna().all() and len(asked) == 1  # 건물 번호가 없으면 길 한가운데가 나온다

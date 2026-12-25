@@ -197,8 +197,8 @@ def _level(t):
     return "초등학교" if t == "초등학교" else "중학교" if t == "중학교" else "고등학교" if t in HIGH_SCHOOL_TYPES else pd.NA
 
 
-def edss_school_table(attribute, overview, class_status, crosswalk, schoolinfo, code_map, location_patch) -> pd.DataFrame:
-    base = attribute[attribute["시도명"] == "서울"].copy()
+def edss_school_table(attribute, overview, class_status, crosswalk, schoolinfo, code_map, location_patch, sido=("서울",)) -> pd.DataFrame:
+    base = attribute[attribute["시도명"].isin(sido)].copy()
     base["학교급구분"] = base["학제유형명"].apply(_level)
     base = (
         base[base["학교급구분"].notna()][["조사년도", "개방ID", "시군명", "학교급구분", "설립구분명"]]
