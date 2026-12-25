@@ -1,16 +1,19 @@
-"""화면에만 쓰는 단지 사실: 세대당 주차 · 공급면적 (web-design 7-2, 2026-12-16). 모델 입력이 아니다.
+"""화면에만 쓰는 단지 사실: 세대수 · 세대당 주차 · 공급면적 (web-design 7-2, 2026-12-16). 모델 입력이 아니다.
 
 건축물대장에는 틀린 값이 섞여 있어(가양6단지 주차 4.13대/세대, K-apt 0.46) K-apt와 맞대고, 어긋나면 비운다 — 화면은 값이 없으면 칸을 숨긴다.
 """
 
 from __future__ import annotations
 
+from itertools import combinations
 from pathlib import Path
 
 import pandas as pd
 from apt_core.features.complex import complexes_of
 
 HOUSEHOLD_TOLERANCE = 0.10  # 두 자료의 세대수가 이보다 다르면 한쪽이 틀렸거나 다른 범위라 주차를 비운다
+SAME_HOUSEHOLDS = 0.01  # 이웃 필지를 더한 세대수가 K-apt와 이 안으로 맞아야 같은 단지로 본다
+NEAR_BUN = 10  # 이웃 필지로 볼 본번 차이
 PARKING_GAP = 0.3  # 세대당 대수. 두 자료가 이보다 다르면 어느 쪽이 맞는지 몰라 비운다 (맞댄 2,016곳 중 7.5%)
 PARKING_ALONE = (0.3, 1.5)  # 한 자료에만 있을 때 믿는 범위. 맞댄 곳에서 1.5대 이하는 3%, 넘으면 31%가 어긋났고, 0.3대 아래는 일부만 적힌 대장이 있다
 SUPPLY_GAP = 0.03  # 공급 ÷ 전용 비율 차이 (85㎡에서 약 1평)
@@ -31,9 +34,55 @@ def kapt_table(basic: pd.DataFrame, detail: pd.DataFrame) -> pd.DataFrame:
             "households": households,
             "parking": (cars / households).where((cars > 0) & (households > 0)),
             "supply_ratio": ratio.where(ratio.between(*KAPT_RATIO)),
+            "dongs": num("kaptDongCnt"),
         }
     )
     return out.dropna(subset=["lot"]).drop_duplicates("lot", keep=False).set_index("lot")
+
+
+def households(cx: pd.DataFrame, title: pd.DataFrame, kapt: pd.DataFrame) -> pd.Series:
+    """cx: 단지마다 lot · name · households(거래 지번의 대장 세대수). 반환: 단지 전체 세대수.
+
+    단지가 여러 필지에 걸치면 거래 지번의 대장에는 일부 동만 있다 (상계주공4 98세대, 실제 2,136).
+    가까운 필지 가운데 건물 이름 · 준공 시기가 같고 따로 거래되지 않는 것을 더해, 세대수(1%)와 동 수(±2)가 모두 K-apt와 맞을 때만 고친다.
+    K-apt 값을 그대로 쓰지 않는 까닭: 오피스텔 호까지 세거나 1 · 2단지를 묶어 적은 곳이 섞여 있다 (web-design 7-2).
+    """
+    r = title.assign(
+        units=pd.to_numeric(title["hhldCnt"], errors="coerce").fillna(0), year=pd.to_numeric(title["useAprDay"].astype(str).str[:4], errors="coerce")
+    )
+    r = r[r["units"] > 0].assign(
+        lot=lambda d: (
+            d["sigunguCd"].astype(str).str.zfill(5)
+            + d["bjdongCd"].astype(str).str.zfill(5)
+            + d["bun"].astype(str).str.zfill(4)
+            + d["ji"].astype(str).str.zfill(4)
+        ),
+        bld=lambda d: d["bldNm"].fillna("").astype(str).str.replace(r"\s*\d+동$", "", regex=True).str.strip(),
+    )
+    lots = r.groupby("lot").agg(
+        units=("units", "sum"), dongs=("units", "size"), year=("year", "min"), bld=("bld", "first"), names=("dongNm", lambda s: frozenset(s.astype(str)))
+    )
+    lots["bun"] = lots.index.str[10:14].astype(int)
+    by_dong = dict(list(lots.groupby(lots.index.str[:10])))
+    stem = cx["name"].astype(str).str.replace(r"\(.*?\)", "", regex=True)  # '상계주공3(고층)' · '상계주공3(저층)'은 한 단지
+    traded = stem.groupby(cx["lot"]).agg(set).to_dict()
+    whole = cx["households"].copy()
+    for i, lot, own in zip(cx.index, cx["lot"], pd.to_numeric(cx["households"]).astype(float), strict=True):
+        if lot not in lots.index or lot not in kapt.index or not own < kapt.at[lot, "households"] * (1 - SAME_HOUSEHOLDS):
+            continue
+        me, total = lots.loc[lot], kapt.at[lot, "households"]
+        near = by_dong[lot[:10]].drop(lot)
+        near = near[(near["bun"] - me["bun"]).abs().le(NEAR_BUN) & (near["year"] - me["year"]).abs().le(1) & near["bld"].eq(me["bld"])]
+        near = near.loc[[traded.get(x, {stem[i]}) == {stem[i]} and not (n & me["names"]) for x, n in near["names"].items()]]
+        fits = []
+        for q in (q for n in range(1, min(len(near), 6) + 1) for q in combinations(near.index, n)):
+            units, dongs = own + near.loc[list(q), "units"].sum(), me["dongs"] + near.loc[list(q), "dongs"].sum()
+            if abs(units - total) <= total * SAME_HOUSEHOLDS and abs(dongs - kapt.at[lot, "dongs"]) <= 2:
+                fits.append((abs(units - total), abs(dongs - kapt.at[lot, "dongs"]), units, q))
+        if fits:
+            *_, units, q = min(fits)
+            whole[cx["lot"].isin([lot, *q])] = units  # 같은 단지의 다른 거래 이름도 함께
+    return whole
 
 
 def parking(cx: pd.DataFrame, kapt: pd.DataFrame) -> pd.Series:

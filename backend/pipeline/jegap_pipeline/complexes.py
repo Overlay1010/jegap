@@ -2,6 +2,7 @@
 
 계산은 apt-core profile → tags → similar (T9 · R19로 21 산출물과 일치 확인된 경로). 시점은 21과 같다 (models/clustering/v2/cluster_config.json):
 태그 · 화면 표시 = `_최신`(2026-07-01), 유사 단지 거리 공간 = `_학습기준`(2025-07-01)의 학습 단지(첫 거래 < 2026-01).
+세대수는 여러 필지에 걸친 단지를 합친 값(facts.households)을 화면 · 태그 · 유사 단지에 쓴다. 모델 입력(src["attrs"])은 학습 때와 같은 대장 값 그대로다.
 `monthly`는 최신 시점을 그달 1일로 옮긴다 (화면 표시 · 태그). 유사 단지 거리 공간(학습기준 · 학습 단지)은 21 모델 그대로 둔다.
 """
 
@@ -50,9 +51,12 @@ def dong_codes(cx: pd.DataFrame, dong_geojson: Path = DONG_GEOJSON) -> pd.Series
 
 
 def build(src: dict, raw_trades: pd.DataFrame, kapt: pd.DataFrame, latest: pd.Timestamp = SNAPSHOTS["최신"]) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """kapt = facts.kapt_table (세대당 주차를 맞대 보는 자료)."""
+    """kapt = facts.kapt_table (세대수 · 세대당 주차를 맞대 보는 자료)."""
     built = profile.snapshots(src, {**SNAPSHOTS, "최신": latest}, SNAPSHOTS["학습기준"])
     h = src["history"]
+    lot = complexes_of(h).set_index("단지일련번호")["lot"]
+    named = pd.DataFrame({"lot": built["단지일련번호"].map(lot), "name": built["단지명"], "households": built["세대수"]})
+    built["세대수"] = facts.households(named, src["title"], kapt)
     trades = h.assign(전용면적=h["전용면적"].astype(float), 층=pd.to_numeric(h["층"]))[["단지일련번호", "거래월일자", "전용면적", "층"]]
     table = tags.complex_table(built, trades, TRAIN_END)
     tg = tags.complex_tags(table, SNAPSHOT_YEAR).set_index("단지일련번호")
@@ -80,7 +84,6 @@ def build(src: dict, raw_trades: pd.DataFrame, kapt: pd.DataFrame, latest: pd.Ti
     cx["assigned_school"], cx["assigned_school_m"], cx["school_zone_date"] = a["assigned_school"], a["assigned_m"], a["zone_date"]
     cx["tags"] = schools.retag(cx["tags"], cx["assigned_school_m"])
     cx["dong_code"] = dong_codes(cx)
-    lot = complexes_of(h).set_index("단지일련번호")["lot"]
     register = src["attrs"].set_index("단지일련번호")["세대당_주차"]
     cx["parking_per_household"] = facts.parking(cx[["households"]].assign(lot=lot, register=register), kapt)
     cx = cx.join(_address(raw_trades))

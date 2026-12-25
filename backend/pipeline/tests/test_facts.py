@@ -105,13 +105,43 @@ def test_register_table_marks_wall_and_floor_ratio():
 
 
 def test_kapt_table_reads_lot_parking_and_ratio():
-    cols = ["kaptCode", "bjdCode", "kaptAddr", "hoCnt", "kaptdaCnt", "kaptMarea", "privArea"]
+    cols = ["kaptCode", "bjdCode", "kaptAddr", "hoCnt", "kaptdaCnt", "kaptMarea", "privArea", "kaptDongCnt"]
     rows = [
-        ("K1", "1168010600", "서울특별시 강남구 대치동 316 은마", "4424.0", "6000.0", "440000", "340000"),
-        ("K2", "1168010600", "서울특별시 강남구 대치동 317-2 가", "", "", "", "0"),
+        ("K1", "1168010600", "서울특별시 강남구 대치동 316 은마", "4424.0", "6000.0", "440000", "340000", "28"),
+        ("K2", "1168010600", "서울특별시 강남구 대치동 317-2 가", "", "", "", "0", ""),
     ]
     basic = pd.DataFrame(rows, columns=cols)
     detail = pd.DataFrame([dict(kaptCode="K1", kaptdPcnt="3021", kaptdPcntu=""), dict(kaptCode="K2", kaptdPcnt="", kaptdPcntu="")])
     k = facts.kapt_table(basic, detail)
+    assert k.loc["116801060003160000", "dongs"] == 28
     assert k.loc["116801060003160000", "parking"].round(2) == 0.68 and k.loc["116801060003160000", "supply_ratio"].round(2) == 1.29
     assert pd.isna(k.loc["116801060003170002", "parking"]) and pd.isna(k.loc["116801060003170002", "supply_ratio"])
+
+
+def test_households_adds_same_complex_on_neighbour_lots():
+    """한 단지가 여러 필지에 걸치면 대장이 나뉜다: 상계주공4 98세대(거래 지번) + 2,038세대 = K-apt 2,136 (2026-12-26)."""
+
+    def b(bun, dongs, name="상계주공아파트", year="19880101", units=100):
+        return [dict(sigunguCd="11350", bjdongCd="10500", bun=bun, ji="0000", bldNm=name, dongNm=d, hhldCnt=units, useAprDay=year) for d in dongs]
+
+    title = pd.DataFrame(
+        b("0010", ["401동"]) + b("0011", ["402동", "403동"])  # 4단지: 거래 지번은 10
+        + b("0020", ["101동"], "가") + b("0021", ["101동", "102동"], "나")  # 이웃이지만 다른 아파트
+        + b("0030", ["1동"], "다") + b("0031", ["2동", "3동"], "다")  # 1 · 2단지: 31도 다른 이름으로 거래됨
+        + b("0040", ["1동"], "라")  # K-apt가 오피스텔 호까지 셈
+        + b("0050", ["1동"], "마") + b("0051", ["2동", "3동"], "마", year="20050101")  # 준공이 다름
+        + b("0060", ["301동"], "바") + b("0061", ["302동", "303동"], "바")  # 고층 · 저층으로 나뉘어 거래되는 한 단지
+    )  # fmt: skip
+    lot = lambda bun: f"1135010500{bun}0000"  # noqa: E731
+    cx = pd.DataFrame(
+        [("10", "상계주공4(고층)", 100), ("20", "가", 100), ("30", "다1단지", 100), ("31", "다2단지", 200), ("40", "라", 100), ("50", "마", 100),
+         ("60", "바3(고층)", 100), ("61", "바3(저층)", 200)],
+        columns=["bun", "name", "households"],
+    )  # fmt: skip
+    cx["lot"] = ("00" + cx["bun"]).map(lot)
+    kapt = pd.DataFrame({"households": 300.0, "dongs": 3.0}, index=[lot("00" + x) for x in ("10", "20", "30", "40", "50", "60")])
+    got = facts.households(cx, title, kapt)
+    assert got.tolist() == [300, 100, 100, 200, 100, 100, 300, 300]
+    # K-apt의 동 수가 맞지 않거나 자료가 없으면 대장 값을 그대로 둔다
+    assert facts.households(cx, title, kapt.assign(dongs=9.0)).tolist() == cx["households"].tolist()
+    assert facts.households(cx, title, kapt.iloc[:0]).tolist() == cx["households"].tolist()

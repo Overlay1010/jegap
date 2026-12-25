@@ -116,6 +116,7 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
             raise ValueError(f"커밋된 면적 구성에 없는 단지 {int(new.sum())}곳 — 공시가격 원본으로 다시 계산 필요")
         s["mix"] = complexes[["단지일련번호"]].merge(mix, on="단지일련번호", how="left", validate="one_to_one")
     s["attrs"] = cx.attributes(complexes, raw["building_title"], raw["building_recap"])
+    s["title"] = raw["building_title"][["sigunguCd", "bjdongCd", "bun", "ji", "bldNm", "dongNm", "hhldCnt", "useAprDay"]]  # 화면 세대수용 (pipeline facts)
     s["zone_of"] = cx.rebuild_zones(raw["jeongbi"], complexes)
 
     # 학교 · 학원
