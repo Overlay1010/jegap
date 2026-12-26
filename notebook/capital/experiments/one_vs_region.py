@@ -29,13 +29,13 @@ KEY = ["시도", "시군구명", "단지일련번호", "계약일자", "전용�
 CODES = {"거래유형": {"중개거래": 0, "직거래": 1}, "토지임대부아파트여부": {"N": 0, "Y": 1}}
 
 
-def table() -> tuple[pd.DataFrame, np.ndarray]:
+def table(end: str = "2026-06-30", seoul: pd.DataFrame | None = None) -> tuple[pd.DataFrame, np.ndarray]:
     """서울 + 경기 + 인천의 거래(열쇠 칸)와 입력 201개(float32). '서울 전체' 입력 칸에는 그 집 시도의 값이 들어 있다."""
     cols = CONFIG["features"]
     t = pd.read_parquet(FEAT / "apt_trade_features.parquet").rename(
         columns={"서울일자리거리_m": "주요일자리거리_m", "최근접큰학원가_거리_m": "최근접3대학원가_거리_m"}
     )
-    keep = (t["계약일자"].le("2026-06-30") & t["해제여부"].ne("O")).to_numpy()
+    keep = (t["계약일자"].le(end) & t["해제여부"].ne("O")).to_numpy()
     parts = [t]
     for f in ("policy", "building", "school"):
         d = pd.read_parquet(FEAT / f"apt_trade_{f}.parquet")
@@ -55,7 +55,7 @@ def table() -> tuple[pd.DataFrame, np.ndarray]:
     region = pd.read_parquet(FEAT / "region_month.parquet").drop(columns="시도")
     t = t.merge(region, left_on=["기준월", "시군구명"], right_on=["기준월", "자치구"], how="left", validate="many_to_one")
     assert t["자치구"].notna().all()
-    s = pd.read_parquet(ROOT / "data/v2_5year_seoul/processed/v2_trade.parquet").assign(시도="서울")
+    s = (pd.read_parquet(ROOT / "data/v2_5year_seoul/processed/v2_trade.parquet") if seoul is None else seoul).assign(시도="서울")
     for c in ("경과월", "월_sin", "월_cos"):  # 서울 표와 같은 식인지
         m = pd.to_datetime(s["계약일자"]).dt.month
         want = {
