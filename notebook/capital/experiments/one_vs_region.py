@@ -71,7 +71,14 @@ def table(end: str = "2026-06-30", seoul: pd.DataFrame | None = None) -> tuple[p
             m[:, j] = d[c].map(CODES[c]).astype(float) if c in CODES else pd.to_numeric(d[c], errors="coerce").astype(float)
         x.append(m)
     key = pd.concat([d[KEY].assign(단지일련번호=d["단지일련번호"].astype(str), 계약일자=pd.to_datetime(d["계약일자"])) for d in (s, t)], ignore_index=True)
-    return key, np.vstack(x)
+    x = np.vstack(x)
+    # 어느 시도의 어느 달만 통째로 빈 입력이 없는지 (2026-12-26: 경기 · 인천 2026-09 ~ 11의 19개가 비어 있었다)
+    # 2022-07부터 본다: 그 앞은 비교할 지난 값이 없어 서울도 비는 입력이 있다
+    late = key["계약일자"].ge("2022-07-01").to_numpy()
+    blank = pd.DataFrame(np.isnan(x[late]), columns=cols).groupby([key["시도"][late].to_numpy(), key["계약일자"][late].dt.to_period("M").to_numpy()]).mean()
+    hole = blank.columns[blank.eq(1).any() & blank.lt(1).any()].tolist()
+    assert not hole, f"어느 달에 통째로 빈 입력: {hole}"
+    return key, x
 
 
 def main() -> None:
