@@ -16,6 +16,7 @@ import pandas as pd
 
 REPORT_DAYS = 30
 INDEX_LAG = pd.Timedelta(3, unit="D")  # 월요일 기준 주 → 목요일 공표
+CHEAP = 0.7  # 직전 거래가 그때 시세의 이 비율보다 싸면 이상하게 싼 거래 (노트북 capital/11)
 MAX_INDEX_STALE_DAYS = 14  # 학습 데이터 최대 (명절로 한 주 빠진 경우). 넘으면 주간 지수 수집이 멈춘 것
 
 COLUMNS = [
@@ -101,3 +102,16 @@ def compute(query: pd.DataFrame, reference: pd.DataFrame, weekly_index: pd.DataF
     out["직전거래후_구지수변화"] = np.log(ratio)
     out["직전거래가_시세보정"] = out["직전거래가_동일면적"].to_numpy() * ratio
     return out[COLUMNS]
+
+
+def cheap_last(query: pd.DataFrame, reference: pd.DataFrame, weekly_index: pd.DataFrame, date_col: str = "계약일자") -> np.ndarray:
+    """직전 거래가 이상하게 싼가 = 그 거래가 나던 날 알 수 있던 시세(직전 3건 중위 × 구 지수 변화)의 CHEAP 미만인가. query 순서의 참 · 거짓."""
+    keys = ["단지일련번호", "전용면적", "시군구명", date_col]
+    q = query[keys].reset_index(drop=True)
+    one = q.drop_duplicates()  # 층만 다른 행은 답이 같다
+    last = compute(one, reference, weekly_index, date_col)
+    one = one.assign(가격=last["직전거래가_동일면적"], 그날=pd.to_datetime(one[date_col]) - pd.to_timedelta(last["직전거래_경과일"], unit="D"))
+    deal = one.dropna(subset=["그날"])
+    then = compute(deal, reference, weekly_index, "그날")
+    usual = then["직전3건중위_동일면적"] * np.exp(then["직전거래후_구지수변화"].fillna(0))
+    return q.merge(deal[keys].assign(싼=deal["가격"] < CHEAP * usual), on=keys, how="left")["싼"].eq(True).to_numpy()

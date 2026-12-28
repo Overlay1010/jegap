@@ -9,6 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 from apt_core import merge
+from apt_core.features import last_trade
 from apt_core.models import grade as gr
 from apt_core.models import interval as iv
 from apt_core.models import recent, regression
@@ -83,7 +84,8 @@ def predict(day: pd.Timestamp, src: dict, booster, config: dict, model_columns: 
     )
     table, table_all = iv.table(corrected, month, icfg["segments"], icfg["alpha"], icfg["window_months"])
     band = iv.attach(seg, table, table_all, icfg["segments"])
-    reason = gr.reference_reason(seg["단지"], X["직전거래_경과일"])
+    cheap = last_trade.cheap_last(rows, src["last_trade_ref"], src["weekly_index"])
+    reason = gr.reference_reason(seg["단지"], X["직전거래_경과일"], cheap)
 
     out = pd.DataFrame(
         {

@@ -130,3 +130,6 @@ def test_reference_rule_matches_design(oof, v2_trade, icfg):
     assert (round(t.loc[stale, "포함"].mean() * 100, 1), round(t.loc[stale, "폭"].mean(), 1)) == (67.4, 21.3)
     assert (reason[t["단지"].eq("신규").to_numpy()] == gr.REASON_NEW).all()
     assert gr.reference_reason(["기존", "기존", "기존"], [365, 366, np.nan]).tolist() == ["", gr.REASON_STALE, gr.REASON_STALE]
+    # 직전 거래가 이상하게 쌈: 다른 까닭이 있으면 그쪽이 먼저
+    cheap = gr.reference_reason(["기존", "기존", "신규", "기존"], [40, 400, 40, 40], [True, True, True, False])
+    assert cheap.tolist() == [gr.REASON_CHEAP, gr.REASON_STALE, gr.REASON_NEW, ""]

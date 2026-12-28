@@ -22,10 +22,11 @@ def grade(r, lo, hi, kind) -> np.ndarray:
 # 참고용 사유 (설계 3-5 · 6-4 문구 그대로). fair_price.판정가능 · 참고용사유를 파이프라인이 이 함수로 채운다 → 화면 · 판정 API · AI가 같은 규칙
 REASON_NEW = "거래 이력이 적은 새 단지라 비교하지 않아요"
 REASON_STALE = "이 평형은 최근 1년 거래가 없어 예상 거래가가 덜 정확해요"
+REASON_CHEAP = "직전 거래가 시세보다 많이 싸서 예상 거래가가 덜 정확해요"  # 이런 집의 80% 범위 포함률 34.4% (노트북 capital/11)
 STALE_DAYS = 365  # 같은 면적 직전 거래 1년 넘음 · 없음 → 채택 범위 규칙에서도 Test 포함률 67.4% (설계 6-6 ①)
 
 
-def reference_reason(kind, last_trade_days) -> np.ndarray:
-    """판정할 수 있으면 "" , 참고용이면 사유. last_trade_days = 직전거래_경과일 (없으면 결측)."""
+def reference_reason(kind, last_trade_days, cheap_last=False) -> np.ndarray:
+    """판정할 수 있으면 "" , 참고용이면 사유. last_trade_days = 직전거래_경과일 (없으면 결측), cheap_last = last_trade.cheap_last."""
     kind, days = np.asarray(kind), np.asarray(last_trade_days, float)
-    return np.select([kind == "신규", ~(days <= STALE_DAYS)], [REASON_NEW, REASON_STALE], "")
+    return np.select([kind == "신규", ~(days <= STALE_DAYS), np.broadcast_to(cheap_last, kind.shape)], [REASON_NEW, REASON_STALE, REASON_CHEAP], "")

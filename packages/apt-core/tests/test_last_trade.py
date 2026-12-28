@@ -48,3 +48,28 @@ def test_stale_weekly_index_fails(v2_trade, trades_raw, weekly_index):
     q = v2_trade.iloc[[0]][["단지일련번호", "전용면적", "시군구명"]].assign(계약일자=pd.Timestamp("2027-03-01"))
     with pytest.raises(ValueError, match="주간 지수"):
         last_trade.compute(q, last_trade.build_reference(trades_raw), weekly_index)
+
+
+def test_cheap_last_flags_only_while_the_odd_deal_is_the_last_one():
+    # 한솔마을 6단지 모양 (노트북 capital/10 · 11): 시세 11억에 5억 9,600만 원 거래 → 공개된 날부터 다음 거래가 공개되기 전까지만
+    days = pd.to_datetime(["2026-01-05", "2026-01-20", "2026-02-01", "2026-03-18", "2026-04-10"])
+    deals = pd.DataFrame(
+        {
+            "단지일련번호": "A",
+            "전용면적": 37.4,
+            "거래금액": ["110,000", "111,000", "112,000", "59,600", "103,000"],
+            "층": 5,
+            "해제여부": "",
+            "거래유형": "중개거래",
+        }
+    )
+    deals = deals.assign(계약년도=days.year, 계약월=days.month, 계약일=days.day)
+    weekly = pd.DataFrame({"주": pd.date_range("2025-12-01", "2026-06-29", freq="7D"), "자치구": "분당구", "지수": 100.0})
+    ask = pd.to_datetime(["2026-03-10", "2026-04-16", "2026-04-17", "2026-05-09", "2026-05-10"])
+    q = pd.DataFrame({"단지일련번호": "A", "전용면적": 37.4, "시군구명": "분당구", "기준일": ask})
+    q = pd.concat([q, q.iloc[[0]].assign(단지일련번호="거래 없음")], ignore_index=True)
+    ref = last_trade.build_reference(deals)
+    assert last_trade.cheap_last(q, ref, weekly, "기준일").tolist() == [False, False, True, True, False, False]
+    # 시세가 그만큼 내렸다면 이상한 거래가 아니다
+    fallen = weekly.assign(지수=np.where(weekly["주"].ge("2026-02-16"), 55.0, 100.0))
+    assert not last_trade.cheap_last(q, ref, fallen, "기준일").any()
