@@ -2,6 +2,7 @@
 
 import numpy as np
 import pandas as pd
+from apt_core.models.grade import REASON_CHEAP
 from jegap_pipeline import officetel
 
 DAY = pd.Timestamp("2026-12-18")
@@ -52,11 +53,21 @@ def test_judgeable_is_one_year():
     feat = pd.DataFrame({"직전경과일": [30, 365, 366, np.nan], "직전가": [1e4, 1e4, 1e4, np.nan], "직전층": [3, 3, 3, np.nan]})
     seg = pd.DataFrame({"직전": "x", "흐름": "±3%"}, index=range(n))
     band = pd.DataFrame({"lo": -0.1, "hi": 0.1}, index=range(n))
-    f = officetel.fair_rows(rows, feat, np.full(n, np.log(500.0)), seg, band)
+    f = officetel.fair_rows(rows, feat, np.full(n, np.log(500.0)), seg, band, np.zeros(n, bool))
     assert f["judgeable"].tolist() == [True, True, False, False]
     assert f["reference_reason"].tolist() == ["", "", officetel.REASON, officetel.REASON]
     assert (f["fair_price"] == 10000).all() and f["range_low"].iloc[0] == round(10000 * np.exp(-0.1))
     assert f["last_price"].iloc[0] == f["last_price_adjusted"].iloc[0] == 10000 and f["index_change"].isna().all()  # 지수 보정은 하지 않는다
+
+
+def test_cheap_last_trade_is_reference_only():
+    """직전 거래가 이상하게 싸면 참고용 (사용자 결정 2026-12-29). 1년 넘은 집은 1년 사유가 먼저다."""
+    rows = pd.DataFrame({"건물": "A", "면적": 20.0, "층": [1, 2, 3], "기준일": DAY})
+    feat = pd.DataFrame({"직전경과일": [30.0, 30.0, 400.0], "직전가": 1e4, "직전층": 3.0})
+    seg, band = pd.DataFrame({"직전": "x", "흐름": "±3%"}, index=range(3)), pd.DataFrame({"lo": -0.1, "hi": 0.1}, index=range(3))
+    f = officetel.fair_rows(rows, feat, np.full(3, np.log(500.0)), seg, band, np.array([True, False, True]))
+    assert f["judgeable"].tolist() == [False, True, False]
+    assert f["reference_reason"].tolist() == [REASON_CHEAP, "", officetel.REASON]
 
 
 def test_building_rows():

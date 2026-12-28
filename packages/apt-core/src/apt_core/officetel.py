@@ -21,6 +21,7 @@ from sklearn.neighbors import BallTree
 from sklearn.preprocessing import StandardScaler
 
 from apt_core.features.base import SEOUL_GU
+from apt_core.features.last_trade import CHEAP
 from apt_core.models import interval as iv
 
 LAG, YEAR = 30, 365
@@ -43,7 +44,8 @@ PARAMS = dict(
 TRAIN_START = pd.Timestamp("2021-01-01")
 MARKET = 120  # 구 시세 = 그날 30 ~ 120일 전 거래의 가운데값
 SEGMENTS, ALPHA, WINDOW = ["직전", "흐름"], 0.08, 3  # 80% 범위: m-4 ~ m-2월 잔차의 8% · 92% (노트북 05)
-OOF_MONTHS = 17  # 판 하나에 필요한 달별 예측: 범위 창 3개월 + 그보다 395일 앞까지의 흐름
+OOF_MONTHS = 17  # 판 하나에 필요한 달별 예측: 범위 창 3개월 + 그보다 395일 앞까지의 흐름 · 12달의 크기
+PULL_GU, PULL_DIRECT, BULK = 100, 30, 5  # 범위 크기를 1로 당기는 건수, 통째로 넘긴 거래 = 한 건물이 하루에 5건 이상 (노트북 capital/14)
 K = 5
 AXES = {"위치": ["역거리", "중심거리"], "건물": ["평균전용", "연식", "호수", "최고층", "전용률"]}  # 비슷한 건물의 조건 (노트북 06). 가격 · 좌표는 쓰지 않는다
 LOG_COLS = {"역거리", "중심거리", "평균전용", "호수", "최고층"}
@@ -310,21 +312,60 @@ def segment(rows: pd.DataFrame, feat: pd.DataFrame, oof: pd.DataFrame) -> pd.Dat
     return pd.DataFrame({"직전": last, "흐름": np.where(last == "건물 거래 없음", iv.NO_FLOW, iv.flow_band(recent))}, index=rows.index)
 
 
+def cheap_last(rows: pd.DataFrame, trades: pd.DataFrame, feat: pd.DataFrame) -> np.ndarray:
+    """직전 거래가 이상하게 싼가 = 그날 알 수 있던 직전 3건 가운데값의 CHEAP 미만인가. feat = trades와 같은 줄의 입력. 이런 집의 80% 범위 포함률 58.5%."""
+    ref = trades.assign(싼=(trades["㎡당"] < CHEAP * feat["직전3건중위㎡당"]).astype(float))[trades["거래유형"].ne("직거래")]
+    return _Past(rows, ref, ["건물", "면적키"]).last("싼") == 1
+
+
+def marks(trades: pd.DataFrame) -> pd.DataFrame:
+    """화면 = 그 거래 전에 이미 보여 주던 집(같은 건물 · 전용면적이 5년 안에 거래됨), 통째 = 한 건물이 하루에 BULK건 이상 팔림."""
+    unit = ["건물", "면적", "계약일"]
+    every = trades[unit].drop_duplicates().sort_values(unit)
+    every["앞"] = every.groupby(unit[:2])["계약일"].shift()
+    before = trades[unit].merge(every, on=unit, how="left", validate="many_to_one")["앞"].to_numpy()
+    sold = trades.groupby(["건물", "계약일"])["면적"].transform("size")
+    return pd.DataFrame({"화면": (trades["계약일"] - before).dt.days.le(5 * YEAR + 1), "통째": sold.ge(BULK)}, index=trades.index)
+
+
 def walk_forward(feat: pd.DataFrame, trades: pd.DataFrame, months: pd.PeriodIndex) -> pd.DataFrame:
     """달마다 m-2월까지로 다시 배워 그달 중개거래를 맞힌 잔차 r = log(실제 ÷ 예측)와 그 거래의 범위 구간."""
-    out, per = [], trades["계약일"].dt.to_period("M")
+    out, per, mark = [], trades["계약일"].dt.to_period("M"), marks(trades).join(feat["직전경과일"])
     for m in months:
         t = trades[per.eq(m) & trades["거래유형"].eq("중개거래")]
         if len(t):
-            out.append(t[["건물", "계약일"]].assign(월=m, r=np.log(t["㎡당"]) - predict_log(train(feat, trades, m), feat.loc[t.index])))
+            out.append(t[["건물", "구", "계약일"]].assign(월=m, r=np.log(t["㎡당"]) - predict_log(train(feat, trades, m), feat.loc[t.index])))
     o = pd.concat(out).rename(columns={"계약일": "기준일"})
     o = o.assign(단지일련번호=o["건물"], 계약일자=o["기준일"], 거래유형="중개거래")
-    return o.join(segment(o, feat.loc[o.index], o))
+    return o.join(mark).join(segment(o, feat.loc[o.index], o))
 
 
 def band(seg: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> pd.DataFrame:
     """구간마다 log(실제 ÷ 예측)의 아래 · 위 끝 (lo · hi)."""
     return iv.attach(seg, *iv.table(oof, month, SEGMENTS, ALPHA, WINDOW), SEGMENTS)
+
+
+def size(rows: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> np.ndarray:
+    """범위에 곱할 크기. rows = 구 · 직전경과일 · 화면. 지난 12달(m-13 ~ m-2) 잔차로 센다.
+    구 = 비교해 줄 집이 서울 평균보다 얼마나 더 틀렸나, 직거래(또는 최근 30일 거래)뿐인 집 = 같은 '직전' 칸의 나머지 집보다 얼마나 더 틀렸나."""
+    # shortcut: 서울 하나의 평균과 견준다, 경기 · 인천을 넣을 때 시도별 평균 · 30건 미만 칸 · 경과 크기를 더한다 (노트북 capital/14)
+    w = oof[oof["월"].between(month - 13, month - 2) & oof["화면"]]
+    miss, same = w["r"].abs(), w["직전경과일"].le(YEAR)
+    gu = (miss[same] / miss[same].mean()).groupby(w.loc[same, "구"]).agg(["sum", "size"])
+    out = rows["구"].map((gu["sum"] + PULL_GU) / (gu["size"] + PULL_GU)).fillna(1.0).to_numpy(float)
+    rest = w[~same & ~w["통째"]]
+    more = (rest["r"].abs() / rest["r"].abs().groupby(rest["직전"]).transform("mean"))[rest["직전경과일"].isna()]
+    return out * np.where(rows["직전경과일"].isna() & rows["화면"], (more.sum() + PULL_DIRECT) / (len(more) + PULL_DIRECT), 1.0)
+
+
+def scaled_band(rows: pd.DataFrame, feat: pd.DataFrame, seg: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> pd.DataFrame:
+    """band에 크기를 곱한 80% 범위 (노트북 capital/14). 잔차도 그달의 크기로 나눈 뒤 분위수를 낸다. rows는 모두 화면에 있는 집."""
+    r = oof["r"].copy()
+    for m in pd.period_range(month - (WINDOW + 1), month - 2, freq="M"):
+        now = oof["월"].eq(m)
+        r[now] /= size(oof[now], oof, m)
+    mine = size(pd.DataFrame({"구": rows["구"], "직전경과일": feat["직전경과일"], "화면": True}, index=rows.index), oof, month)
+    return band(seg, oof.assign(r=r), month).mul(mine, axis=0)
 
 
 # ---- 비슷한 건물 · 태그

@@ -20,7 +20,7 @@ import pandas as pd
 import psycopg
 from apt_core import officetel as of
 from apt_core.features import location
-from apt_core.models.grade import STALE_DAYS
+from apt_core.models.grade import REASON_CHEAP, STALE_DAYS
 
 from jegap_pipeline import db, gates, serving
 from jegap_pipeline.collect import EXT, ROOT, WORK
@@ -48,10 +48,10 @@ def grid(trades: pd.DataFrame, price: pd.DataFrame, day: pd.Timestamp) -> pd.Dat
     return out.assign(기준일=day).sort_values(["건물", "면적", "층"], ignore_index=True)
 
 
-def fair_rows(rows: pd.DataFrame, feat: pd.DataFrame, log_m2: np.ndarray, seg: pd.DataFrame, band: pd.DataFrame) -> pd.DataFrame:
-    """serving.fair_price 모양. log_m2 = 예측 log(만원/㎡)."""
+def fair_rows(rows: pd.DataFrame, feat: pd.DataFrame, log_m2: np.ndarray, seg: pd.DataFrame, band: pd.DataFrame, cheap: np.ndarray) -> pd.DataFrame:
+    """serving.fair_price 모양. log_m2 = 예측 log(만원/㎡), cheap = 직전 거래가 이상하게 싼가."""
     p = log_m2 + np.log(rows["면적"].to_numpy(float))
-    ok = (feat["직전경과일"] <= STALE_DAYS).to_numpy()
+    fresh = (feat["직전경과일"] <= STALE_DAYS).to_numpy()
     return pd.DataFrame(
         {
             "base_date": rows["기준일"].dt.date.to_numpy(),
@@ -67,8 +67,8 @@ def fair_rows(rows: pd.DataFrame, feat: pd.DataFrame, log_m2: np.ndarray, seg: p
             "segment_kind": seg["직전"].to_numpy(),
             "segment_band": "",  # 가격대로는 나누지 않는다
             "segment_flow": seg["흐름"].to_numpy(),
-            "judgeable": ok,
-            "reference_reason": np.where(ok, "", REASON),
+            "judgeable": fresh & ~cheap,
+            "reference_reason": np.select([~fresh, cheap], [REASON, REASON_CHEAP], ""),
             "last_price": feat["직전가"].to_numpy(),
             "last_days": feat["직전경과일"].to_numpy(),
             "last_floor": feat["직전층"].to_numpy(),
@@ -171,7 +171,7 @@ def main() -> None:
     rows = rows[rows["건물"].isin(b.index)].join(b[["구", "위도", "경도", "준공"]], on="건물").reset_index(drop=True)
     x = of.features(rows, src)
     seg = of.segment(rows, x, oof)
-    fair = fair_rows(rows, x, of.predict_log(booster, x), seg, of.band(seg, oof, month))
+    fair = fair_rows(rows, x, of.predict_log(booster, x), seg, of.scaled_band(rows, x, seg, oof, month), of.cheap_last(rows, t, feat))
     if not np.isfinite(fair[["pred_log", "log_lo", "log_hi"]]).all(axis=None):
         raise RuntimeError("오피스텔 예측에 NaN · 무한대")
     log(f"건물 {len(b):,}곳 · 예상 거래가 {len(fair):,}행 (비교해 줄 수 있는 행 {100 * fair['judgeable'].mean():.1f}%)")

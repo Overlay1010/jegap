@@ -228,6 +228,65 @@ def test_new_building_gets_price(june, oof):
     assert b["lo"] < 0 < b["hi"]
 
 
+def residuals(rows):
+    """(월, 구, r, 직전경과일, 직전, 화면, 통째) → 달별 예측 잔차 표 모양."""
+    d = pd.DataFrame(rows, columns=["월", "구", "r", "직전경과일", "직전", "화면", "통째"])
+    return d.assign(월=pd.PeriodIndex(d["월"], freq="M"), 흐름="±3%", 거래유형="중개거래")
+
+
+def test_size_by_gu_is_pulled_to_one():
+    """구 크기 = 지난 12달 비교해 줄 집의 틀린 크기 ÷ 서울 평균, 100건만큼 1로 당김. 비교하지 않는 집 · 창 밖의 달은 세지 않는다."""
+    same = lambda month, gu, r, days=90, shown=True: (month, gu, r, days, "180일 안", shown, False)  # noqa: E731
+    ref = residuals(
+        [same("2026-04", "강남구", 0.15)] * 100
+        + [same("2025-05", "강서구", -0.05)] * 100
+        + [same("2026-05", "강서구", 9.0), same("2025-04", "강서구", 9.0), same("2026-04", "강서구", 9.0, 400), same("2026-04", "강서구", 9.0, 90, False)]
+    )
+    q = pd.DataFrame({"구": ["강남구", "강서구", "중구"], "직전경과일": [30.0, 30.0, 400.0], "화면": True})
+    assert of.size(q, ref, pd.Period("2026-06")) == pytest.approx([1.25, 0.75, 1.0])
+
+
+def test_size_of_homes_with_only_direct_trades():
+    """직거래(또는 최근 30일 거래)뿐인 집은 같은 '직전' 칸 평균보다 얼마나 더 틀렸나만큼 넓힌다. 하루에 통째로 넘긴 거래는 세지 않는다."""
+    ref = residuals(
+        [("2026-04", "중구", 0.3, np.nan, "건물 거래 없음", True, False)] * 30
+        + [("2026-04", "중구", 0.1, 400, "건물 거래 없음", True, False)] * 30
+        + [("2026-04", "중구", 9.0, np.nan, "건물 거래 없음", True, True)] * 9
+        + [("2026-04", "중구", 9.0, np.nan, "건물 거래 없음", False, False)] * 9
+    )
+    q = pd.DataFrame({"구": "중구", "직전경과일": [np.nan, 400.0, np.nan], "화면": [True, True, False]})
+    assert of.size(q, ref, pd.Period("2026-06")) == pytest.approx([1.25, 1.0, 1.0])  # (30 × 1.5 + 30) ÷ (30 + 30)
+
+
+def test_scaled_band_is_wider_where_errors_are_larger(june, oof):
+    _, rows, x = june
+    seg, m = of.segment(rows, x, oof), pd.Period("2026-06")
+    size = of.size(rows.assign(직전경과일=x["직전경과일"], 화면=True), oof, m)
+    b, wide = of.band(seg, oof, m), of.scaled_band(rows, x, seg, oof, m)
+    assert wide.index.equals(rows.index) and (wide["lo"] < 0).all() and (wide["hi"] > 0).all()
+    ratio = (wide["hi"] - wide["lo"]) / (b["hi"] - b["lo"])
+    assert np.corrcoef(ratio, size)[0, 1] > 0.8 and 0.9 < ratio.mean() < 1.1
+
+
+def test_walk_forward_marks_shown_and_bulk(src):
+    """화면에 있던 집 = 같은 건물 · 전용면적이 그 전 5년 안에 거래됨(직거래도 센다). 통째 = 한 건물이 하루에 5건 이상."""
+    t = tiny([("2020-06-01", 20.0, 3, 1e4, "중개거래"), ("2025-06-03", 20.0, 3, 1e4, "직거래"), ("2025-06-05", 20.0, 3, 1e4, "중개거래"),
+              *[("2025-07-01", 30.0, 3, 1e4, "중개거래")] * 5])["trades"]  # fmt: skip
+    m = of.marks(t)
+    assert m["화면"].tolist() == [False, False, True, *[False] * 5]
+    assert m["통째"].tolist() == [False] * 3 + [True] * 5
+
+
+def test_cheap_last():
+    """직전 거래가 그때 직전 3건 가운데값의 70%도 안 되면 참. 직거래와 30일 안 거래는 직전 거래가 아니다."""
+    s = tiny([("2026-01-01", 20.0, 3, 20000, "중개거래"), ("2026-03-01", 20.0, 3, 13900, "중개거래"), ("2026-06-01", 20.0, 3, 20000, "중개거래"),
+              ("2026-06-05", 20.0, 3, 9000, "직거래")])  # fmt: skip
+    t = s["trades"]
+    x = of.features(t.assign(기준일=t["계약일"]), s)
+    q = pd.concat([t.iloc[[0]].assign(기준일=pd.Timestamp(d)) for d in ("2026-02-15", "2026-04-15", "2026-06-20", "2026-07-15")], ignore_index=True)
+    assert of.cheap_last(q, t, x).tolist() == [False, True, True, False]
+
+
 def test_last_trade_segments():
     """180일 · 365일 경계 (화면의 '비교해 줄 집' = 365일 안 같은 면적 거래)."""
     x = pd.DataFrame({"직전경과일": [180, 181, 365, 366, np.nan, np.nan], "건물365건수": [1, 1, 1, 2, 1, 0]})
