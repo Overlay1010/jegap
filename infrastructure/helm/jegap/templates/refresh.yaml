@@ -23,7 +23,7 @@ spec:
     metadata: { labels: { app: refresh } }
     spec:
       backoffLimit: 2
-      activeDeadlineSeconds: 25200   # 그달 첫 실행 약 2시간 10분(서울 · 오피스텔 · 경기 · 인천)의 3배 (설계 2-5). 다시 하기(backoffLimit)까지 합친 시간이다
+      activeDeadlineSeconds: 25200   # 그달 첫 실행 약 2시간 40분(서울 · 경기 · 인천의 아파트 · 오피스텔)의 약 3배 (설계 2-5). 다시 하기(backoffLimit)까지 합친 시간이다
       template:
         metadata: { labels: { app: refresh } }
         spec:

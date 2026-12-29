@@ -134,29 +134,9 @@ def exits(folder, day: pd.Timestamp) -> pd.DataFrame:
     return p[p["개통일"].isna() | (p["개통일"] <= day)]
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--day", required=True, help="판 기준일 = 수집 폴더 이름")
-    ap.add_argument("--no-publish", action="store_true", help="서빙 표에 쓰지 않고 예상 거래가만 수집 폴더에 저장")
-    ap.add_argument("--repo", action="store_true", help="수집 폴더 대신 저장소 자료(data/...)로. 처음 본 날짜 = 기준일")
-    ap.add_argument("--force", action="store_true", help="공개 전 검사(gates)를 건너뛴다 — 걸린 값을 사람이 확인한 뒤에만")
-    a = ap.parse_args()
-    day = pd.Timestamp(a.day)
-    month, snap = day.to_period("M"), ROOT if a.repo else WORK / f"{day:%Y-%m-%d}"
-    collected = (
-        day.date()
-        if a.repo
-        else date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["officetel_trade"]["finished"][:10])
-    )
-    step = time.time()
-
-    def log(msg):
-        nonlocal step
-        print(f"[{time.time() - step:6.1f}s] {msg}", flush=True)
-        step = time.time()
-
-    src = of.read(snap / DATA, DONG_GEOJSON)
-    t = src["trades"]
+def compute(day: pd.Timestamp, src: dict, stations: pd.DataFrame, scaled_band, log) -> tuple[pd.DataFrame, pd.DataFrame, int]:
+    """(건물 표 of.buildings, serving.fair_price 행, 학습 거래 수). scaled_band = 80% 범위를 만드는 함수 (서울 · 경기 인천이 다르다)."""
+    month, t = day.to_period("M"), src["trades"]
     feat = of.features(t.assign(기준일=t["계약일"]), src)
     log(f"거래 {len(t):,}건의 입력")
     oof = of.walk_forward(feat, t, pd.period_range(month - of.OOF_MONTHS, month - 1, freq="M"))
@@ -166,37 +146,70 @@ def main() -> None:
     log(f"{month} 모델 (학습 ~{month - 2}, {n:,}건)")
 
     recent = t[(t["계약일"] > day - pd.DateOffset(years=5)) & (t["계약일"] <= day)]
-    b = of.buildings(recent, src["price"], day, exits(snap / EXT, day))
+    b = of.buildings(recent, src["price"], day, stations)
     rows = grid(recent, src["price"], day)
     rows = rows[rows["건물"].isin(b.index)].join(b[["구", "위도", "경도", "준공"]], on="건물").reset_index(drop=True)
     x = of.features(rows, src)
     seg = of.segment(rows, x, oof)
-    fair = fair_rows(rows, x, of.predict_log(booster, x), seg, of.scaled_band(rows, x, seg, oof, month), of.cheap_last(rows, t, feat))
+    fair = fair_rows(rows, x, of.predict_log(booster, x), seg, scaled_band(rows, x, seg, oof, month), of.cheap_last(rows, t, feat))
     if not np.isfinite(fair[["pred_log", "log_lo", "log_hi"]]).all(axis=None):
         raise RuntimeError("오피스텔 예측에 NaN · 무한대")
     log(f"건물 {len(b):,}곳 · 예상 거래가 {len(fair):,}행 (비교해 줄 수 있는 행 {100 * fair['judgeable'].mean():.1f}%)")
+    return b, fair, n
+
+
+def publish(day: pd.Timestamp, kind: str, complexes, similar, fair, trades, n: int, collected: date, force: bool, log) -> None:
+    month = day.to_period("M")
+    version = {
+        "version": f"{month}-{kind}",
+        "confirmed_month": str(month - 2),
+        "train_rows": n,
+        "model_file": "",
+        "note": f"수집 {collected} · 판마다 다시 학습 (apt_core.{kind})",
+    }
+    with psycopg.connect(db.conninfo()) as conn:
+        if not force:
+            gates.check(conn, trades, fair, kind)
+            log("공개 전 검사 통과")
+        empty = pd.DataFrame({"complex_id": pd.Series(dtype=object), "pyeong": pd.Series(dtype=int), "supply_m2": pd.Series(dtype=float)})
+        counts = serving.publish(conn, version, day.date(), complexes, similar, fair, trades, None, None, None, empty, kind=kind)
+    log(f"서빙 표 쓰기 {counts}")
+
+
+def timer():
+    start = time.time()
+
+    def log(msg):
+        nonlocal start
+        print(f"[{time.time() - start:6.1f}s] {msg}", flush=True)
+        start = time.time()
+
+    return log
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--day", required=True, help="판 기준일 = 수집 폴더 이름")
+    ap.add_argument("--no-publish", action="store_true", help="서빙 표에 쓰지 않고 예상 거래가만 수집 폴더에 저장")
+    ap.add_argument("--repo", action="store_true", help="수집 폴더 대신 저장소 자료(data/...)로. 처음 본 날짜 = 기준일")
+    ap.add_argument("--force", action="store_true", help="공개 전 검사(gates)를 건너뛴다 — 걸린 값을 사람이 확인한 뒤에만")
+    a = ap.parse_args()
+    day = pd.Timestamp(a.day)
+    snap = ROOT if a.repo else WORK / f"{day:%Y-%m-%d}"
+    collected = (
+        day.date()
+        if a.repo
+        else date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["officetel_trade"]["finished"][:10])
+    )
+    log = timer()
+    src = of.read(snap / DATA, DONG_GEOJSON)
+    b, fair, n = compute(day, src, exits(snap / EXT, day), of.scaled_band, log)
     if a.no_publish:
         (out := WORK / f"{day:%Y-%m-%d}").mkdir(parents=True, exist_ok=True)
         fair.to_parquet(out / "officetel_fair_price.parquet", index=False)
         return
-
     trades = trade_rows(pd.read_parquet(snap / DATA / "processed" / "officetel_trade_raw.parquet"), collected)
-    version = {
-        "version": f"{month}-officetel",
-        "confirmed_month": str(month - 2),
-        "train_rows": n,
-        "model_file": "",
-        "note": f"수집 {collected} · 판마다 다시 학습 (apt_core.officetel)",
-    }
-    with psycopg.connect(db.conninfo()) as conn:
-        if not a.force:
-            gates.check(conn, trades, fair, "officetel")
-            log("공개 전 검사 통과")
-        empty = pd.DataFrame({"complex_id": pd.Series(dtype=object), "pyeong": pd.Series(dtype=int), "supply_m2": pd.Series(dtype=float)})
-        counts = serving.publish(
-            conn, version, day.date(), building_rows(b, t), of.neighbors(b), fair, trades, None, None, None, empty, kind="officetel"
-        )  # fmt: skip
-    log(f"서빙 표 쓰기 {counts}")
+    publish(day, "officetel", building_rows(b, src["trades"]), of.neighbors(b), fair, trades, n, collected, a.force, log)
 
 
 if __name__ == "__main__":

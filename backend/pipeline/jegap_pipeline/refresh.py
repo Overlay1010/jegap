@@ -31,11 +31,13 @@ from jegap_pipeline.run import MODEL_DIR
 
 # 매주 다시 받는 단계. 나머지는 월 단위 자료라 그달 안에서 같다 (2-1)
 WEEKLY = {"apartment": ["trade", "geocode", "official_price", "weekly"], "officetel": ["officetel_trade", "officetel_geocode"],
-          "capital": ["capital_trade", "capital_complex", "capital_rone"]}  # fmt: skip
+          "capital": ["capital_trade", "capital_complex", "capital_rone"],
+          "capital_officetel": ["capital_offi_trade", "capital_offi_geocode"]}  # fmt: skip
 KINDS = {  # 알림에 쓸 이름, 판을 만드는 모듈. 경기 · 인천은 서울 아파트가 받은 자료를 함께 쓰므로 맨 뒤
     "apartment": ("", "jegap_pipeline.monthly"),
     "officetel": ("오피스텔 ", "jegap_pipeline.officetel"),
     "capital": ("경기 · 인천 ", "jegap_pipeline.capital"),
+    "capital_officetel": ("경기 · 인천 오피스텔 ", "jegap_pipeline.capital_officetel"),
 }
 KEEP_MODELS = 4  # OOF에 m-2월 모델이 필요하다 (2-5 '최소 3개월')
 
@@ -51,8 +53,9 @@ def forget_weekly(snap: Path, weekly: list[str]) -> None:
     for step in weekly:
         shutil.rmtree(snap / "raw" / step, ignore_errors=True)
     shutil.rmtree(snap / "train", ignore_errors=True)  # 옛 거래로 만든 학습 행 (capital.write_rows)
-    if "capital_trade" in weekly:
-        capital_weekly.forget_recent(snap)
+    for step, kind in (("capital_trade", "apt_trade"), ("capital_offi_trade", "offi_trade")):
+        if step in weekly:
+            capital_weekly.forget_recent(snap, kind)
     path = snap / "manifest.json"
     m = json.loads(path.read_text(encoding="utf-8"))
     m = {"day": snap.name, "steps": {k: v for k, v in m["steps"].items() if k not in weekly}}

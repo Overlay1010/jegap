@@ -1,10 +1,12 @@
-"""경기 · 인천 아파트의 서비스용 수집 (collect --kind capital). 결과를 apt_core.capital.read(snap / RAW, snap)이 읽는다.
+"""경기 · 인천의 서비스용 수집 (collect --kind capital · capital_officetel).
+아파트는 apt_core.capital.read(snap / RAW, snap)이, 오피스텔은 apt_core.capital_officetel.read가 읽는다.
 
 - 거래: 그달 첫 실행은 전체 달, 다음 주부터는 최근 13개월만 다시 받는다 (refresh.forget_weekly가 그 파일을 지운다).
   해제 신고의 99%가 계약 뒤 1년 안에 온다 (2020 ~ 2026 해제 61,312건, 2026-12-29). 나머지는 다음 달 첫 실행이 바로잡는다
 - 새 단지: 중간 표(data/capital/complex)에 없는 단지만 좌표(카카오) · 건축물대장(지번으로) · 면적 구성(mix_lot)을 채운다.
   공시가격은 표에 지번이 있으면 저절로 붙는다
 - 공급: 미분양 · 인허가와 준공 실적은 표의 마지막 달 다음부터 공표된 달까지 덧붙인다 (서울 supply와 같은 규칙)
+- 오피스텔: 2021년부터 받고(그 앞은 data/capital/offi_past) 새 건물은 좌표만 채운다. 기준시가는 1년에 한 번 service_tables.py로
 - 인구 · 지수 · 분양공고는 capital_inputs의 함수를 그대로 쓴다
 """
 
@@ -18,14 +20,15 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import xlrd
 from apt_core import capital as model
+from apt_core import capital_officetel
 from apt_core.features import complex as cx
+from apt_core.officetel import KEYS
 
 from jegap_pipeline.collect import capital, supply
 from jegap_pipeline.collect.capital_inputs import locate, road
 
 RAW, TABLES = Path("data/capital_raw"), Path("data/capital")
 RECENT = 13  # 매주 다시 받는 달 수 (이달 포함)
-KINDS = ("apt_trade", "apt_rent")
 REGISTER = {  # 대장: cx.attributes가 읽는 칸
     "title": ["hhldCnt", "grndFlrCnt", "ugrndFlrCnt", "rideUseElvtCnt", "emgenUseElvtCnt", "vlRat", "bcRat", "useAprDay"],
     "recap": ["hhldCnt", "totPkngCnt", "vlRat", "bcRat", "mainBldCnt"],
@@ -44,6 +47,8 @@ def deals(snap: Path, kind: str, end: pd.Period) -> None:
     folder = snap / RAW / kind
     folder.mkdir(parents=True, exist_ok=True)
     jobs = capital.deal_jobs(kind, districts(snap), str(end + 1))
+    if kind.startswith("offi"):
+        jobs = [j for j in jobs if j[-6:] >= capital_officetel.SINCE.replace("-", "")]
     todo = [j for j in jobs if not (folder / f"{j}.parquet").exists()]
     failed: list[str] = []
     stop = False
@@ -67,11 +72,18 @@ def deals(snap: Path, kind: str, end: pd.Period) -> None:
     if failed:
         raise RuntimeError(f"{kind} 실패 {len(failed)}건 (다시 실행하면 이어 받음): {failed[:3]}")
     count = merge([folder / f"{j}.parquet" for j in jobs], snap / RAW / "merged" / f"{kind}.parquet")
-    known = set(pd.read_parquet(snap / TABLES / "complex.parquet", columns=["lot"])["lot"].str[:5])  # 옹진군처럼 원래 아파트 거래가 없는 곳은 뺀다
-    if empty := sorted(g for g in known if not count.get(g)):
+    if empty := sorted(g for g in _expected(snap, kind) if not count.get(g)):
         (snap / RAW / "merged" / f"{kind}.parquet").unlink()
         raise ValueError(f"{kind}: 거래가 하나도 없는 시군구 {empty} — 행정구역이 바뀌었으면 data/capital 갱신")
     print(f"  {kind}: 새로 받은 달 {len(todo):,}개, {sum(count.values()):,}행", flush=True)
+
+
+def _expected(snap: Path, kind: str) -> set[str]:
+    """거래가 있어야 하는 시군구. 옹진군(아파트) · 연천군(오피스텔)처럼 원래 거래가 없는 곳은 뺀다."""
+    if kind.startswith("apt"):
+        return set(pd.read_parquet(snap / TABLES / "complex.parquet", columns=["lot"])["lot"].str[:5])
+    n = pd.read_parquet(snap / TABLES / "offi_past.parquet", columns=["건물"])["건물"].str[:5].value_counts()
+    return set(n.index[n.ge(30)])
 
 
 def merge(files: list[Path], out: Path) -> dict[str, int]:
@@ -91,10 +103,10 @@ def merge(files: list[Path], out: Path) -> dict[str, int]:
     return count
 
 
-def forget_recent(snap: Path) -> None:
+def forget_recent(snap: Path, kind: str) -> None:
     """최근 달 거래를 다음 실행에서 다시 받게 한다."""
     since = (pd.Period(snap.name[:7], "M") - (RECENT - 1)).strftime("%Y%m")
-    for p in (snap / RAW / "apt_trade").glob("*.parquet"):
+    for p in (snap / RAW / kind).glob("*.parquet"):
         if p.stem[-6:] >= since:
             p.unlink()
 
@@ -111,9 +123,8 @@ def complexes(snap: Path) -> None:
     if new.empty:
         print("  새 단지 없음", flush=True)
         return
-    names = pd.read_parquet(snap / TABLES / "gu.parquet").query("있음")
     new = new.assign(
-        gu=new["sggCd"].map(dict(zip(names["법정동코드"].str[:5], names["이름"], strict=True))),
+        gu=new["sggCd"].map(_names(snap)),
         road=road(new),
         lot=new["sggCd"] + new["umdCd"] + new["bonbun"].str.zfill(4) + new["bubun"].str.zfill(4),
     )
@@ -129,6 +140,24 @@ def complexes(snap: Path) -> None:
     capital.save(path, table.astype({c: float for c in columns if c not in ("단지일련번호", "lot")}))
     blank = {n: int(one[c].isna().sum()) for n, c in {"좌표": "위도", "대장": "세대수", "면적 구성": "전용_중위"}.items()}
     print(f"  새 단지 {len(one)}곳, 못 채운 곳 {blank}: {new['name'].tolist()[:8]}", flush=True)
+
+
+def _names(snap: Path) -> dict[str, str]:
+    g = pd.read_parquet(snap / TABLES / "gu.parquet").query("있음")
+    return dict(zip(g["법정동코드"].str[:5], g["이름"], strict=True))
+
+
+def offi_geocode(snap: Path) -> None:
+    """매매에 새로 나온 오피스텔 건물의 좌표. 못 찾은 건물은 빈칸으로 남겨 지도에서 빠지고, 다시 묻지 않는다."""
+    path = snap / TABLES / "offi_coords.parquet"
+    have = pd.read_parquet(path)
+    t = pd.read_parquet(snap / RAW / "merged" / "offi_trade.parquet", columns=KEYS).fillna("").drop_duplicates()
+    new = t[~pd.MultiIndex.from_frame(t).isin(pd.MultiIndex.from_frame(have[KEYS]))]
+    found = [locate(x) for x in new.assign(gu=new["sggCd"].map(_names(snap)), road=None, name=new["offiNm"]).to_dict("records")]
+    if found:
+        new = new.assign(위도=[f[0] for f in found], 경도=[f[1] for f in found]).astype({"위도": float, "경도": float})
+        capital.save(path, pd.concat([have, new], ignore_index=True))
+    print(f"  오피스텔 좌표: 새 건물 {len(found)}곳 {pd.Series([f[2] for f in found], dtype=object).value_counts().to_dict()}", flush=True)
 
 
 def _register(kind: str, lot: str) -> pd.DataFrame:

@@ -69,7 +69,7 @@ def seed(snap: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True, help="판 기준일 (수집 폴더 이름)")
-    ap.add_argument("--kind", choices=["apartment", "officetel", "capital"], default="apartment")
+    ap.add_argument("--kind", choices=["apartment", "officetel", "capital", "capital_officetel"], default="apartment")
     ap.add_argument("--only", nargs="*", help="이 단계만")
     ap.add_argument("--redo", nargs="*", default=[], help="끝난 단계도 다시")
     a = ap.parse_args()
@@ -105,6 +105,12 @@ def main() -> None:
             "capital_rent": lambda: capital_weekly.deals(snap, "apt_rent", end),
             **{f"capital_{n}": lambda n=n: _inputs(snap, n, end) for n in ("rone", "kosis", "applyhome")},
             "capital_supply": lambda: capital_weekly.supplies(snap, end),
+        }
+    if a.kind == "capital_officetel":
+        steps = {
+            "capital_offi_trade": lambda: capital_weekly.deals(snap, "offi_trade", end),
+            "capital_offi_rent": lambda: capital_weekly.deals(snap, "offi_rent", end),
+            "capital_offi_geocode": lambda: capital_weekly.offi_geocode(snap),
         }
     manifest_path = snap / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"day": a.day, "steps": {}}

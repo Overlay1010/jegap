@@ -195,3 +195,56 @@ def test_seed_brings_the_committed_tables(tmp_path):
     seed(tmp_path)
     have = {p.name for p in (tmp_path / "data" / "capital").iterdir()}
     assert {"gu.parquet", "complex.parquet", "mix_lot.parquet", "price_lot.parquet", "permit_zones.csv", "unsold.parquet"} <= have
+
+
+# ---------------- 오피스텔 ----------------
+def officetel_tables(snap):
+    folder = snap / capital_weekly.TABLES
+    pd.DataFrame({"건물": ["41111-O1"] * 30 + ["28275-O1"]}).to_parquet(folder / "offi_past.parquet")
+    known = {"sggCd": ["41111"], "umdNm": ["정자동"], "jibun": ["1"], "offiNm": ["옛 건물"], "위도": [37.3], "경도": [127.0]}
+    pd.DataFrame(known).to_parquet(folder / "offi_coords.parquet")
+
+
+def test_officetel_deals_start_after_the_kept_table(snap, monkeypatch):
+    """2020년까지는 저장소 표를 쓴다. 옛 거래가 거의 없던 시군구는 0건이어도 된다."""
+    officetel_tables(snap)
+    asked = set()
+
+    def pages(api, params, size, xml=False):
+        asked.add(params["DEAL_YMD"])
+        return [deal(gu="41111")] if params["LAWD_CD"] == "41111" else []
+
+    monkeypatch.setattr(capital, "pages", pages)
+    capital_weekly.deals(snap, "offi_trade", END)
+    assert (min(asked), max(asked)) == ("202101", "202612")
+
+
+def test_only_new_officetels_are_located(snap, monkeypatch):
+    officetel_tables(snap)
+    merged = snap / capital_weekly.RAW / "merged"
+    merged.mkdir(parents=True, exist_ok=True)
+    one = lambda name, jibun="1": {"sggCd": "41111", "umdNm": "정자동", "jibun": jibun, "offiNm": name}  # noqa: E731
+    pd.DataFrame([one("옛 건물"), one("새 건물", "2"), one("새 건물", "2"), one("못 찾음", None)], dtype="string").to_parquet(merged / "offi_trade.parquet")
+    asked = []
+
+    def locate(b):
+        asked.append((b["gu"], b["name"]))
+        return (37.4, 127.1, "지번") if b["name"] == "새 건물" else (None, None, "실패")
+
+    monkeypatch.setattr(capital_weekly, "locate", locate)
+    capital_weekly.offi_geocode(snap)
+    capital_weekly.offi_geocode(snap)  # 못 찾은 건물도 다시 묻지 않는다
+    assert [n for _, n in asked] == ["새 건물", "못 찾음"] and asked[0][0].endswith("장안구")
+    g = pd.read_parquet(snap / capital_weekly.TABLES / "offi_coords.parquet")
+    assert g["offiNm"].tolist() == ["옛 건물", "새 건물", "못 찾음"] and g["위도"].tolist()[:2] == [37.3, 37.4] and pd.isna(g["위도"][2])
+
+
+def test_weekly_officetel_run_keeps_apartment_files(tmp_path):
+    for kind in ("apt_trade", "offi_trade"):
+        (tmp_path / "2026-12-25" / capital_weekly.RAW / kind).mkdir(parents=True)
+        (tmp_path / "2026-12-25" / capital_weekly.RAW / kind / "41111_202612.parquet").write_text("x")
+    snap = tmp_path / "2026-12-25"
+    (snap / "manifest.json").write_text('{"day": "2026-12-25", "steps": {"capital_trade": {}, "capital_offi_trade": {}, "capital_offi_rent": {}}}')
+    refresh.forget_weekly(snap, refresh.WEEKLY["capital_officetel"])
+    left = [p.parent.name for p in (snap / capital_weekly.RAW).rglob("*.parquet")]
+    assert left == ["apt_trade"] and set(json.loads((snap / "manifest.json").read_text())["steps"]) == {"capital_trade", "capital_offi_rent"}

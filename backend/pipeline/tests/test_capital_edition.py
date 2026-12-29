@@ -102,8 +102,8 @@ def test_complex_rows_fill_what_is_known():
     assert pd.isna(r["households"]) and not r["main_complex"] and r["rebuild_stage"] == ""
 
 
-def test_refresh_makes_it_last_and_keeps_four_models(tmp_path):
-    assert list(refresh.KINDS)[-1] == "capital" and set(refresh.WEEKLY) == set(refresh.KINDS)
+def test_refresh_makes_them_last_and_keeps_four_models(tmp_path):
+    assert list(refresh.KINDS)[-2:] == ["capital", "capital_officetel"] and set(refresh.WEEKLY) == set(refresh.KINDS)
     work = tmp_path / "collect"
     work.mkdir()
     for name in ("models", "models_capital"):

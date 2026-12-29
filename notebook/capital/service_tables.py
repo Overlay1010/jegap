@@ -2,8 +2,8 @@
 
     python notebook/capital/service_tables.py
 
-같은 계산을 두 벌로 두지 않으려고 노트북 02 · 04의 코드 칸을 그대로 실행하고 결과만 저장한다.
-다시 만들 때: 공시가격(4월 말) · 건축물대장과 정비사업(분기) · 학교 통계(6월) · 상가정보(분기)를 새로 받아 노트북을 다시 돌린 뒤.
+같은 계산을 두 벌로 두지 않으려고 노트북 02 · 04 · 12의 코드 칸을 그대로 실행하고 결과만 저장한다.
+다시 만들 때: 공시가격(4월 말) · 오피스텔 기준시가(3월) · 건축물대장과 정비사업(분기) · 학교 통계(6월) · 상가정보(분기)를 새로 받아 노트북을 다시 돌린 뒤.
 """
 
 import json
@@ -18,7 +18,7 @@ from jegap_pipeline.collect import ROOT
 
 matplotlib.use("Agg")
 HERE, OUT = ROOT / "notebook" / "capital", ROOT / "data" / "capital"
-BOOKS = {"02_deal_features.ipynb": [1, 3, 7, 11, 12], "04_building.ipynb": [1, 3, 5, 7, 11, 13, 17, 19]}
+BOOKS = {"02_deal_features.ipynb": [1, 3, 7, 11, 12], "04_building.ipynb": [1, 3, 5, 7, 11, 13, 17, 19], "12_officetel_data.ipynb": [1, 5, 6]}
 
 
 def run(name: str) -> dict:
@@ -43,10 +43,25 @@ def apartment_lots(snap) -> set[str]:
         return set().union(*pool.map(one, sorted((snap / "title").glob("*.parquet"))))
 
 
+def save(d: pd.DataFrame, name: str, **how) -> None:
+    d.reset_index(drop=True).to_parquet(OUT / f"{name}.parquet", index=False, **how)
+
+
+def officetel() -> None:
+    """오피스텔: 기준시가(2020 ~, 지금 동 코드로) · 2016 ~ 2020 매매 · 좌표 · (시군구, 동 이름) → 동 코드."""
+    c = run("12_officetel_data.ipynb")
+    price = c["price"].sort_values(["연도", "법정동코드", "번지", "호", "층", "면적키"], kind="stable")
+    price.loc[price["연도"].lt(price["연도"].max()), ["전용", "공유"]] = float("nan")  # 건물 정보는 최근 고시분만 쓴다
+    save(price, "offi_price", compression="zstd")
+    keep = ["건물", "구", "계약일", "거래금액", "면적", "면적키", "층", "거래유형", "㎡당", "기준시가㎡당"]
+    save(c["past"][keep], "offi_past", compression="zstd")
+    save(c["geo"], "offi_coords")
+    save(pd.DataFrame([(*k, v) for k, v in c["DONG"].items() if k[1]], columns=["sggCd", "umdNm", "법정동코드"]), "offi_town")
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
-    save = lambda d, name: d.reset_index(drop=True).to_parquet(OUT / f"{name}.parquet", index=False)  # noqa: E731
-
+    officetel()
     b = run("04_building.ipynb")
     save(b["zone_of"], "rebuild_zone")
     a = run("02_deal_features.ipynb")

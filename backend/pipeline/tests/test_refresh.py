@@ -107,7 +107,7 @@ def test_message_hides_keys(monkeypatch):
     assert "secret-key-1" not in sent[0] and "discord.example" not in sent[0]
 
 
-CAPITAL = ["collect:capital", "capital"]
+CAPITAL = ["collect:capital", "capital", "collect:capital_officetel", "capital_officetel"]
 
 
 # ---- 유형마다 따로 (오피스텔은 아파트 다음, 경기 · 인천은 맨 뒤)
@@ -137,7 +137,7 @@ def steps(monkeypatch, tmp_path):
 def test_officetel_runs_after_apartment(steps):
     refresh.main()
     assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel", *CAPITAL]
-    assert len(steps["told"]) == 3 and "오피스텔" in steps["told"][1] and "경기 · 인천" in steps["told"][2] and steps["cleaned"] == 1
+    assert len(steps["told"]) == 4 and "오피스텔" in steps["told"][1] and "경기 · 인천" in steps["told"][2] and steps["cleaned"] == 1
 
 
 def test_officetel_failure_keeps_apartment_edition(steps):

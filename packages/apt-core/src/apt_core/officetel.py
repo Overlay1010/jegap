@@ -124,12 +124,12 @@ def read(folder: Path, dong_geojson: Path) -> dict:
     return {"trades": trades, "past": past, "rents": rents, "levels": levels, "price": price[-1]}
 
 
-def _trades(t: pd.DataFrame, dong: dict) -> pd.DataFrame:
+def _trades(t: pd.DataFrame, dong: dict, gu: dict = SEOUL_GU) -> pd.DataFrame:
     lot = t["jibun"].str.split("-", expand=True).reindex(columns=[0, 1])
     area = t["excluUseAr"].astype(float)
     trades = t[[*KEYS, "계약일", "거래금액"]].assign(
         건물=building_id(t),
-        구=t["sggCd"].map(SEOUL_GU),
+        구=t["sggCd"].map(gu),
         법정동코드=[dong.get(k) for k in zip(t["sggCd"], t["umdNm"], strict=True)],
         번지=lot[0].str.zfill(4),
         호=lot[1].fillna("0").str.zfill(4),
@@ -203,7 +203,7 @@ def features(rows: pd.DataFrame, src: dict) -> pd.DataFrame:
     """rows(건물 · 구 · 법정동코드 · 번지 · 호 · 위도 · 경도 · 준공 · 면적 · 면적키 · 층 · 기준일) → COLS 34칸 + 직전가(실제 금액) · 직전층."""
     unit, f = ["건물", "면적키"], rows[["위도", "경도", "면적", "층"]].copy()
     day = rows["기준일"]
-    f["구c"] = pd.Categorical(rows["구"], categories=sorted(SEOUL_GU.values()))
+    f["구c"] = pd.Categorical(rows["구"], categories=src.get("gu", sorted(SEOUL_GU.values())))
     f["연식"] = day.dt.year - rows["준공"]
     f["월번호"] = (day.dt.year - 2021) * 12 + day.dt.month
     f["기준시가㎡당"] = base_price(rows, src["levels"], day)
@@ -348,7 +348,6 @@ def band(seg: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> pd.DataFrame
 def size(rows: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> np.ndarray:
     """범위에 곱할 크기. rows = 구 · 직전경과일 · 화면. 지난 12달(m-13 ~ m-2) 잔차로 센다.
     구 = 비교해 줄 집이 서울 평균보다 얼마나 더 틀렸나, 직거래(또는 최근 30일 거래)뿐인 집 = 같은 '직전' 칸의 나머지 집보다 얼마나 더 틀렸나."""
-    # shortcut: 서울 하나의 평균과 견준다, 경기 · 인천을 넣을 때 시도별 평균 · 30건 미만 칸 · 경과 크기를 더한다 (노트북 capital/14)
     w = oof[oof["월"].between(month - 13, month - 2) & oof["화면"]]
     miss, same = w["r"].abs(), w["직전경과일"].le(YEAR)
     gu = (miss[same] / miss[same].mean()).groupby(w.loc[same, "구"]).agg(["sum", "size"])
