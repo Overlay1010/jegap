@@ -17,7 +17,8 @@ EARTH_RADIUS_M = 6_371_000
 ACADEMY_GROUPS = {"입시교과": ["P10501"], "예체능": ["P10601", "P10609", "P10611", "P10613"], "외국어": ["P10615"]}
 GAP_RATIO, RELEASE_LAG_MONTHS = 0.7, 3
 MAX_SNAPSHOT_AGE = 26  # 학습 데이터 최대 경과개월 (결손 분기 때문). 넘으면 상가정보 분기 갱신이 밀린 것
-SEOUL_LAT, SEOUL_LON = (37.41, 37.72), (126.76, 127.19)
+SEOUL_BOX = (37.41, 37.72), (126.76, 127.19)  # 분기 파일 좌표 가운데 값이 이 안이어야 정상 (위도, 경도)
+CAPITAL_BOX = (37.3, 37.7), (126.8, 127.2)  # 서울 + 경기 · 인천. 넓게 잡았더니 좌표가 틀린 2025-03 파일이 통과했다 (2026-12-29)
 CLUSTER_SNAPSHOT, CLUSTER_EPS_M, CLUSTER_MIN_SAMPLES, MAJOR_CLUSTER_SIZE = "202012", 250, 80, 250
 RADIUS_RULES = [
     ("입시교과", 500, "반경500m_입시교과학원수"),
@@ -29,13 +30,13 @@ COLUMNS = [n for _, _, n in RADIUS_RULES] + ["최근접학원가_거리_m", "최
 DISPLAY = ["최근접학원가명", "최근접3대학원가명"]
 
 
-def normal_snapshots(store_edu: pd.DataFrame) -> list[str]:
+def normal_snapshots(store_edu: pd.DataFrame, box=SEOUL_BOX) -> list[str]:
     s = (
         store_edu.assign(입시교과=store_edu["상권업종소분류코드"].isin(ACADEMY_GROUPS["입시교과"]))
         .groupby("기준월")
         .agg(입시교과=("입시교과", "sum"), 위도_중앙값=("위도", "median"), 경도_중앙값=("경도", "median"))
     )
-    ok = (s["입시교과"] >= s["입시교과"].median() * GAP_RATIO) & s["위도_중앙값"].between(*SEOUL_LAT) & s["경도_중앙값"].between(*SEOUL_LON)
+    ok = (s["입시교과"] >= s["입시교과"].median() * GAP_RATIO) & s["위도_중앙값"].between(*box[0]) & s["경도_중앙값"].between(*box[1])
     return s.index[ok].tolist()
 
 
@@ -82,10 +83,10 @@ def _tree(df):
     return BallTree(np.radians(df[["위도", "경도"]].to_numpy()), metric="haversine")
 
 
-def compute(query: pd.DataFrame, store_edu: pd.DataFrame, academy_clusters: pd.DataFrame, date_col: str = "계약일자") -> pd.DataFrame:
+def compute(query: pd.DataFrame, store_edu: pd.DataFrame, academy_clusters: pd.DataFrame, date_col: str = "계약일자", box=SEOUL_BOX) -> pd.DataFrame:
     """query: 위도 · 경도 · date_col. 반환: query와 같은 인덱스의 학원 Feature 6개 + 스냅샷 메타 · 학원가명."""
     day = pd.to_datetime(query[date_col])
-    snap = snapshot_for(day.dt.year * 100 + day.dt.month, normal_snapshots(store_edu))
+    snap = snapshot_for(day.dt.year * 100 + day.dt.month, normal_snapshots(store_edu, box))
     if (age := int(snap["학원스냅샷_경과개월"].max())) > MAX_SNAPSHOT_AGE:
         raise ValueError(f"학원 스냅샷이 {age}개월 묵음 — 상가정보 분기 파일 갱신 필요")
     q = pd.DataFrame({"위도": query["위도"].to_numpy(), "경도": query["경도"].to_numpy()})

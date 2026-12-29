@@ -86,6 +86,7 @@ TRADE_FEATURES = [
     "주담대_한도비율",
 ]
 PYEONG, LAG_DAYS, WINDOW_DAYS = 3.3058, 30, 365
+MID_SPLIT_END = pd.Timestamp("2022-12-01")
 SEONGSU_TOKEN = "{성수 전략정비구역}"
 
 
@@ -152,6 +153,10 @@ def policy_state(keys, gu_col, date_col, events, zone_gu, known_ids=None):
     out["스트레스DSR단계"] = act("P098").astype(int) + act("P114") + act("P128")
     regulated = out["투기과열지구"].eq(1)
     out["LTV_무주택"] = np.where(regulated, np.select([act("P141"), act("P064")], [40, 50], default=40), 70)
+    # 조정대상지역이면서 투기과열지구가 아닌 곳(경기 · 인천에만 있었다): 9억까지 50% · 넘는 값 30%, 2022-12-01부터 50% 하나로
+    mid = out["조정대상지역"].eq(1) & ~regulated
+    out.loc[mid, "LTV_무주택"] = 50
+    out["조정_나눠적용"] = (mid & d.lt(MID_SPLIT_END)).astype(int)
     out["고가주택_주담대금지"] = (regulated & act("P011") & ~act("P065")).astype(int)
     out["주담대_6억상한"] = act("P130").astype(int)
     out["주담대_가격차등"] = (act("P150") & act("P151")).astype(int)
@@ -162,7 +167,12 @@ def policy_state(keys, gu_col, date_col, events, zone_gu, known_ids=None):
 
 def ltv_limit(state, price):
     split_era = state["투기과열지구"].eq(1) & state["고가주택_주담대금지"].eq(1)
-    return np.where(split_era, 0.4 * np.minimum(price, 90000) + 0.2 * np.maximum(price - 90000, 0), state["LTV_무주택"] / 100 * price)
+    over = np.maximum(price - 90000, 0)
+    return np.select(
+        [split_era, state["조정_나눠적용"].eq(1)],
+        [0.4 * np.minimum(price, 90000) + 0.2 * over, 0.5 * np.minimum(price, 90000) + 0.3 * over],
+        default=state["LTV_무주택"] / 100 * price,
+    )
 
 
 def mortgage_limit(state, price):

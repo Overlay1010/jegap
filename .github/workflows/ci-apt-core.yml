@@ -11,6 +11,7 @@ on:
       - "packages/apt-core/**"
       - "data/v2_5year_seoul/processed/**"
       - "data/officetel_seoul/**"
+      - "data/capital/**"
       - "data/external/**"
       - "models/**"
       - "uv.lock"

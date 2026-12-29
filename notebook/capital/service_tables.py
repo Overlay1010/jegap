@@ -1,0 +1,65 @@
+"""경기 · 인천 서비스가 읽는 중간 표 만들기 → data/capital (커밋). 거의 안 바뀌는 재료만 — 원본 스냅숏은 커서 저장소에 없다.
+
+    python notebook/capital/service_tables.py
+
+같은 계산을 두 벌로 두지 않으려고 노트북 02 · 04의 코드 칸을 그대로 실행하고 결과만 저장한다.
+다시 만들 때: 공시가격(4월 말) · 건축물대장과 정비사업(분기) · 학교 통계(6월) · 상가정보(분기)를 새로 받아 노트북을 다시 돌린 뒤.
+"""
+
+import json
+import shutil
+
+import matplotlib
+import pandas as pd
+from apt_core.features import academy
+from apt_core.features import complex as cx
+from jegap_pipeline.collect import ROOT
+
+matplotlib.use("Agg")
+HERE, OUT = ROOT / "notebook" / "capital", ROOT / "data" / "capital"
+BOOKS = {"02_deal_features.ipynb": [1, 3, 7, 11, 12], "04_building.ipynb": [1, 3, 5, 7, 11, 13, 17, 19]}
+
+
+def run(name: str) -> dict:
+    """노트북 코드 칸을 차례로 실행한 뒤의 변수들."""
+    cells, space = json.loads((HERE / name).read_text(encoding="utf-8"))["cells"], {}
+    for i in BOOKS[name]:
+        exec(compile("".join(cells[i]["source"]), f"{name}[{i}]", "exec"), space)
+    return space
+
+
+def main() -> None:
+    OUT.mkdir(exist_ok=True)
+    save = lambda d, name: d.reset_index(drop=True).to_parquet(OUT / f"{name}.parquet", index=False)  # noqa: E731
+
+    b = run("04_building.ipynb")
+    save(b["zone_of"], "rebuild_zone")
+    a = run("02_deal_features.ipynb")
+    T, xy = a["T"], a["xy"]
+    one = T.drop_duplicates("단지일련번호", keep="last")[["단지일련번호", "lot"]]
+    one = one.assign(위도=one["단지일련번호"].map(xy["lat"]).astype(float), 경도=one["단지일련번호"].map(xy["lon"]).astype(float))
+    one = one.merge(b["attrs"][cx.ATTR_COLUMNS], left_on="단지일련번호", right_index=True, how="left", validate="one_to_one")
+    save(one.merge(a["mix"].drop_duplicates("단지일련번호"), on="단지일련번호", how="left", validate="one_to_one"), "complex")
+    for name in ("price_lot", "price_band"):
+        save(a[name][a[name]["lot"].isin(set(one["lot"]))], name)
+    save(a["st"], "stations")
+    save(a["entr"], "entrances")
+    save(a["stores"], "stores")
+    gu = a["lawd"][a["lawd"]["법정동코드"].str.fullmatch(r"\d{5}0{5}") & ~a["lawd"]["법정동코드"].str.endswith("0" * 8)]
+    save(gu.assign(있음=gu["폐지여부"].eq("존재"))[["법정동코드", "이름", "있음"]], "gu")  # 없어진 시군구도 (옛 통계의 이름)
+
+    snap = a["SNAP"]
+    codes = [c for group in academy.ACADEMY_GROUPS.values() for c in group]
+    edu = pd.concat([pd.read_parquet(p).assign(기준월=p.stem) for p in sorted((snap / "academy").glob("*.parquet"))], ignore_index=True)
+    keep = ["상권업종소분류코드", "시군구명", "행정동명", "위도", "경도", "기준월"]
+    save(edu.loc[edu["상권업종소분류코드"].isin(codes), keep].astype({"위도": float, "경도": float}), "academy")
+    shutil.copy2(snap / "schools" / "table.parquet", OUT / "schools.parquet")
+    shutil.copy2(snap / "zones" / "zones_gg_ic.csv", OUT / "permit_zones.csv")
+    for name in ("supply_official", "unsold"):
+        shutil.copy2(snap / "features" / f"{name}.parquet", OUT / f"{name}.parquet")
+    for p in sorted(OUT.iterdir()):
+        print(f"{p.name:28} {p.stat().st_size / 1e6:6.2f}MB", len(pd.read_parquet(p)) if p.suffix == ".parquet" else "")
+
+
+if __name__ == "__main__":
+    main()
