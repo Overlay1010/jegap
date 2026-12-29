@@ -124,14 +124,15 @@ def search(q_: str = Query("", alias="q", max_length=50)):
     cur = current()
     rows = q(
         """SELECT complex_id, name, gu, dong, address_road, households, built_year, kind FROM serving.complex
-                WHERE (SELECT bool_and(concat_ws(' ', name, gu, dong, address_jibun, address_road) ILIKE '%%' || t || '%%')
+                WHERE kind = ANY(%(kinds)s)  -- 화면이 준비된 유형만 (경기 · 인천 판은 DB에 먼저 들어온다)
+                  AND (SELECT bool_and(concat_ws(' ', name, gu, dong, address_jibun, address_road) ILIKE '%%' || t || '%%')
                        FROM unnest(%(toks)s::text[]) t)
                   -- 지금 판에 예상 거래가가 있는 단지만 (단지 표는 보관 중인 옛 판을 위해 지우지 않는다 — 12월 판 기준 옛 판에만 있는 단지 5곳)
                   AND EXISTS (SELECT 1 FROM serving.fair_price f JOIN serving.serving_current s USING (version, base_date)
                               WHERE s.kind = complex.kind AND f.complex_id = complex.complex_id)
                 ORDER BY (name = %(first)s) DESC, (name ILIKE %(first)s || '%%') DESC, similarity(name, %(first)s) DESC,
                          households DESC NULLS LAST LIMIT 10""",
-        {"toks": toks, "first": toks[0]},
+        {"toks": toks, "first": toks[0], "kinds": list(KINDS)},
     )
     # 지역 · 학교 (웹 설계 4-2): 첫 단어가 구 · 동 이름이나 학교 이름에 들어가면. 지금 아파트 판에 단지가 있는 구 · 동만
     regions = q(

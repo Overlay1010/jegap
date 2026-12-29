@@ -32,7 +32,11 @@ from jegap_pipeline.run import MODEL_DIR
 # 매주 다시 받는 단계. 나머지는 월 단위 자료라 그달 안에서 같다 (2-1)
 WEEKLY = {"apartment": ["trade", "geocode", "official_price", "weekly"], "officetel": ["officetel_trade", "officetel_geocode"],
           "capital": ["capital_trade", "capital_complex", "capital_rone"]}  # fmt: skip
-KINDS = {"apartment": ("", "jegap_pipeline.monthly"), "officetel": ("오피스텔 ", "jegap_pipeline.officetel")}  # 알림에 쓸 이름, 판을 만드는 모듈
+KINDS = {  # 알림에 쓸 이름, 판을 만드는 모듈. 경기 · 인천은 서울 아파트가 받은 자료를 함께 쓰므로 맨 뒤
+    "apartment": ("", "jegap_pipeline.monthly"),
+    "officetel": ("오피스텔 ", "jegap_pipeline.officetel"),
+    "capital": ("경기 · 인천 ", "jegap_pipeline.capital"),
+}
 KEEP_MODELS = 4  # OOF에 m-2월 모델이 필요하다 (2-5 '최소 3개월')
 
 
@@ -46,6 +50,7 @@ def forget_weekly(snap: Path, weekly: list[str]) -> None:
     """매주 받는 자료를 다음 실행에서 다시 받게 한다 (받아 둔 거래 CSV가 있으면 수집이 건너뛰므로 같이 지운다 — raw 폴더 이름 = 단계 이름)."""
     for step in weekly:
         shutil.rmtree(snap / "raw" / step, ignore_errors=True)
+    shutil.rmtree(snap / "train", ignore_errors=True)  # 옛 거래로 만든 학습 행 (capital.write_rows)
     if "capital_trade" in weekly:
         capital_weekly.forget_recent(snap)
     path = snap / "manifest.json"
@@ -69,8 +74,9 @@ def clean(work: Path, models: Path, day: pd.Timestamp) -> None:
     for p in work.iterdir():
         if p.is_dir() and p.name < f"{day:%Y-%m-%d}":
             shutil.rmtree(p)
-    for p in sorted(p for p in models.iterdir() if p.is_dir())[:-KEEP_MODELS]:
-        shutil.rmtree(p)
+    for folder in (models, models.with_name("models_capital")):
+        for p in sorted(p for p in folder.glob("*") if p.is_dir())[:-KEEP_MODELS]:
+            shutil.rmtree(p)
 
 
 def run(module: str, *args: str) -> None:

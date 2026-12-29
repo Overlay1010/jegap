@@ -15,7 +15,7 @@ COPY models models
 COPY data data
 ENV PATH=/srv/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=KST-9
 # 시작 자료가 다 들어갔는지 (.dockerignore에 빠뜨리면 여기서 빌드가 멈춘다)
-RUN python -c "import shutil; from pathlib import Path; from jegap_pipeline.collect.__main__ import seed; seed(Path('/tmp/seed')); shutil.rmtree('/tmp/seed')" \
+RUN python -c "import shutil; from pathlib import Path; from jegap_pipeline.collect.__main__ import seed; seed(Path('/tmp/seed')); shutil.rmtree('/tmp/seed'); from jegap_pipeline.capital import SEED_OOF; assert SEED_OOF.exists()" \
  && mkdir -m 777 work
 USER 10001
 CMD ["python", "-m", "jegap_pipeline.refresh"]

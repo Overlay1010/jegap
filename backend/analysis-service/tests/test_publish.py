@@ -1,5 +1,6 @@
 """판 쓰기 (serving.publish): 쓰는 동안 화면이 막히지 않고, 처음 본 날짜가 남고, 옛 판은 KEEP개만. 빈 시험용 DB에서."""
 
+from contextlib import contextmanager
 from datetime import date, timedelta
 
 import pandas as pd
@@ -128,3 +129,23 @@ def test_old_judgments_become_monthly_counts(empty_db):
         ("2025-11-01", "종로구", "6억 미만", "high", "1.05", "1"),
         ("2025-11-01", "종로구", "6억 미만", "high", "2.01", "1"),
     ]
+
+
+def test_search_hides_kinds_without_a_screen(empty_db, monkeypatch):
+    """경기 · 인천 판은 화면보다 먼저 DB에 들어온다. 검색에 먼저 나오면 눌렀을 때 오류가 난다."""
+    from app import main
+
+    day, cid = date(2026, 12, 25), "41111-1"
+    _publish(empty_db, day, _trades("a", seen=day))
+    _publish(empty_db, day, _trades("c1", seen=day, cid=cid), cid=cid, common=False, kind="capital")
+
+    class Pool:
+        @contextmanager
+        def connection(self):
+            empty_db.row_factory = dict_row
+            yield empty_db
+
+    monkeypatch.setattr(main, "pool", Pool())
+    assert [x["complex_id"] for x in main.search(q_="가")["items"]] == ["11110-1"]
+    monkeypatch.setitem(main.KINDS, "capital", "경기 · 인천 아파트")
+    assert {x["complex_id"] for x in main.search(q_="가")["items"]} == {"11110-1", cid}

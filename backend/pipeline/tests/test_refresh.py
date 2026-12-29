@@ -107,14 +107,18 @@ def test_message_hides_keys(monkeypatch):
     assert "secret-key-1" not in sent[0] and "discord.example" not in sent[0]
 
 
-# ---- 유형마다 따로 (오피스텔은 아파트 다음)
+CAPITAL = ["collect:capital", "capital"]
+
+
+# ---- 유형마다 따로 (오피스텔은 아파트 다음, 경기 · 인천은 맨 뒤)
 @pytest.fixture
 def steps(monkeypatch, tmp_path):
     """refresh.main이 부른 단계와 알림. fail에 단계 이름을 넣으면 그 단계가 실패한다."""
     s = {"run": [], "told": [], "fail": set(), "served": {}, "cleaned": 0}
 
     def run(module, *args):
-        name = module.rsplit(".", 1)[-1] + (":officetel" if "officetel" in args else "")
+        kind = args[args.index("--kind") + 1] if "--kind" in args else ""
+        name = module.rsplit(".", 1)[-1] + (f":{kind}" if kind else "")
         s["run"].append(name)
         if name in s["fail"]:
             raise RuntimeError(f"{name} 실패")
@@ -132,8 +136,8 @@ def steps(monkeypatch, tmp_path):
 
 def test_officetel_runs_after_apartment(steps):
     refresh.main()
-    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel"]
-    assert len(steps["told"]) == 2 and "오피스텔" in steps["told"][1] and steps["cleaned"] == 1
+    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel", *CAPITAL]
+    assert len(steps["told"]) == 3 and "오피스텔" in steps["told"][1] and "경기 · 인천" in steps["told"][2] and steps["cleaned"] == 1
 
 
 def test_officetel_failure_keeps_apartment_edition(steps):
@@ -149,12 +153,12 @@ def test_officetel_failure_keeps_apartment_edition(steps):
 def test_retry_runs_only_the_kind_that_failed(steps):
     steps["served"] = {"apartment": refresh.edition(pd.Timestamp.now())}
     refresh.main()
-    assert steps["run"] == ["collect:officetel", "officetel"]
+    assert steps["run"] == ["collect:officetel", "officetel", *CAPITAL]
 
 
 def test_apartment_failure_does_not_stop_officetel(steps):
     steps["fail"] = {"monthly"}
     with pytest.raises(SystemExit):
         refresh.main()
-    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel"]
+    assert steps["run"] == ["collect", "monthly", "collect:officetel", "officetel", *CAPITAL]
     assert "실패" in steps["told"][0] and "완료" in steps["told"][1]

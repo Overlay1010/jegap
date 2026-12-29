@@ -8,6 +8,7 @@
 !backend/ai-service/pyproject.toml
 !backend/pipeline
 !models/regression/v2
+!models/regression/capital
 !data/v2_5year_seoul/processed/apt_*_raw.parquet
 !data/v2_5year_seoul/processed/official_*.parquet
 !data/v2_5year_seoul/processed/complex_unit_mix_v2.parquet

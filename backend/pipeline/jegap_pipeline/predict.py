@@ -49,12 +49,15 @@ def oof_reference(oof: pd.DataFrame, trades: pd.DataFrame | None = None) -> pd.D
     return o
 
 
-def apply_recent(day: pd.Timestamp, q: pd.DataFrame, p: np.ndarray, oof: pd.DataFrame, config: dict) -> tuple[np.ndarray, pd.DataFrame]:
+def apply_recent(
+    day: pd.Timestamp, q: pd.DataFrame, p: np.ndarray, oof: pd.DataFrame, config: dict, months: int | None = None
+) -> tuple[np.ndarray, pd.DataFrame]:
     """최근 거래 보정 B → (보정한 예측, 범위표에 쓸 m-4 ~ m-2월 중개거래의 보정 뒤 잔차 · 가격대).
+    months를 주면 석 달 대신 그만큼 앞까지 돌려준다 (경기 · 인천의 갈리는 단지 찾기).
     지금 판은 받은 거래를 모두 쓴다. 지난 판의 보정은 신고일 기록이 없어 공개 비율표로 정한 날까지 보인 거래만 쓴다."""
     ref, month = oof[oof["거래유형"].eq("중개거래")], day.to_period("M")
     p = p + recent.correction(q, ref.assign(공개일=ref["계약일자"]), config["recent"])
-    w = ref[ref["월"].between(month - (config["interval"]["window_months"] + 1), month - 2)]
+    w = ref[ref["월"].between(month - ((months or config["interval"]["window_months"]) + 1), month - 2)]
     past = ref.assign(공개일=recent.published_day(ref, config["recent"]["published_share"]))
     c = recent.correction(w.assign(기준일=merge.serving_date(w["계약일자"]).to_numpy()), past, config["recent"])
     return p, w.assign(r=w["r"] - c, 가격대=iv.price_band(w["p"] + c, config["interval"]["price_band_억"]))
@@ -87,6 +90,11 @@ def predict(day: pd.Timestamp, src: dict, booster, config: dict, model_columns: 
     cheap = last_trade.cheap_last(rows, src["last_trade_ref"], src["weekly_index"])
     reason = gr.reference_reason(seg["단지"], X["직전거래_경과일"], cheap)
 
+    return fair_rows(day, q, p, band, seg, reason, X)
+
+
+def fair_rows(day: pd.Timestamp, q: pd.DataFrame, p: np.ndarray, band: pd.DataFrame, seg: pd.DataFrame, reason: np.ndarray, X: pd.DataFrame) -> pd.DataFrame:
+    """serving.fair_price 모양. p = 예측 log(만원), band = 범위 (log), X = 모델 입력 (설명 근거)."""
     out = pd.DataFrame(
         {
             "base_date": day.date(),

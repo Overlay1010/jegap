@@ -67,3 +67,25 @@ def table(oof: pd.DataFrame, month: pd.Period, segments: list[str], alpha: float
 def attach(rows: pd.DataFrame, q: pd.DataFrame, q_all: tuple, segments: list[str]) -> pd.DataFrame:
     key = pd.MultiIndex.from_frame(rows[segments]) if len(segments) > 1 else pd.Index(rows[segments[0]])
     return pd.DataFrame({"lo": q["lo"].reindex(key).fillna(q_all[0]).to_numpy(), "hi": q["hi"].reindex(key).fillna(q_all[1]).to_numpy()}, index=rows.index)
+
+
+def attach_filled(rows: pd.DataFrame, w: pd.DataFrame, segments: list[str], wide: list[str], alpha: float, min_rows: int) -> pd.DataFrame:
+    """경기 · 인천 (노트북 capital/10): 거래가 min_rows도 안 되는 칸은 넓은 칸(wide)의 값을, 그것도 적으면 전체 값을 쓴다.
+    몇 건으로 만든 범위는 폭이 0에 가까울 수 있다. w = 창 안의 중개거래 (구간 열 · r)."""
+
+    def cells(by):
+        g = w.groupby(by)["r"]
+        q = g.quantile([alpha, 1 - alpha]).unstack().set_axis(["lo", "hi"], axis=1)
+        return q[g.size().reindex(q.index) >= min_rows]
+
+    every = tuple(w["r"].quantile([alpha, 1 - alpha]).to_numpy())
+    return attach(rows, cells(segments), (np.nan, np.nan), segments).fillna(attach(rows, cells(wide), every, wide))
+
+
+def spread(complex_ids: pd.Series, past: pd.DataFrame, min_rows: int, ratio: float, pull: int) -> pd.Series:
+    """범위에 곱할 값 (노트북 capital/10). 지난 12달에 min_rows건 이상 거래됐고 틀린 크기(|r|) 평균이 전체의 ratio배 이상인 단지만 넓힌다.
+    값이 두 무리로 갈리는 단지(리모델링 등)는 하나의 예상 가격으로 맞출 수 없어 범위로 알린다. past: 단지일련번호 · r."""
+    size = past["r"].abs()
+    mean, g = size.mean(), size.groupby(past["단지일련번호"].astype(str)).agg(["sum", "size"])
+    g = g[g["size"].ge(min_rows) & (g["sum"] / g["size"]).ge(ratio * mean)]
+    return complex_ids.astype(str).map((g["sum"] + pull * mean) / (g["size"] + pull) / mean).fillna(1.0)
