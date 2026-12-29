@@ -3,6 +3,7 @@
 import gzip
 import os
 import platform
+import tracemalloc
 
 import numpy as np
 import pytest
@@ -28,6 +29,14 @@ def test_matches_notebook_way(booster, sample, model_config):
     expected = booster.predict(X)
     got = regression.predict_log(booster, sample, model_config)
     assert np.array_equal(got, expected)
+
+
+def test_prediction_does_not_depend_on_chunks(booster, sample, model_config, monkeypatch):
+    # 직거래만 든 덩어리 · 마지막 자투리 덩어리가 생기게 정렬하고 700줄씩 자른다
+    rows = sample.sort_values("거래유형", kind="stable")
+    whole = regression.predict_log(booster, rows, model_config)
+    monkeypatch.setattr(regression, "CHUNK", 700)
+    assert np.array_equal(regression.predict_log(booster, rows, model_config), whole)
 
 
 def test_single_row_equals_batch(booster, sample, model_config):
@@ -86,3 +95,25 @@ def test_t5_changed_setting_is_caught(v2_trade, model_config):
     a = regression.model_text(regression.train(v2_trade, small))
     b = regression.model_text(regression.train(v2_trade, {**small, "params": {**small["params"], "n_estimators": 19}}))
     assert a == regression.model_text(regression.train(v2_trade, small)) and a != b
+
+
+# ---------------- 메모리 (2026-12-29): 수도권 98만 줄이 갱신 Job 한도 4.5GiB에 들어가야 한다 ----------------
+
+
+def _peak_ratio(rows, work) -> float:
+    """work가 새로 잡은 메모리의 최대값 ÷ 입력 표 크기."""
+    tracemalloc.start()
+    try:
+        work()
+        return tracemalloc.get_traced_memory()[1] / rows.memory_usage().sum()
+    finally:
+        tracemalloc.stop()
+
+
+def test_train_and_predict_do_not_copy_the_whole_table(v2_trade, model_config):
+    rows = v2_trade[[*model_config["features"], "거래금액"]]
+    # 구간표 표본(20만 줄)은 표가 커져도 늘지 않는 몫이라 줄여 두고, 표 크기를 따라 느는 몫만 본다
+    small = {**model_config, "params": {**model_config["params"], "n_estimators": 1, "bin_construct_sample_cnt": 20_000}}
+    models = []
+    assert _peak_ratio(rows, lambda: models.append(regression.train(rows, small, n_jobs=2))) < 0.6
+    assert _peak_ratio(rows, lambda: regression.predict_log(models[0], rows, small, num_threads=2)) < 0.6
