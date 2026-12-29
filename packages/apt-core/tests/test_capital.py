@@ -83,6 +83,22 @@ def test_town_of_an_announcement(sido, text, want):
     assert capital._town(sido, text, units[sido]) == want
 
 
+# ---------------- 통째로 빈 달 ----------------
+def test_month_with_an_empty_input_stops():
+    # 2026-12-26: 경기 · 인천 2026-09 ~ 11월의 금리 · 심리가 통째로 빈 채 학습까지 갔다
+    day = pd.Series(pd.to_datetime(["2026-09-10"] * 200 + ["2026-10-10"] * 200))
+    sido = pd.Series(["경기", "인천"] * 200)
+    x = np.ones((400, 2), np.float32)
+    x[:150, 1] = np.nan  # 일부만 빈 것은 괜찮다 (공시가격이 없는 단지 등)
+    capital.check_months(x, ["층", "기준금리"], sido, day)
+    x[200:, 1] = np.where(sido[200:].eq("인천"), np.nan, 1)
+    with pytest.raises(ValueError, match="인천 2026-10.*기준금리"):
+        capital.check_months(x, ["층", "기준금리"], sido, day)
+    capital.check_months(
+        x[200:260], ["층", "기준금리"], sido[200:260].reset_index(drop=True), day[200:260].reset_index(drop=True)
+    )  # 몇 건뿐이면 우연히 다 빌 수 있다
+
+
 # ---------------- 규제지역 ----------------
 
 

@@ -472,6 +472,7 @@ def features(rows: pd.DataFrame, src: dict, model_columns: list[str], required: 
 
     if missing := [n for n in numbers if n not in filled]:
         raise ValueError(f"모델 열을 만드는 모듈이 없음: {missing[:5]}")
+    check_months(out, numbers, r["시도"], day)
     table = pd.DataFrame(out, columns=numbers, index=rows.index, copy=False)
     kinds = {"거래유형": r["거래유형"].where(r["거래유형"].isin(["중개거래", "직거래"]), None), "토지임대부아파트여부": r["토지임대부아파트여부"]}
     for j, name in enumerate(model_columns):
@@ -480,6 +481,18 @@ def features(rows: pd.DataFrame, src: dict, model_columns: list[str], required: 
     if required is not None:
         guards.check_required(table, required)
     return table
+
+
+def check_months(x: np.ndarray, names: list[str], sido: pd.Series, day: pd.Series) -> None:
+    """어느 시도의 어느 달에 통째로 빈 입력이 있으면 멈춘다: 월 단위 자료가 덜 온 채 배우거나 예측하지 않게.
+    2022-07부터 본다 (그 앞은 비교할 지난 값이 없어 원래 비는 입력이 있다). 100건이 안 되는 달은 우연히 다 빌 수 있어 건너뛴다."""
+    late = day.ge("2022-07-01").to_numpy()
+    hole = []
+    for (s, m), at in pd.Series(np.flatnonzero(late)).groupby([sido.to_numpy()[late], day.dt.strftime("%Y-%m").to_numpy()[late]]):
+        if len(at) >= 100 and (blank := np.isnan(x[at.to_numpy()]).all(0)).any():
+            hole.append(f"{s} {m} {[names[j] for j in np.flatnonzero(blank)][:5]}")
+    if hole:
+        raise ValueError(f"통째로 빈 입력 {len(hole)}곳 (자료 갱신 확인): {hole[:4]}")
 
 
 def _rows_of(keys: pd.DataFrame, table: pd.DataFrame) -> np.ndarray:

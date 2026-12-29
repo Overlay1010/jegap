@@ -25,12 +25,13 @@ import requests
 from apt_core.models import regression
 
 from jegap_pipeline import db, serving
-from jegap_pipeline.collect import WORK
+from jegap_pipeline.collect import WORK, capital_weekly
 from jegap_pipeline.monthly import MODELS
 from jegap_pipeline.run import MODEL_DIR
 
 # 매주 다시 받는 단계. 나머지는 월 단위 자료라 그달 안에서 같다 (2-1)
-WEEKLY = {"apartment": ["trade", "geocode", "official_price", "weekly"], "officetel": ["officetel_trade", "officetel_geocode"]}
+WEEKLY = {"apartment": ["trade", "geocode", "official_price", "weekly"], "officetel": ["officetel_trade", "officetel_geocode"],
+          "capital": ["capital_trade", "capital_complex", "capital_rone"]}  # fmt: skip
 KINDS = {"apartment": ("", "jegap_pipeline.monthly"), "officetel": ("오피스텔 ", "jegap_pipeline.officetel")}  # 알림에 쓸 이름, 판을 만드는 모듈
 KEEP_MODELS = 4  # OOF에 m-2월 모델이 필요하다 (2-5 '최소 3개월')
 
@@ -45,6 +46,8 @@ def forget_weekly(snap: Path, weekly: list[str]) -> None:
     """매주 받는 자료를 다음 실행에서 다시 받게 한다 (받아 둔 거래 CSV가 있으면 수집이 건너뛰므로 같이 지운다 — raw 폴더 이름 = 단계 이름)."""
     for step in weekly:
         shutil.rmtree(snap / "raw" / step, ignore_errors=True)
+    if "capital_trade" in weekly:
+        capital_weekly.forget_recent(snap)
     path = snap / "manifest.json"
     m = json.loads(path.read_text(encoding="utf-8"))
     m = {"day": snap.name, "steps": {k: v for k, v in m["steps"].items() if k not in weekly}}

@@ -8,6 +8,7 @@
 
 import json
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 
 import matplotlib
 import pandas as pd
@@ -28,6 +29,20 @@ def run(name: str) -> dict:
     return space
 
 
+def apartment_lots(snap) -> set[str]:
+    """건축물대장에 세대가 있고 5층 이상이거나 용도에 '아파트'라고 적힌 지번."""
+
+    def one(path):
+        d = pd.read_parquet(path)
+        if d.empty:
+            return set()
+        n = lambda c: pd.to_numeric(d[c], errors="coerce").fillna(0)  # noqa: E731
+        return set(cx._lot_key(d)[n("hhldCnt").gt(0) & (n("grndFlrCnt").ge(5) | d["etcPurps"].str.contains("아파트", na=False))])
+
+    with ThreadPoolExecutor(4) as pool:
+        return set().union(*pool.map(one, sorted((snap / "title").glob("*.parquet"))))
+
+
 def main() -> None:
     OUT.mkdir(exist_ok=True)
     save = lambda d, name: d.reset_index(drop=True).to_parquet(OUT / f"{name}.parquet", index=False)  # noqa: E731
@@ -40,8 +55,17 @@ def main() -> None:
     one = one.assign(위도=one["단지일련번호"].map(xy["lat"]).astype(float), 경도=one["단지일련번호"].map(xy["lon"]).astype(float))
     one = one.merge(b["attrs"][cx.ATTR_COLUMNS], left_on="단지일련번호", right_index=True, how="left", validate="one_to_one")
     save(one.merge(a["mix"].drop_duplicates("단지일련번호"), on="단지일련번호", how="left", validate="one_to_one"), "complex")
+    # 공시가격은 아직 거래가 없는 아파트의 지번까지 담는다 → 처음 거래된 단지에도 바로 붙는다 (2026년에 처음 거래된 162곳의 지번 가운데 91%)
+    lots = set(one["lot"]) | apartment_lots(a["SNAP"])
     for name in ("price_lot", "price_band"):
-        save(a[name][a[name]["lot"].isin(set(one["lot"]))], name)
+        save(a[name][a[name]["lot"].isin(lots)], name)
+    mixes, left = [], lots
+    for year in range(2026, 2019, -1):  # 필지마다 가장 최근 공시연도의 면적 구성
+        u = a["official"](year)[0]
+        mine = pd.DataFrame({"lot": sorted(left & set(u["lot"]))})
+        m = cx.unit_mix(u, mine.assign(단지일련번호=mine["lot"])).rename(columns={"단지일련번호": "lot"}).dropna(subset=["전용_중위"])
+        mixes, left = [*mixes, m], left - set(m["lot"])
+    save(pd.concat(mixes), "mix_lot")
     save(a["st"], "stations")
     save(a["entr"], "entrances")
     save(a["stores"], "stores")

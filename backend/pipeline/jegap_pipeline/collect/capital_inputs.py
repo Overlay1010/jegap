@@ -327,6 +327,12 @@ def officetel(folder: Path, end: pd.Period) -> None:
 DEAL_COLS = {"aptSeq": "key", "aptNm": "name", "offiNm": "name", "roadNm": "road", "roadnm": "road", "roadNmBonbun": "no", "roadNmBubun": "sub"}
 
 
+def road(d: pd.DataFrame) -> pd.Series:
+    """도로명 + 건물 번호 (road · no · sub 칸)."""
+    sub = d["sub"].astype("Int64")
+    return d["road"] + " " + d["no"].astype("Int64").astype("string") + ("-" + sub.astype("string")).where(sub.gt(0), "")
+
+
 def buildings(deals: Path) -> pd.DataFrame:
     """실거래에 나온 곳마다 한 줄 (가장 최근 거래의 이름 · 주소). 아파트 = 단지일련번호, 오피스텔은 번호가 없어 주소 + 이름."""
     out = []
@@ -334,8 +340,7 @@ def buildings(deals: Path) -> pd.DataFrame:
         files = sorted((deals / kind).glob("*.parquet"), key=lambda p: p.stem[-6:])
         d = pd.concat([x for p in files if len(x := pd.read_parquet(p))], ignore_index=True).rename(columns=DEAL_COLS)
         if "no" in d:
-            sub = d["sub"].astype("Int64")
-            d["road"] = d["road"] + " " + d["no"].astype("Int64").astype("string") + ("-" + sub.astype("string")).where(sub.gt(0), "")
+            d["road"] = road(d)
         if "key" not in d:
             d["key"] = d[["sggCd", "umdNm", "jibun", "name"]].fillna("").agg("|".join, axis=1)
         out.append(

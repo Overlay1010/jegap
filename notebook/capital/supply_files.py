@@ -14,55 +14,24 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pandas as pd
-import xlrd
 from jegap_pipeline.collect import ROOT
-from jegap_pipeline.collect.supply import parse_reference_sheet
+from jegap_pipeline.collect import capital_weekly as W
 
 EXT, SNAP = ROOT / "data" / "external", ROOT / "data" / "snapshots" / "capital" / "2026-12"
 OUT = SNAP / "features"
 START = "2020-12"
 
 
-def _rows(sheet: pd.DataFrame, columns: list[int]) -> pd.DataFrame:
-    d = sheet.copy()
-    d["시도"] = d[0].ffill().astype(str).str.replace(" ", "").str.extract("(경기|인천)")[0]
-    d = d[d["시도"].notna() & d[1].notna()]
-    out = d[["시도"]].assign(구=d[1].astype(str).str.replace(" ", ""))
-    for i, c in enumerate(columns):
-        out[i] = d[c].to_numpy()
-    return out
-
-
-def _number(s: pd.Series) -> pd.Series:
-    return pd.to_numeric(s.astype(str).str.strip().replace({"-": "0", "nan": "0", "": "0", "None": "0"}), errors="coerce")
-
-
-def unsold_month(path: Path) -> tuple[str, pd.DataFrame]:
-    book = pd.ExcelFile(path)
-    sheet = pd.read_excel(book, "시군구별★", header=None)
-    d = _rows(sheet, [sheet.columns[-1], sheet.columns[-2]]).rename(columns={0: "이달", 1: "앞달"})
-    done = _rows(pd.read_excel(book, "공사완료후★", header=None), [2]).rename(columns={0: "준공후미분양"})
-    return re.search(r"unsold_(\d{6})", path.name).group(1), d.merge(done, on=["시도", "구"], how="outer")
+def unsold_file(path: Path) -> tuple[str, pd.DataFrame]:
+    ym = re.search(r"unsold_(\d{6})", path.name).group(1)
+    return f"{ym[:4]}-{ym[4:]}", W.unsold_month(path)
 
 
 def unsold() -> pd.DataFrame:
     files = {p.stem[-6:]: p for p in [*(EXT / "unsold_raw").glob("unsold_*.xlsx"), *(SNAP / "molit").glob("unsold_*.xlsx")]}
     files = [p for ym, p in sorted(files.items()) if ym >= START.replace("-", "")]
     with ProcessPoolExecutor(5) as pool:
-        got = dict(pool.map(unsold_month, files))
-    out = []
-    for ym, d in sorted(got.items()):
-        later = (pd.Period(ym, "M") + 1).strftime("%Y%m")
-        value = d["이달"]
-        if value.isna().all():
-            value = d[["시도", "구"]].merge(got[later][["시도", "구", "앞달"]], how="left")["앞달"]
-            print(ym, "그달 열이 비어 다음 달 파일의 값을 씀")
-        out.append(
-            pd.DataFrame(
-                {"ref_month": str(pd.Period(ym, "M")), "시도": d["시도"], "구": d["구"], "미분양": _number(value), "준공후미분양": _number(d["준공후미분양"])}
-            )
-        )
-    t = pd.concat(out, ignore_index=True)
+        t = W.unsold_table(dict(pool.map(unsold_file, files)))
     for c in ("미분양", "준공후미분양"):
         total = t[t["구"].eq("계")].set_index(["ref_month", "시도"])[c]
         part = t[t["구"].ne("계")].groupby(["ref_month", "시도"])[c].sum()
@@ -71,13 +40,9 @@ def unsold() -> pd.DataFrame:
     return t
 
 
-def official_month(job: tuple) -> list[tuple]:
+def official_file(job: tuple) -> list[tuple]:
     kind, ym, content = job
-    book, out = xlrd.open_workbook(file_contents=content), []
-    for sido in ("경기", "인천"):
-        r = parse_reference_sheet(book, sido)["month"]
-        out.append((sido, kind, str(pd.Period(ym, "M")), r[2], r[1]))
-    return out
+    return W.official_month(kind, f"{ym[:4]}-{ym[4:]}", content)
 
 
 def official() -> pd.DataFrame:
@@ -92,7 +57,7 @@ def official() -> pd.DataFrame:
         for p in [*(EXT / "supply_official").glob(f"molit_{name}_2026??.xls"), *(SNAP / "molit").glob(f"{name}_*.xls")]:
             jobs[kind, p.stem[-6:]] = p.read_bytes()
     with ProcessPoolExecutor(5) as pool:
-        rows = [r for part in pool.map(official_month, [(k, ym, c) for (k, ym), c in sorted(jobs.items())]) for r in part]
+        rows = [r for part in pool.map(official_file, [(k, ym, c) for (k, ym), c in sorted(jobs.items())]) for r in part]
     return pd.DataFrame(rows, columns=["시도", "kind", "ref_month", "apartment", "total"])
 
 

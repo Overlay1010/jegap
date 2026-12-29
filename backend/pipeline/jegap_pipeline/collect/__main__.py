@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from jegap_pipeline.collect import EXT, PROC, ROOT, WORK, molit, officetel, places, stats, supply
+from jegap_pipeline.collect import EXT, PROC, ROOT, WORK, capital_inputs, capital_weekly, molit, officetel, places, stats, supply
 
 # apt_core.sources.read가 읽는 파일 (공시가격 호 단위 원본 제외 — 커밋된 중간 표를 쓴다). 수집 단계가 바꾸지 않는 것은 저장소 값 그대로
 SEED = [
@@ -43,7 +43,7 @@ MANUAL = [
         "policy_permit_complex_rules.csv",
         "supply_area_seoul.csv",
     ]
-]
+] + [capital_weekly.TABLES / "permit_zones.csv"]
 GLOBS = [
     officetel.DATA / "processed" / "officetel_base_price_seoul_*.parquet",
     officetel.DATA / "processed" / "officetel_*_raw.parquet",
@@ -52,6 +52,7 @@ GLOBS = [
     EXT / "kosis" / "*.parquet",
     EXT / "applyhome" / "apt_announcements_seoul_*.parquet",
     EXT / "kapt" / "kapt_*_seoul_*.parquet",
+    capital_weekly.TABLES / "*.parquet",  # 경기 · 인천의 거의 안 바뀌는 재료
 ]
 
 
@@ -68,7 +69,7 @@ def seed(snap: Path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--day", required=True, help="판 기준일 (수집 폴더 이름)")
-    ap.add_argument("--kind", choices=["apartment", "officetel"], default="apartment")
+    ap.add_argument("--kind", choices=["apartment", "officetel", "capital"], default="apartment")
     ap.add_argument("--only", nargs="*", help="이 단계만")
     ap.add_argument("--redo", nargs="*", default=[], help="끝난 단계도 다시")
     a = ap.parse_args()
@@ -97,6 +98,14 @@ def main() -> None:
             "officetel_rent": lambda: officetel.collect(snap, "rent", end),
             "officetel_geocode": lambda: officetel.geocode(snap),
         }
+    if a.kind == "capital":  # 금리 · 심리 · 직장인구 · 서울 학원은 apartment 수집이 받은 것을 함께 쓴다
+        steps = {
+            "capital_trade": lambda: capital_weekly.deals(snap, "apt_trade", end),
+            "capital_complex": lambda: capital_weekly.complexes(snap),
+            "capital_rent": lambda: capital_weekly.deals(snap, "apt_rent", end),
+            **{f"capital_{n}": lambda n=n: _inputs(snap, n, end) for n in ("rone", "kosis", "applyhome")},
+            "capital_supply": lambda: capital_weekly.supplies(snap, end),
+        }
     manifest_path = snap / "manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.exists() else {"day": a.day, "steps": {}}
     for name, fn in steps.items():
@@ -108,6 +117,12 @@ def main() -> None:
         manifest["steps"][name] = {"finished": datetime.now().isoformat(timespec="seconds"), "seconds": round(time.time() - t)}
         manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"수집 폴더: {snap}")
+
+
+def _inputs(snap: Path, name: str, end: pd.Period) -> None:
+    folder = snap / capital_weekly.RAW / name
+    folder.mkdir(parents=True, exist_ok=True)
+    capital_inputs.SOURCES[name](folder, end)
 
 
 def _molit(snap: Path, kind: str, end: pd.Period) -> None:
