@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.13 · pandas · LightGBM 4.7.0 · psycopg · FastAPI · React 19 · Playwright. 새 패키지 없음.
 
-**Spec:** [v4-design.md](../../v4-design.md) 1-6(오피스텔 모델 · 범위 · 비슷한 건물), [web-design.md](../../web-design.md) 4-8(다른 주택 유형 규칙), 노트북 [04](../../../notebook/officetel/04_model.ipynb) · [05](../../../notebook/officetel/05_interval.ipynb) · [06](../../../notebook/officetel/06_similar.ipynb).
+**Spec:** [v4-design.md](../../v4-design.md) 1-6(오피스텔 모델 · 범위 · 비슷한 건물), [web-design.md](../../web-design.md) 4-8(다른 주택 유형 규칙), 노트북 [04](../../../notebook/seoul_officetel/04_model.ipynb) · [05](../../../notebook/seoul_officetel/05_interval.ipynb) · [06](../../../notebook/seoul_officetel/06_similar.ipynb).
 
 ## 접근 방식 비교 (DB)
 

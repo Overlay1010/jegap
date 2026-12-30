@@ -33,14 +33,15 @@
 
 | 만든 것 | 내용 |
 |---|---|
-| **최근 거래 보정** | 신고된 지 얼마 안 된 거래의 오차로 지금 예측을 고친다. 2026 상반기 중개거래 MAPE 5.35 → **4.99%**, 마지막 판정 2026-11 4.66 → **4.59%** ([노트북](notebook/v2_5year_notebook/model/regression/12_recent_trades.ipynb)) |
-| **서울 오피스텔** | 전용 모델, 건물 3,015곳. 화면에 있는 집 MAPE 검증 5.28% · 시험 5.90%. 같은 지도에서 '아파트 \| 오피스텔'로 바꿔 본다 ([노트북](notebook/officetel)) |
+| **최근 거래 보정** | 신고된 지 얼마 안 된 거래의 오차로 지금 예측을 고친다. 2026 상반기 중개거래 MAPE 5.35 → **4.99%**, 마지막 판정 2026-11 4.66 → **4.59%** ([노트북](notebook/seoul_apartment/model/regression/12_recent_trades.ipynb)) |
+| **서울 오피스텔** | 전용 모델, 건물 3,015곳. 화면에 있는 집 MAPE 검증 5.28% · 시험 5.90%. 같은 지도에서 '아파트 \| 오피스텔'로 바꿔 본다 ([노트북](notebook/seoul_officetel)) |
+| **경기 · 인천** (V5 진행 중) | 아파트 9,970곳 · 오피스텔 4,341곳을 같은 지도에서 본다. 개발 PC에서 확인했고 아직 서버에 올리지 않았다 ([설계](docs/web-design.md)) |
 | **AI 상담** | **AI(Claude Haiku 5.5)는 자유 질문에만 쓴다.** 숫자는 분석 API에서만 받고, 답에 나온 숫자를 모두 검사해 근거에 없으면 버린다. 하루 비용 상한. 버튼 3개는 AI가 아니다: '왜 이 가격'과 '신혼부부'는 서버가 규칙으로 쓴 문장, '통근'은 대중교통 경로 검색 ([설계](docs/ai-design.md)). 답의 품질은 채점 AI가 평가하고 Claude가 다시 읽은 뒤, 마지막 평가의 답 90개는 사람이 모두 확인했다 |
 | **자동 갱신** | 매주 금요일 다시 계산 · 매달 1일 다시 학습. 결과가 이상하면 공개하지 않고 지금 판을 그대로 둔다. PC에서 확인했고, 실제 서버에서 예약 시각에 돌아간 적은 아직 없다 |
 | **자동 배포** | k3s + Helm + Argo CD. `main`에 올리면 새 버전으로 바뀐다. PC에서 서버를 흉내 낸 연습에서 새 버전으로 바뀌는 동안 끊긴 요청 102번 중 0번 |
 | **알림 (디스코드)** | 앱 오류(짐작되는 원인 포함) · 갱신과 백업 실패 · 사이트가 안 열림 · 매주 정부와 서울시의 부동산 정책 발표 |
 
-시험했지만 넣지 않은 것: 딥러닝(TabM)을 섞으면 4.364 → 4.278%로 나아지지만 미리 정한 기준 0.1%p에 못 미쳐 불채택([노트북](notebook/v2_5year_notebook/model/regression/13_deep_learning.ipynb)). 신규 단지 보정은 아래. 자세한 과정은 [v4-design.md](docs/v4-design.md).
+시험했지만 넣지 않은 것: 딥러닝(TabM)을 섞으면 4.364 → 4.278%로 나아지지만 미리 정한 기준 0.1%p에 못 미쳐 불채택([노트북](notebook/seoul_apartment/model/regression/13_deep_learning.ipynb)). 신규 단지 보정은 아래. 자세한 과정은 [v4-design.md](docs/v4-design.md).
 
 ## V2 결과 요약
 
@@ -62,7 +63,7 @@
 | 비교: 같은 단지 · 면적 직전 실거래가 그대로 | 6.67% | 사용자가 이미 보는 값 |
 
 - 모든 Feature는 **그 거래 시점에 알 수 있던 값만** 씁니다 (공시일 · 신고 시차 · 주간 지수 공표일 기준).
-- 후보 Feature와 학습 방법은 **결과를 보기 전에 정한 채택 규칙**으로 판정합니다. 보완 3~5에서 6개 후보를 시험했고 모두 불채택이라 모델을 바꾸지 않았습니다 ([실험 기록](notebook/v2_5year_notebook/model/regression/v2_experiments/README.md)).
+- 후보 Feature와 학습 방법은 **결과를 보기 전에 정한 채택 규칙**으로 판정합니다. 보완 3~5에서 6개 후보를 시험했고 모두 불채택이라 모델을 바꾸지 않았습니다 ([실험 기록](notebook/seoul_apartment/model/regression/v2_experiments/README.md)).
 - 31에서 확인한 **기회 신호**: 적정가보다 5% 넘게 싸게 거래된 집은 다음 거래에서 시장보다 평균 5.8~6.0%p 더 올랐습니다.
 
 ## V3 결과 요약 — 집 단위 재점검 (모델 유지)
@@ -77,7 +78,7 @@
 | 단지 단위 1년 상승 예측 | 정답은 안정적(신뢰도 0.60~0.69)이지만 미리 정한 예측 단서가 기준 미달 | 단지 분류 만들지 않음 |
 | 단지 최근 모델 오차 Feature | 시간 구간 평균 +0.084%p, 2024 상반기 악화 | 불채택 |
 
-같은 단지 안 집 차이(향 · 조망 · 수리 상태)는 공개 데이터에 거의 담겨 있지 않습니다. 다음 정보는 서비스에서 사용자가 입력하는 호가입니다 ([V3 노트북](notebook/v2_5year_notebook/eda/v3)).
+같은 단지 안 집 차이(향 · 조망 · 수리 상태)는 공개 데이터에 거의 담겨 있지 않습니다. 다음 정보는 서비스에서 사용자가 입력하는 호가입니다 ([V3 노트북](notebook/seoul_apartment/eda/v3)).
 
 ## V4 신규 단지 시험 (2026-12, 불채택)
 
@@ -91,7 +92,7 @@
 | 모든 거래 모델에 세대당 대지면적(건축물대장) 추가 | 11.07 → 11.18% (평가 코드 다름, 기준선도 다시 돌림) | 불채택 |
 | 분양권 · 입주권 실거래 추가 | 신규 중 분양권 이력 거래 78건(청약홈 분양가 더해도 86건) — 미리 정한 100건 미만 | 판단 보류 |
 
-신규 단지 잔차의 평균이 시장 국면에 따라 부호가 바뀐다(하락기 −1.3 ~ −6.9%, 상승기 +1.9 ~ +3.6%) — 과거 신규 거래로 배운 보정이 다음 국면에서 반대로 작동했다. 신규 단지는 화면에서 '비교하기 어려워요'로 둔다 ([사전 등록 · 결과](notebook/v2_5year_notebook/model/regression/v2_experiments/r11_newcx_plan.md)).
+신규 단지 잔차의 평균이 시장 국면에 따라 부호가 바뀐다(하락기 −1.3 ~ −6.9%, 상승기 +1.9 ~ +3.6%) — 과거 신규 거래로 배운 보정이 다음 국면에서 반대로 작동했다. 신규 단지는 화면에서 '비교하기 어려워요'로 둔다 ([사전 등록 · 결과](notebook/seoul_apartment/model/regression/v2_experiments/r11_newcx_plan.md)).
 
 ## V4 서비스 데이터
 
@@ -239,7 +240,7 @@ erDiagram
 ## 폴더 구조
 
 ```text
-notebook/v2_5year_notebook/
+notebook/seoul_apartment/          서울 아파트
 ├─ 01_data_collection.ipynb       실거래 수집
 ├─ eda/v2/                        V2 Feature (01 시장 → 02 학교·학원 → 03 정책 → 04 공급 → 05 인구·단지 속성 → 06 병합)
 │   └─ 0Nx_*.py                   외부 데이터 수집 스크립트
@@ -248,11 +249,18 @@ notebook/v2_5year_notebook/
 ├─ model/classification/31_*.ipynb 지역 흐름 (+ v2_experiments/)
 ├─ eda/v3/                        V3 집 단위 재점검 (01 동 · 호별 공시가격 → 02 신규 단지 → 03 단지 가격 변화)
 └─ eda/v1/ · model/*/[123]0_*     V1 기록
-notebook/officetel/               오피스텔 (01 수집 → 02 EDA → 03 위치 → 04 모델 → 05 가격대 → 06 비슷한 건물)
-notebook/capital/                 경기 · 인천 (01 실거래 → 02 거래별 재료 → 03 지역 재료 → 04 건물 정보 · 재건축 → 05 ~ 14 아파트 · 오피스텔 모델 비교 · 80% 범위)
+notebook/seoul_officetel/          서울 오피스텔 (01 수집 → 02 EDA → 03 위치 → 04 모델 → 05 가격대 → 06 비슷한 건물)
+notebook/capital_apartment/        경기 · 인천 아파트 (목차 README.md)
+├─ 01 ~ 05                         자료 살펴보기 · 입력 만들기 (거래 → 단지 → 지역 → 건물 → 학교)
+├─ 06 ~ 12                         모델 비교 · 80% 범위 · 약점 · 더 넣어 본 자료
+└─ experiments/                    학습 스크립트 (weak_spots/ = 오차를 더 줄일 수 있나)
+notebook/capital_officetel/        경기 · 인천 오피스텔 (목차 README.md, 01 입력 → 02 모델 → 03 남은 확인, experiments/)
+notebook/v1_1year_notebook/ · backup/  V1과 그 전 기록
 data/
 ├─ v2_5year_seoul/raw · processed  실거래 원본, Feature 테이블 (v2_trade · v2_complex · v2_region_month)
 ├─ officetel_seoul/                오피스텔 실거래 · 건물 자료
+├─ capital/                        경기 · 인천 서비스가 읽는 중간 표
+├─ v1_1year/                       V1 자료
 └─ external/                       외부 데이터 (대용량 원본은 .gitignore, 추출 결과만 커밋)
 models/{clustering,regression,classification}/v1 · v2   모델 산출물
 packages/apt-core/                 V4: 노트북 계산을 옮긴 학습 · 서빙 공용 패키지 (노트북 일치 테스트 T1~T9)

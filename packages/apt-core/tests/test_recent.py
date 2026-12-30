@@ -7,7 +7,7 @@ from apt_core import merge
 from apt_core.models import recent
 from conftest import MODEL_DIR, ROOT
 
-EXP = ROOT / "notebook" / "v2_5year_notebook" / "model" / "regression" / "v2_experiments"
+EXP = ROOT / "notebook" / "seoul_apartment" / "model" / "regression" / "v2_experiments"
 
 
 @pytest.fixture(scope="module")

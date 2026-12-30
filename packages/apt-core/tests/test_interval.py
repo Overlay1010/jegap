@@ -7,7 +7,7 @@ from apt_core.models import grade as gr
 from apt_core.models import interval as iv
 from conftest import MODEL_DIR, ROOT, float_eq
 
-EXP = ROOT / "notebook" / "v2_5year_notebook" / "model" / "regression" / "v2_experiments"
+EXP = ROOT / "notebook" / "seoul_apartment" / "model" / "regression" / "v2_experiments"
 VALID = pd.period_range("2025-07", "2025-12", freq="M")
 TEST = pd.period_range("2026-01", "2026-06", freq="M")
 OLD = ["단지", "가격대"]  # 11 노트북 규칙 (interval_table.csv)

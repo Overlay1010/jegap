@@ -157,7 +157,7 @@ V2 Feature 노트북 하나가 `apt_core/features/` 모듈 하나에 대응한�
 ### 3-2. 디렉터리 구조
 
 ```text
-notebook/v2_5year_notebook/               # 실험·검증 (위치 유지)
+notebook/seoul_apartment/               # 실험·검증 (위치 유지)
     01_data_collection.ipynb
     eda/v1/ 01~09                         # V1 Feature (기본·지하철·학교·생활·전월세·금리·정책·통합)
     eda/v2/
@@ -464,7 +464,7 @@ Baseline
 
 ## V2 결과 (11, 2026-10-30 · 보완 2 2026-11-04)
 
-`notebook/v2_5year_notebook/model/regression/11_regression_v2.ipynb`, 산출물 `models/regression/v2/`, 실험 스크립트 `.../regression/v2_experiments/`
+`notebook/seoul_apartment/model/regression/11_regression_v2.ipynb`, 산출물 `models/regression/v2/`, 실험 스크립트 `.../regression/v2_experiments/`
 
 | 항목 | 결정 · 결과 |
 |---|---|
@@ -536,7 +536,7 @@ A안에서는 V1 초안의 "회귀 잔차로 5단계 등급 라벨을 만들어 
 **초안 (2026-10-07):** 해당 구의 향후 3개월 +3% 상승 여부를 분류 모델로 예측해 확률로 보여준다 (V1 Feature + 시장 · 정책 · 공급 · 인구 + 구별 OOF Gap, V1 ROC-AUC 0.61 기준).
 조건: **단순 기준선(최근 추세 유지)을 넘고 보정(calibration)이 확인될 때만** "참고 지표"로 노출.
 
-**V2 결과 (2026-11-04):** `notebook/v2_5year_notebook/model/classification/31_classification_v2.ipynb`, 산출물 `models/classification/v2/`, 실험 `.../classification/v2_experiments/`
+**V2 결과 (2026-11-04):** `notebook/seoul_apartment/model/classification/31_classification_v2.ipynb`, 산출물 `models/classification/v2/`, 실험 `.../classification/v2_experiments/`
 
 | 항목 | 결과 · 결정 |
 |---|---|
