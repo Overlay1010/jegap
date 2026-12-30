@@ -84,13 +84,18 @@ def test_trade_rows_keep_their_key_when_details_arrive_later():
 def test_complex_rows_fill_what_is_known():
     src = {
         "history": pd.DataFrame(
-            {"단지일련번호": ["41111-1", "41111-1"], "단지명": ["옛 이름", "가나"], "시군구명": "수원시 장안구", "법정동": "정자동", "건축년도": 1999.0}
+            {"단지일련번호": ["41111-1", "41111-1"], "단지명": ["옛 이름", "가나"], "시군구명": "수원시 장안구", "법정동": "안중읍 현화리", "건축년도": 1999.0}
         ),
-        "complex": pd.DataFrame({"단지일련번호": ["41111-1"], "위도": [37.3], "경도": [127.0], "세대수": [np.nan], "최고층": [15.0]}),
+        "complex": pd.DataFrame(
+            {"단지일련번호": ["41111-1"], "lot": ["4122025300100010002"], "위도": [37.3], "경도": [127.0], "세대수": [np.nan], "최고층": [15.0]}
+        ),
     }
     raw = pd.DataFrame([deal(roadNm="정자로", roadNmBonbun="00007", roadNmBubun="0")], dtype="string")
     shown = pd.DataFrame({"역출입구거리_m": [120.0], "재건축_단계": [np.nan]}, index=["41111-1"])
-    r = capital.complex_rows(src, raw, shown).iloc[0]
+    assigned = pd.DataFrame({"complex_id": ["41111-1"], "assigned_school": ["가초등학교"], "assigned_m": [120.0], "zone_date": ["2026-09-20"]})
+    r = capital.complex_rows(src, raw, shown, assigned, {"수원시 장안구": "경기"}).iloc[0]
+    assert (r["dong"], r["dong_code"], r["index_region"]) == ("안중읍 현화리", "41220253", "경기")  # 리 이름은 그대로, 번호는 읍 · 면 · 동까지
+    assert (r["assigned_school"], r["assigned_school_m"], r["school_zone_date"]) == ("가초등학교", 120.0, "2026-09-20")
     assert (r["name"], r["gu"], r["address_jibun"], r["address_road"], r["top_floor"], r["built_year"]) == (
         "가나",
         "수원시 장안구",
@@ -143,3 +148,28 @@ def test_homes_without_a_place_are_left_out(capsys):
     got = capital.homes(trades, places)
     assert got["단지일련번호"].tolist() == ["가"] * 3 and got["층"].tolist() == [1, 2, 3]
     assert "2곳" in capsys.readouterr().out
+
+
+def test_similar_stays_in_the_same_gu():
+    rng = np.random.default_rng(0)
+    x = pd.DataFrame(rng.uniform(1, 100, (16, len(capital.SIMILAR))), columns=capital.SIMILAR, index=[f"41-{i}" for i in range(16)])
+    cx = pd.DataFrame({"complex_id": x.index, "gu": ["과천시"] * 8 + ["양평군"] * 8, "built_year": 2000})
+    s = capital.similar_rows(x, cx, 2026)
+    gu = cx.set_index("complex_id")["gu"]
+    assert set(s["scope"]) == {"same_gu"} and s.groupby("complex_id")["rank"].agg(list).map(lambda r: r == [1, 2, 3, 4, 5]).all() and len(s) == 80
+    assert (s["complex_id"] != s["similar_id"]).all() and (s["complex_id"].map(gu) == s["similar_id"].map(gu)).all()
+
+
+def test_flow_rows_cover_places_with_an_index(tmp_path):
+    weeks = pd.date_range("2026-11-02", periods=6, freq="W-MON").strftime("%Y%m%d")
+    paths = ["경기", "경기>경부1권", "경기>경부1권>과천시", "경기>경원권", "경기>경원권>양주시", "인천", "인천>연수구"]
+    index = pd.DataFrame([(p, w, 100 + k * i) for k, p in enumerate(paths) for i, w in enumerate(weeks)], columns=["경로", "주", "값"])
+    supply = pd.DataFrame([(p, w, 90.0 + k) for k, p in enumerate(["경기>경부1권", "경기>경원권", "인천"]) for w in weeks], columns=["경로", "주", "값"])
+    for code, d in zip(capital.FLOW_TABLES, [index, index, supply, supply], strict=True):
+        d.to_parquet(tmp_path / f"{code}.parquet")
+    areas = pd.DataFrame({"시도": ["경기", "경기", "경기", "인천", "인천"], "시군구명": ["과천시", "양주시", "양평군", "연수구", "강화군"]})
+    f = capital.flow_rows(tmp_path, areas)
+    last = f[f["week"].eq(f["week"].max())].set_index("gu")
+    assert last["rank_4w"].to_dict() == {"과천시": 2, "양주시": 1, "연수구": 1}  # 지수가 없는 양평군 · 강화군은 줄이 없다
+    assert last["area"].to_dict() == {"과천시": "gyeonggi", "양주시": "gyeonggi", "연수구": "incheon"}
+    assert last["region"].to_dict() == {"과천시": "경기 경부1권", "양주시": "경기 경원권", "연수구": "인천"} and last.loc["연수구", "sale_supply_demand"] == 92

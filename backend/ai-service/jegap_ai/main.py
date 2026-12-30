@@ -16,7 +16,7 @@ from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from . import alert, ask, commute, config, evidence, llm, tracing
-from .analysis import Analysis, Unavailable
+from .analysis import Analysis, Closed, Unavailable
 from .guard import SITE, allowed_numbers, banned_words, unmatched_numbers
 from .store import Store, ip_key
 
@@ -85,7 +85,7 @@ def answer(body: AnswerIn, request: Request):
     except Unavailable:
         store.log_call(body.question, pv, cfg.model, "error")
         return {"fallback": "error"}
-    if not cfg.newlywed_by_ai:
+    if not cfg.newlywed_by_ai or ev.area not in cfg.areas:
         store.log_call(body.question, "", "server", "ok")
         return {"text": evidence.newlywed_text(ev.facts), "chips": ev.chips, "cached": False, "version": ev.version, "base_date": ev.base_date}
     meta = {"prompt_version": pv, "version": ev.version, "base_date": ev.base_date}
@@ -147,7 +147,7 @@ def commute_card(body: CommuteIn, request: Request):
     st = request.app.state
     today = st.today()
     try:
-        cx = st.analysis.profile(body.complex_id)["complex"]
+        cx = st.analysis.apartment(body.complex_id)["complex"]
         start = (float(cx["lon"]), float(cx["lat"]))
     except (Unavailable, KeyError, TypeError, ValueError):
         return {"fallback": "error"}
@@ -218,18 +218,22 @@ def ask_free(body: AskIn, request: Request):
     text = ""
     try:
         ctx = ask.context(st.analysis, body.complex_id, body.area, body.floor)
+        if ctx.region not in cfg.areas:
+            raise Closed(ctx.region)
         store.bump(today, ses)
         store.bump(today, ipk)
         left -= 1
         outcome, text, tries = ask.answer(st.client, cfg, st.analysis, ctx, [(h.q, h.a) for h in body.history], body.question, on_usage)
         if len(tries) > 1:  # 버린 첫 답도 결과 이름은 남긴다. 비용은 아래 마지막 줄에 합쳐서
             store.log_call("ask", pv, cfg.model, tries[0][0])
+    except Closed:
+        outcome = "closed"
     except Exception as e:  # 분석 API · SDK 오류 · 시간 초과. 오류 글에 질문이 섞일 수 있어 로그로 남기지 않는다
         alert.tell("ai", "POST /api/ai/ask", e, NO_ANSWER)
         outcome = "error"
     store.log_call("ask", pv, cfg.model, outcome, cost_usd=cost, latency_ms=int((time.perf_counter() - t) * 1000), usage=used)
     if outcome not in ("ok", "off_topic"):
-        return {"fallback": "error" if outcome in ("error", "refusal") else "check_failed", "left": left}
+        return {"fallback": "error" if outcome in ("error", "refusal", "closed") else "check_failed", "left": left}
     return {"text": text, "left": left, "version": ctx.version, "base_date": ctx.base_date}
 
 

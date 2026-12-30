@@ -16,7 +16,7 @@ import pandas as pd
 
 REPORT_DAYS = 30
 INDEX_LAG = pd.Timedelta(3, unit="D")  # 월요일 기준 주 → 목요일 공표
-CHEAP = 0.7  # 직전 거래가 그때 시세의 이 비율보다 싸면 이상하게 싼 거래 (노트북 capital/11)
+CHEAP = 0.7  # 직전 거래가 그때 시세의 이 비율보다 싸면 이상하게 싼 거래 (노트북 capital_apartment/11)
 MAX_INDEX_STALE_DAYS = 14  # 학습 데이터 최대 (명절로 한 주 빠진 경우). 넘으면 주간 지수 수집이 멈춘 것
 
 COLUMNS = [

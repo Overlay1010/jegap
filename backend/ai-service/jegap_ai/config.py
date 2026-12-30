@@ -37,6 +37,7 @@ class Config:
     ask_session: int
     ask_ip_daily: int
     newlywed_by_ai: bool
+    areas: tuple[str, ...]
 
 
 def load(path: Path = CONFIG) -> Config:
@@ -56,6 +57,7 @@ def load(path: Path = CONFIG) -> Config:
         ask_session=lim["ask_session"],
         ask_ip_daily=lim["ask_ip_daily"],
         newlywed_by_ai=d["newlywed_by_ai"],
+        areas=tuple(d["areas"]),
     )
 
 

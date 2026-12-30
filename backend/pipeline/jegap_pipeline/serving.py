@@ -9,15 +9,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import psycopg
+from apt_core import capital as core
 from apt_core import region_flow as rf
 from apt_core.models import interval as iv
 from psycopg import sql
 
 from jegap_pipeline import areas
+from jegap_pipeline.collect import ROOT
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 # 2-4: 나중에 바뀌는 열은 행 키 해시에서 뺀다
 KEEP = 4  # 보관하는 판 수 (지금 판 포함) — 되돌릴 수 있게. 판 하나가 약 37만 행이라 매주 쌓아 두지 않는다
+OWN_AREAS = {"apartment": ["seoul"], "capital": ["gyeonggi", "incheon"]}  # 4주 집값 · 학교를 쓰는 판. 다른 지역 행은 건드리지 않는다
+EXTENDED = {"2026-12-18": "https://www.intn.co.kr/news/articleView.html?idxno=3001106"}  # 연장 발표 기사 (정책 표 P215와 같은 출처)
 MUTABLE = ["해제여부", "해제사유발생일", "등기일자"]
 
 
@@ -73,8 +77,8 @@ def trade_rows(raw: pd.DataFrame, first_seen) -> pd.DataFrame:
     )
 
 
-def flow_rows(sale: pd.DataFrame, jeonse: pd.DataFrame, supply_demand: pd.DataFrame) -> pd.DataFrame:
-    t = rf.compute(sale, jeonse, supply_demand)
+def flow_rows(sale: pd.DataFrame, jeonse: pd.DataFrame, supply_demand: pd.DataFrame, **kw) -> pd.DataFrame:
+    t = rf.compute(sale, jeonse, supply_demand, **kw)
     return pd.DataFrame(
         {
             "week": t["주"].dt.date,
@@ -111,6 +115,30 @@ def event_rows(events: pd.DataFrame) -> pd.DataFrame:
             "verified": events["verified"].astype(int).eq(1),
         }
     )
+
+
+def zone_event_rows(root: Path = ROOT) -> pd.DataFrame:
+    """경기 · 인천 지정 표(data/capital/permit_zones.csv) → 정책 목록 줄 (지정 · 해제 · 연장). event_rows와 같은 칸."""
+    dates = ["announce_date", "start_date", "end_announce_date", "end_date"]
+    z = pd.read_csv(root / "data/capital/permit_zones.csv", parse_dates=dates)
+    gus = sorted({n.split(" ", 1)[1] for n in pd.read_parquet(root / "data/capital/gu.parquet").query("있음")["이름"]})
+    every = core.permit_table(z, gus)
+    zones = every[every["end_date"].isna() | every["end_date"].ge(core.TRADES_FROM)]
+    n = core.zone_changes(every, zones).assign(end_date=pd.NaT, verified=1)
+    n["policy_category"] = n["policy_category"].replace({"토허구역_구전역": "토지거래허가구역", "분양가상한제_일부동": "분양가상한제"})
+    n["policy_name"] = n["policy_category"] + n["direction"].map({"강화": " 지정", "완화": " 해제"})
+    first = lambda s: s.dropna().str.split(" | ", regex=False).str[0].iloc[0]  # noqa: E731
+    start, end = (z.groupby(["designation", d])[u].agg(lambda s: first(s) if s.notna().any() else None).to_dict()
+                  for d, u in [("announce_date", "source_url_start"), ("end_announce_date", "source_url_end")])  # fmt: skip
+    n["source_url"] = [(start if d == "강화" else end).get((c, a)) for c, a, d in zip(n["policy_category"], n["announce_date"], n["direction"], strict=True)]
+    # 연장은 지정 기간이 그대로 이어져 표에서는 비고에만 있다
+    m = z["note"].astype(str).str.extract(r"(\d{4}-\d\d-\d\d) 발표로 (\d{4}-\d\d-\d\d)~(\d{4}-\d\d-\d\d) 연장").dropna()
+    for (day, a, b), q in z.loc[m.index].groupby([m[0], m[1], m[2]]):
+        target = ";".join(sorted(core.permit_table(q, gus)["자치구"]))
+        row = {"announce_date": day, "effective_date": a, "end_date": b, "policy_category": "토지거래허가구역", "direction": "중립(연장)", "target_gu": target}
+        n.loc[len(n)] = row | {"policy_name": "토지거래허가구역 연장", "source_url": EXTENDED[day], "verified": 0}
+    n = n.sort_values("announce_date", kind="stable", key=pd.to_datetime).reset_index(drop=True)
+    return event_rows(n.assign(event_id=[f"G{i:03d}" for i in range(len(n))], target_scope="특정구", target_dong=None, source_org="국토교통부"))
 
 
 def retire_judgments(conn: psycopg.Connection, today, edges_eok: list[float], keep_months: int = 12) -> int:
@@ -162,7 +190,8 @@ def publish(
     """한 판을 쓴다. 같은 (version, 기준일)을 다시 쓰면 덮어쓴다 (멱등). 단지 · 거래 · 흐름 · 정책 · 학교는 통째 교체 (거래의 처음 본 날짜는 남긴다).
     평형 표(area_version)는 이 판의 fair · trades로 여기서 계산한다 (규칙 한 곳 — areas.area_rows).
     supply = 단지 × 평형의 공급면적 (complex_id · pyeong · supply_m2, 아는 곳만).
-    kind = 유형. 다른 유형의 단지 · 거래 · 판은 건드리지 않는다. 흐름 · 정책 · 학교는 유형이 따로 없어 None이면 그대로 둔다."""
+    kind = 유형. 다른 유형의 단지 · 거래 · 판은 건드리지 않는다. 흐름 · 학교는 자기 지역(OWN_AREAS) 행만 바꾸고,
+    정책은 통째로 바꾼다(쓰는 곳이 서울 아파트 판 하나). None이면 그대로 둔다."""
     counts = {}
     apply_schema(conn)
     conn.commit()  # 칸 추가는 표를 잠근다 — 판을 쓰는 수십 초 동안 화면 조회가 기다리지 않게 먼저 끝낸다
@@ -185,12 +214,12 @@ def publish(
         conn.execute(f"""INSERT INTO serving.complex ({cols}) SELECT {cols} FROM new_complex
                         ON CONFLICT (complex_id) DO UPDATE SET (name, gu, dong, address_jibun, address_road, lat, lon, households, top_floor,
                         built_year, tags, rebuild_stage, main_complex, station_exit_m, elementary_school, elementary_m,
-                        assigned_school, assigned_school_m, school_zone_date, dong_code, parking_per_household) =
+                        assigned_school, assigned_school_m, school_zone_date, dong_code, parking_per_household, index_region) =
                         (EXCLUDED.name, EXCLUDED.gu, EXCLUDED.dong, EXCLUDED.address_jibun, EXCLUDED.address_road, EXCLUDED.lat, EXCLUDED.lon,
                         EXCLUDED.households, EXCLUDED.top_floor, EXCLUDED.built_year, EXCLUDED.tags, EXCLUDED.rebuild_stage,
                         EXCLUDED.main_complex, EXCLUDED.station_exit_m, EXCLUDED.elementary_school, EXCLUDED.elementary_m,
                         EXCLUDED.assigned_school, EXCLUDED.assigned_school_m, EXCLUDED.school_zone_date, EXCLUDED.dong_code,
-                        EXCLUDED.parking_per_household)""")
+                        EXCLUDED.parking_per_household, EXCLUDED.index_region)""")
         counts["similar_complex"] = copy(conn, "serving.similar_complex", similar)
         counts["fair_price"] = copy(conn, "serving.fair_price", fair.assign(version=version["version"]))
         av = areas.area_rows(fair, trades, base_date).assign(version=version["version"], base_date=base_date)
@@ -201,7 +230,8 @@ def publish(
         counts["trade"] = copy(conn, "serving.trade", trades.assign(kind=kind))
         for table, df in [("region_flow_weekly", flow), ("policy_event", events), ("school", schools)]:
             if df is not None:
-                conn.execute(f"DELETE FROM serving.{table}")
+                own = "" if table == "policy_event" else " WHERE area = ANY(%(areas)s)"
+                conn.execute(f"DELETE FROM serving.{table}{own}", {"areas": OWN_AREAS.get(kind)})
                 counts[table] = copy(conn, f"serving.{table}", df)
         conn.execute("UPDATE serving.trade t SET first_seen = s.first_seen FROM seen s WHERE s.trade_key = t.trade_key AND s.first_seen < t.first_seen")
         conn.execute(

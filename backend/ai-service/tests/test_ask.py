@@ -284,3 +284,29 @@ def test_failed_answer_is_told_without_the_question(svc, monkeypatch):
     assert post(RuntimeError("비밀 질문"), question="비밀 질문")["fallback"] == "error"
     alert.wait()
     assert len(sent) == 1 and "POST /api/ai/ask" in sent[0] and "RuntimeError" in sent[0] and "비밀" not in sent[0]
+
+
+# ---- 지역 (2026-12-29): Claude를 부르는 자유 질문은 평가를 통과한 지역의 아파트만 ----
+@pytest.mark.parametrize("home", [{"area": "gyeonggi"}, {"kind": "officetel"}])
+def test_closed_area_never_calls_claude(svc, home, monkeypatch):
+    told = []
+    monkeypatch.setattr("jegap_ai.alert.tell", lambda *a, **k: told.append(a))
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_=home).transport())
+    assert post([say(OK)]) == {"fallback": "error", "left": 3}  # 한도를 쓰지 않는다
+    assert app.state.client.calls == [] and svc.calls()[0]["cost_usd"] == 0 and told == []
+
+
+def test_flow_sentence_counts_inside_area():
+    a = Analysis("http://a", transport=Fake(complex_={"area": "gyeonggi", "gu": "과천시"}, week={"rank_4w": 3, "rank_of": 44}).transport())
+    text = ask.run_tool(a, ask.context(a, HELIO, 85, 18), "region_flow", {})
+    assert "과천시 매매가는" in text and "(경기 44곳 중 3위, " in text and "서울" not in text.split("최근 6개월")[0]
+    fake = Fake()
+    seoul = Analysis("http://a", transport=fake.transport())
+    assert "(서울 25개 구 중 25위, " in ask.run_tool(seoul, ask.context(seoul, HELIO, 85, 18), "region_flow", {})
+    assert [q["area"] for _, p, q, _ in fake.seen if p.endswith("/flow")] == [["seoul"]]
+
+
+def test_flow_of_a_county_without_index():
+    a = Analysis("http://a", transport=Fake(complex_={"area": "gyeonggi", "gu": "양평군"}, week={}).transport())
+    text = ask.run_tool(a, ask.context(a, HELIO, 85, 18), "region_flow", {})
+    assert text.startswith("양평군만 따로 낸 주간 집값 자료는 없습니다.") and "- " in text

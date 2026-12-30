@@ -9,19 +9,37 @@ const ids = F('ids') as { helio: string; area: number; floor: number }
 const map = F('map'), fair = F('fair'), judge = F('judge')
 const oids = F('o-ids') as { id: string; name: string; area: number; floor: number }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+// 경기 · 인천 (2026-12-29): 실제 판에서 녹화한 단지 하나와 지도 일부. gg = 하남시 위례롯데캐슬, yp = 지수가 없는 양평군
+const gg = F('gg-ids') as { id: string; name: string; gu: string; area: number; floor: number }
+const ggMap = F('gg-map'), summary = F('summary')
+const GG = 'gyeonggi' as const
 const EMPTY = { items: [], regions: [], schools: [] }
 
+type Net = { summary?: 'seoul' | 404; ggMap?: 500 }
+let asked: string[] = []   // 받은 API 주소 (첫 화면에서 옆 지역 자료를 받지 않는지)
 type Ai = { ask?: object[]; answer?: string; newlywed?: string; commute?: string; slowWhy?: number }
 let sent: { path: string; body: Record<string, unknown> }[] = []   // AI 요청 본문 (직장이 B 요청에 섞이지 않는지 보려고)
 
-async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
+async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}, net: Net = {}) {
   await page.route('https://api.vworld.kr/**', (r) => (tiles === 'ok' ? r.fulfill({ body: PNG, contentType: 'image/png' }) : r.abort()))
   await page.route('**/api/**', (r) => {
     const u = new URL(r.request().url())
     const p = decodeURIComponent(u.pathname)
     const json = (b: unknown) => r.fulfill({ json: b })
+    const area = u.searchParams.get('area')
+    asked.push(p + u.search)
     if (p === '/api/meta') return json(F(u.searchParams.get('kind') === 'officetel' ? 'o-meta' : 'meta'))
-    if (p === '/api/map') return json(u.searchParams.get('kind') === 'officetel' ? F('o-map') : map)
+    if (p === '/api/map/summary') {
+      if (net.summary === 404) return r.fulfill({ status: 404, json: { detail: 'Not Found' } })
+      const s = u.searchParams.get('kind') === 'officetel' ? F('o-summary') : summary
+      return json(net.summary === 'seoul' ? { ...s, areas: s.areas.filter((x: { area: string }) => x.area === 'seoul'), cities: [], gu: s.gu.filter((x: { area: string }) => x.area === 'seoul') } : s)
+    }
+    if (p === '/api/map' && area === GG && net.ggMap) return r.fulfill({ status: 500, json: {} })
+    if (p === '/api/map' && area === 'incheon') return json(F('ic-map'))
+    if (p === '/api/map') return json(area === GG ? ggMap : u.searchParams.get('kind') === 'officetel' ? F('o-map') : map)
+    if (/^\/api\/complexes\/41/.test(p)) return json(F(p.endsWith('/fair-price') ? 'gg-fair' : p.endsWith('/trades') ? 'gg-trades' : 'gg-profile'))   // 경기 단지는 어느 것을 눌러도 같은 응답
+    if (p === '/api/regions/양평군/flow') return json(F('yp-flow'))
+    if (p.startsWith('/api/regions/') && area === GG) return json(F('gg-flow'))
     if (p === '/api/complexes') { try { return json(F(`search-${u.searchParams.get('q')}`)) } catch { return json(EMPTY) } }
     if (p === `/api/complexes/${ids.helio}`) return json(F('profile'))
     if (p === `/api/complexes/${ids.helio}/fair-price`) return json(fair)
@@ -30,8 +48,8 @@ async function fake(page: Page, tiles: 'ok' | 'fail' = 'ok', ai: Ai = {}) {
     if (p === `/api/complexes/${oids.id}`) return json(F('o-profile'))
     if (p === `/api/complexes/${oids.id}/fair-price`) return json(F('o-fair'))
     if (p === `/api/complexes/${oids.id}/trades`) return json(F('o-trades'))
-    if (p === '/api/judgments') return json(JSON.parse(r.request().postData() ?? '{}').complex_id === oids.id ? F('o-judge') : judge)
-    if (p.startsWith('/api/schools/')) return json(F('school'))
+    if (p === '/api/judgments') return json(JSON.parse(r.request().postData() ?? '{}').complex_id === oids.id ? F('o-judge') : JSON.parse(r.request().postData() ?? '{}').complex_id === gg.id ? F('gg-judge') : judge)
+    if (p.startsWith('/api/schools/')) return json(F(p.includes('위례별') ? 'school-wirye' : 'school'))
     if (p.startsWith('/api/ai/')) {
       const body = JSON.parse(r.request().postData() ?? '{}')
       sent.push({ path: p, body })
@@ -51,6 +69,7 @@ let errors: string[] = []
 test.beforeEach(async ({ page }) => {
   errors = []
   sent = []
+  asked = []
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
 })
@@ -63,7 +82,7 @@ test('첫 화면 → 지역 검색 → 단지 → 층 · 매물 가격 → 결�
   await page.goto('/#/')
   await expect(page.getByRole('heading', { name: T.homeTitle })).toBeVisible()
   await page.getByRole('combobox').fill('송파')
-  await page.getByRole('option', { name: /^지역\s*송파구/ }).click()
+  await page.getByRole('option', { name: /^지역\s*서울 송파구/ }).click()
   const n = map.complexes.filter((c: unknown[]) => c[2] === '송파구').length
   await expect(page.getByText(T.regionCount('송파구', n))).toBeVisible()
   await expect(page.locator('#sort option').first()).toHaveText('세대수 순')
@@ -158,10 +177,10 @@ test('첫 화면 카드는 다른 화면을 보고 돌아와도 다시 펴진다
   await fake(page)
   await page.goto('/#/')
   await page.getByRole('combobox').fill('송파')
-  await page.getByRole('option', { name: /^지역\s*송파구/ }).click()
+  await page.getByRole('option', { name: /^지역\s*서울 송파구/ }).click()
   await expect(page.locator('.cx-list a').first()).toBeVisible()
   await page.getByRole('link', { name: T.brand }).click()
-  await expect(page.getByRole('button', { name: T.examples[0] })).toBeVisible()
+  await expect(page.getByRole('button', { name: T.examples.seoul[0] })).toBeVisible()
   await expect(page.getByRole('link', { name: T.privacyLink })).toBeVisible()
 })
 
@@ -171,8 +190,8 @@ test('로고를 누르면 첫 화면 카드와 서울 전체(구 말풍선)로 �
   await page.goto(`/#/c/${ids.helio}`)
   await expect(page.locator('.summary .big')).toBeVisible()   // 단지 패널이 열렸음 (첫 화면 제목도 h1이라 제목으로는 구분 안 됨)
   await page.getByRole('link', { name: T.brand }).click()
-  await expect(page.getByRole('button', { name: T.examples[0], exact: true })).toBeVisible()   // exact: 지도가 서울로 물러나는 동안 같은 이름의 단지 말풍선이 잠깐 남아 있다
-  await expect(page.getByLabel(T.legend.gu)).toBeVisible()   // 구 단계 (휴대폰은 겹치는 구 말풍선을 숨겨 특정 구 이름으로 보면 안 됨)
+  await expect(page.getByRole('button', { name: T.examples.seoul[0], exact: true })).toBeVisible()   // exact: 지도가 서울로 물러나는 동안 같은 이름의 단지 말풍선이 잠깐 남아 있다
+  await expect(page.getByLabel(T.legendGu('seoul'))).toBeVisible()   // 구 단계 (휴대폰은 겹치는 구 말풍선을 숨겨 특정 구 이름으로 보면 안 됨)
   await expect(page.locator('.pin', { hasText: '헬리오시티' })).toHaveCount(0)
 })
 
@@ -180,13 +199,13 @@ test('첫 화면에서 지도를 확대한 뒤 로고를 누르면 서울 전체
   await fake(page)
   test.skip(!wide(page), '휴대폰 흉내에서는 휠 확대가 안 됨 (손가락 확대는 같은 코드 길)')
   await page.goto('/#/')
-  await expect(page.locator('.pin', { hasText: '송파구' })).toBeVisible()
-  const box = (await page.locator('.pin', { hasText: '송파구' }).boundingBox())!
+  let box = { x: 0, y: 0, width: 0, height: 0 }   // 요약이 오면 말풍선을 다시 그려 그 순간에는 자리가 없다
+  await expect.poll(async () => { const b = await page.locator('.pin', { hasText: '송파구' }).boundingBox(); if (b) box = b; return !!b }).toBe(true)
   await page.mouse.move(box.x + box.width / 2, box.y - 30)
   for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -600); await page.waitForTimeout(400) }   // 휠 확대는 주소가 안 바뀜
-  await expect(page.getByLabel(T.legend.gu)).toHaveCount(0)   // 구 단계를 벗어남
+  await expect(page.getByLabel(T.legendGu('seoul'))).toHaveCount(0)   // 구 단계를 벗어남
   await page.getByRole('link', { name: T.brand }).click()
-  await expect(page.getByLabel(T.legend.gu)).toBeVisible()   // 구 단계 (휴대폰은 겹치는 구 말풍선을 숨겨 특정 구 이름으로 보면 안 됨)
+  await expect(page.getByLabel(T.legendGu('seoul'))).toBeVisible()   // 구 단계 (휴대폰은 겹치는 구 말풍선을 숨겨 특정 구 이름으로 보면 안 됨)
 })
 
 // 말풍선끼리 겹치지 않는다 — 구 · 동 · 단지 단계 모두 (사용자 2026-12-06 "안 겹치게 해야 하는 거 아닌가")
@@ -254,7 +273,7 @@ test('구 · 동 말풍선에 몇 곳의 가운데 값인지 보인다', async (
   const pin = page.locator('.pin', { hasText: top.gu })
   await expect(pin).toContainText(T.pinCount(top.n))
   await expect(pin).toHaveAttribute('aria-label', new RegExp(T.pinCount(top.n)))
-  await expect(page.getByLabel(T.legend.gu)).toContainText(T.legendMedian)
+  await expect(page.getByLabel(T.legendGu('seoul'))).toContainText(T.legendMedian)
 })
 
 // 배정 초등학교: 한 덩어리 글 대신 작은 카드 — 제목 · 학교 이름(누르면 그 학교 배정 단지) · 거리, 아래 작은 글자로 학구도 기준일 (사용자 2026-12-06)
@@ -321,6 +340,10 @@ test('통근 카드 · 경로 없음 안내', async ({ page }) => {
   await page.getByRole('button', { name: T.workplaceOk }).click()
   await expect(page.locator('.commute')).toContainText(aiCommute.place_name)
   await expect(page.locator('.commute')).toContainText(T.commuteLine(42, 1, 9))
+  // 어떻게 가는지 (사용자 2026-12-29): 타는 곳 · 내리는 곳 · 출구까지 차례로
+  await expect(page.locator('.steps li')).toHaveText(['걷기 6분', '8호선 8분송파역에서 타서 잠실역에서 내려요 (4정거장)', '신분당선 25분강남역에서 타서 판교역에서 내려요 (6정거장) · 1번 출구', '602번 버스 5분판교역동편에서 타서 회사 앞에서 내려요 (2정거장)', '걷기 3분'])
+  await page.locator('.steps li').last().scrollIntoViewIfNeeded()
+  await expect(page.locator('.steps li').last()).toBeInViewport({ ratio: 1 })
   expect(sent.find((x) => x.path === '/api/ai/commute')!.body).toEqual({ complex_id: ids.helio, place: '판교역' })
   await page.unroute('**/api/**')
   await fake(page, 'ok', { commute: 'ai-no-route' })
@@ -552,4 +575,293 @@ test('면적이 적으면 단추 · 옆으로 밀리지 않고 줄을 바꾼다'
   await expect(page.locator('.chips.areas .chip')).toHaveCount(4)
   expect(await page.locator('.chips.areas').evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true)
   await expect(page.getByRole('combobox', { name: T.area })).toHaveCount(0)
+})
+
+// ---- 경기 · 인천 (설계 2026-12-29-capital-screens): 지역 단추 · 이어진 지도 ----
+const areaButton = (page: Page, a: keyof typeof T.areas) => page.getByRole('group', { name: T.areaToggle }).getByRole('button', { name: T.areas[a], exact: true })
+const search = async (page: Page, q: string, option: RegExp) => { await page.getByRole('combobox').first().fill(q); await page.getByRole('option', { name: option }).first().click() }
+// 지도 가운데에서 휠로 확대 (휴대폰 흉내에서는 안 됨)
+async function zoomAt(page: Page, x: number, y: number, times: number) {
+  await page.mouse.move(x, y)
+  for (let i = 0; i < times; i++) { await page.mouse.wheel(0, -600); await page.waitForTimeout(400) }
+}
+
+test('지역 단추로 경기를 고르면 위 막대 · 예시 · 색 기준이 경기로 바뀐다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  await expect(areaButton(page, 'seoul')).toHaveAttribute('aria-pressed', 'true')
+  await areaButton(page, 'gyeonggi').click()
+  await expect(page).toHaveURL(/#\/\?area=gyeonggi$/)
+  await expect(areaButton(page, 'gyeonggi')).toHaveAttribute('aria-pressed', 'true')
+  if (wide(page)) await expect(page.locator('.topbar')).toContainText(T.topScope(ggMap.base_date, 'apartment', GG))
+  for (const e of T.examples.gyeonggi) await expect(page.getByRole('button', { name: e, exact: true })).toBeVisible()
+  await expect(page.locator('.legend')).toContainText(T.legendArea(GG))
+  await expect(page.locator('.pin[aria-label^="용인시,"]')).toBeVisible()   // 시 · 군 하나씩
+  await expect(page.locator('.pin', { hasText: '기흥구' })).toHaveCount(0)
+  await page.goBack()
+  await expect(areaButton(page, 'seoul')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.legend')).toContainText(T.legendArea('seoul'))
+})
+
+test('다른 지역 단지를 검색해 열고 닫으면 그 지역에 남는다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/region/' + encodeURIComponent('송파구'))
+  await search(page, '위례', new RegExp(`${gg.name}.*경기 ${gg.gu}`))
+  await expect(page.locator('.summary .big')).toHaveText(won(F('gg-fair').total))
+  await expect(areaButton(page, 'gyeonggi')).toHaveAttribute('aria-pressed', 'true')
+  if (wide(page)) await expect(page.locator('.pin.on')).toBeVisible()
+  await page.getByRole('button', { name: T.close }).click()
+  await expect(page).toHaveURL(/#\/\?area=gyeonggi$/)
+  await expect(areaButton(page, 'gyeonggi')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('단지 주소로 바로 들어오면 그 단지의 지역 · 서울 지도를 헛되이 받지 않는다', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${gg.id}`)
+  await expect(page.locator('.summary .big')).toHaveText(won(F('gg-fair').total))
+  await expect(areaButton(page, 'gyeonggi')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.pin').first()).toBeVisible()
+  await page.getByRole('button', { name: T.close }).click()
+  await expect(page).toHaveURL(/#\/\?area=gyeonggi$/)
+  expect(asked.find((x) => x.startsWith('/api/map?'))).toContain('area=gyeonggi')
+})
+
+test('위례에서는 두 지역 단지가 함께 보이고, 옆 지역 단지를 눌러도 고른 지역은 그대로다', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${gg.id}`)
+  await expect(page.locator('.pin.on')).toBeVisible()
+  await areaButton(page, 'seoul').click()
+  await expect(page.locator('.pin', { hasText: '송파구' })).toHaveCount(1)
+  await page.goto(`/#/school/${encodeURIComponent('서울위례별초등학교')}`)   // 위례 서울 쪽으로 지도를 옮긴다
+  await expect(page.locator('.cx-list a').first()).toBeVisible()
+  await expect.poll(() => asked.some((x) => x.startsWith('/api/map?') && x.includes('area=gyeonggi'))).toBe(true)
+  test.skip(!wide(page), '휴대폰은 아래 시트가 남은 지도를 가려 옆 지역 말풍선을 누를 자리가 없다')
+  const ids2 = new Set(ggMap.complexes.map((c: unknown[]) => c[1]))
+  const shown = () => page.locator('.pin.complex').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')!.split(',')[0]))
+  await expect.poll(async () => (await shown()).some((n) => ids2.has(n))).toBe(true)
+  const names = await shown()
+  expect(names.some((n) => !ids2.has(n))).toBe(true)   // 서울 단지도 함께
+  await page.locator(`.pin[aria-label^="${names.find((n) => ids2.has(n))},"]`).first().click()
+  await expect(page.locator('.summary .big')).toHaveText(won(F('gg-fair').total))
+  await expect(areaButton(page, 'seoul')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.legend')).toContainText(T.legendArea('seoul'))
+})
+
+test('옆 지역 자료를 못 받아도 고른 지역은 그대로다', async ({ page }) => {
+  await fake(page, 'ok', {}, { ggMap: 500 })
+  await page.goto(`/#/school/${encodeURIComponent('서울위례별초등학교')}`)
+  await expect(page.locator('.cx-list a').first()).toBeVisible()
+  await expect.poll(() => asked.some((x) => x.startsWith('/api/map?') && x.includes('area=gyeonggi'))).toBe(true)
+  if (wide(page)) await expect(page.locator('.pin').first()).toBeVisible()
+  await expect(page.locator('.map-error')).toHaveCount(0)
+  errors = errors.filter((e) => !e.includes('500'))   // 일부러 낸 오류
+})
+
+test('서울 첫 화면에서는 경기 · 인천 단지 자료를 받지 않는다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  await expect(page.locator('.pin', { hasText: '송파구' }).or(page.locator('.pin').first()).first()).toBeVisible()
+  await page.waitForTimeout(1000)
+  expect(asked.filter((x) => x.startsWith('/api/map?'))).toEqual(['/api/map?kind=apartment&area=seoul'])
+})
+
+test('용인시 말풍선 → 3개 구를 합친 목록, 서울 말풍선 → 서울', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/?area=gyeonggi')
+  await page.locator('.home').evaluate((e) => { (e as HTMLElement).style.display = 'none' })   // 첫 화면 카드가 말풍선을 가린다 (실제로는 끌면 접힌다)
+  await page.locator('.pin[aria-label^="용인시,"]').click()
+  await expect(page).toHaveURL(new RegExp(`#/region/${encodeURIComponent('용인시')}\\?area=gyeonggi$`))
+  const n = ggMap.complexes.filter((c: unknown[]) => String(c[2]).startsWith('용인시 ')).length
+  expect(n).toBeGreaterThan(0)
+  await expect(page.getByText(T.regionCount('경기 용인시', n))).toBeVisible()
+  await expect(page.locator('.sum')).toContainText(T.regionMedian(won(summary.cities.find((c: { city: string }) => c.city === '용인시').value)))
+  await page.goto('/#/?area=gyeonggi')
+  await page.locator('.home').evaluate((e) => { (e as HTMLElement).style.display = 'none' })
+  const seoul = page.locator('.pin[aria-label^="서울,"]')
+  await expect(seoul).toBeInViewport({ ratio: 1 })   // 지도가 경기 전체로 물러난 뒤
+  await seoul.click()
+  await expect(areaButton(page, 'seoul')).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('휴대폰 첫 화면: 고른 지역이 검색 카드 아래에 보인다', async ({ page }) => {
+  test.skip(wide(page), '넓은 화면은 카드가 가운데 일부만 가린다')
+  await fake(page)
+  await page.goto('/#/')
+  await expect(page.locator('.pin').first()).toBeVisible()
+  await page.waitForTimeout(800)
+  const card = (await page.locator('.home').boundingBox())!
+  const seoul = new Set(map.gu.map((g: { gu: string }) => g.gu))
+  const below = await page.locator('.pin').evaluateAll((els, top) => els.filter((e) => { const r = e.getBoundingClientRect(); return r.top > top && r.bottom < innerHeight && r.left >= 0 && r.right <= innerWidth }).map((e) => e.getAttribute('aria-label')!.split(',')[0]), card.y + card.height)
+  expect(below.filter((n) => seoul.has(n)).length).toBeGreaterThan(below.filter((n) => !seoul.has(n)).length)
+})
+
+test('검색 결과에 시도 이름이 붙고 수원시로도 찾는다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  await page.getByRole('combobox').fill('수원')
+  await expect(page.getByRole('option').first()).toHaveText(/경기 수원시$/)
+  await page.getByRole('option').first().click()
+  await expect(page).toHaveURL(new RegExp(`#/region/${encodeURIComponent('수원시')}\\?area=gyeonggi$`))
+  expect(asked.some((x) => x.startsWith('/api/complexes?') && x.includes('area=seoul'))).toBe(true)   // 지금 지역을 먼저 달라고
+})
+
+test('경기 단지 패널: 배정 학교 · 4주 집값 · 정책은 있고 서울 전체 탭은 없다', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${gg.id}?area=${gg.area}`)
+  const p = F('gg-profile'), w = F('gg-flow').weeks[0]
+  await expect(page.locator('.cx-head')).toContainText(`경기 ${gg.gu}`)
+  await expect(page.locator('#cx-school')).toContainText(`${Math.round(p.complex.assigned_school_m)}m`)
+  await expect(page.locator('#cx-flow')).toContainText(T.flowRank(w.rank_4w, w.rank_of, GG))
+  await page.locator('#cx-flow').getByRole('button').click()
+  await expect(page.locator('#cx-flow .list')).toContainText('토지거래허가구역 연장')
+  await expect(page.locator('#cx-similar li')).toHaveCount(p.similar.same_gu.length)
+  await expect(page.getByRole('tab')).toHaveCount(0)
+  for (const s of ['서울 전체', '서울 전역', '서울 25개 구']) await expect(page.locator('.panel-right')).not.toContainText(s)
+  await page.locator('#j-floor').selectOption(String(gg.floor))
+  await page.locator('#j-ask').fill(String(F('gg-judge').asking_price))
+  await page.getByRole('button', { name: T.judge, exact: true }).click()
+  await expect(page.locator('.explain li')).toHaveCount(4)
+  await expect(page.locator('.explain')).toContainText(`그 뒤 ${gg.gu} 집값 변화`)
+})
+
+test('경기 단지 AI 창: 가격 이유 · 신혼부부 · 직장까지는 되고 자유 질문 칸은 없다', async ({ page }) => {
+  await fake(page)
+  await page.goto(`/#/c/${gg.id}?area=${gg.area}`)
+  await page.getByRole('button', { name: T.aiOpen }).click()
+  for (const q of [T.qWhy, T.qNewlywed, T.qCommute]) await expect(page.locator('.ai-panel').getByRole('button', { name: q })).toBeVisible()
+  await expect(page.getByLabel(T.askLabel, { exact: true })).toHaveCount(0)
+  await expect(page.locator('.ai-panel')).not.toContainText('Anthropic')
+  await page.getByRole('button', { name: T.qWhy }).click()
+  await expect(page.locator('.ai-answer')).toBeVisible()
+})
+
+test('지수가 없는 군은 4주 집값 줄이 없고 정책만 있다 · 대신 쓴 시도 지수를 적는다', async ({ page }) => {
+  await fake(page)
+  const p = F('gg-profile'), j = F('gg-judge')
+  await page.route(`**/api/complexes/${gg.id}`, (r) => r.fulfill({ json: { ...p, complex: { ...p.complex, gu: '양평군', index_region: '경기' } } }))
+  await page.route('**/api/judgments', (r) => r.fulfill({ json: { ...j, explain: { ...j.explain, index_region: '경기' } } }))
+  await page.goto(`/#/c/${gg.id}?area=${gg.area}`)
+  await expect(page.locator('#cx-flow h2')).toHaveText(T.policyTitle)
+  await expect(page.locator('#cx-flow')).not.toContainText('4주')
+  await page.locator('#j-floor').selectOption(String(gg.floor))
+  await page.locator('#j-ask').fill(String(j.asking_price))
+  await page.getByRole('button', { name: T.judge, exact: true }).click()
+  await expect(page.locator('.explain')).toContainText('그 뒤 경기 집값 변화')
+})
+
+test('좌표를 모르는 배정 학교는 링크가 아니다', async ({ page }) => {
+  await fake(page)
+  const p = F('gg-profile')
+  await page.route(`**/api/complexes/${gg.id}`, (r) => r.fulfill({ json: { ...p, complex: { ...p.complex, assigned_school: '있는초등학교 · 서울없는초등학교', linked_schools: ['있는초등학교'] } } }))
+  await page.goto(`/#/c/${gg.id}`)
+  await expect(page.locator('.school-name')).toContainText('서울없는초등학교')
+  await expect(page.locator('.school-name a')).toHaveText(['있는초등학교'])
+  await expect(page.locator('.school-name a')).toHaveAttribute('href', /area=gyeonggi$/)
+})
+
+test('경기 · 인천 판이 없으면 지역 단추가 없고 지금까지와 같다', async ({ page }) => {
+  await fake(page, 'ok', {}, { summary: 'seoul' })
+  await page.goto('/#/')
+  await expect(page.locator('.pin').first()).toBeVisible()
+  await expect(page.getByRole('group', { name: T.areaToggle })).toHaveCount(0)
+  await expect(page.locator('.legend')).not.toContainText('색 기준')
+  await page.getByRole('combobox').fill('송파')
+  await expect(page.getByRole('option', { name: /^지역\s*송파구/ })).toBeVisible()
+  expect(asked.find((x) => x.startsWith('/api/complexes?'))).not.toContain('area=')
+})
+
+test('요약이 404여도(예전 서버) 서울 화면이 그대로다', async ({ page }) => {
+  await fake(page, 'ok', {}, { summary: 404 })
+  await page.goto('/#/')
+  await expect(page.locator('.pin').first()).toBeVisible()
+  await expect(page.getByRole('group', { name: T.areaToggle })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: T.kindToggle }).getByRole('button')).toHaveCount(2)
+  errors = errors.filter((e) => !e.includes('404'))
+})
+
+test('위 막대는 한 줄이고 옆으로 넘치지 않는다 · 밝기를 바꿀 수 있다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/')
+  await expect(areaButton(page, 'incheon')).toBeVisible()
+  for (const w of wide(page) ? [1280, 960] : [390, 360]) {
+    await page.setViewportSize({ width: w, height: 800 })
+    const box = await page.locator('.topbar').evaluate((e) => ({ over: e.scrollWidth - e.clientWidth, h: e.clientHeight, tops: [...e.children].filter((c) => c.getBoundingClientRect().width).map((c) => Math.round(c.getBoundingClientRect().top + c.getBoundingClientRect().height / 2)) }))
+    expect(box.over, `폭 ${w}`).toBeLessThanOrEqual(0)
+    expect(Math.max(...box.tops) - Math.min(...box.tops), `폭 ${w} 한 줄`).toBeLessThanOrEqual(3)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  }
+  const before = await page.locator('html').getAttribute('data-theme')
+  await page.getByRole('button', { name: T.themeToggle }).click()
+  await expect(page.locator('html')).not.toHaveAttribute('data-theme', before!)
+})
+
+test('경기 첫 화면에서도 말풍선끼리 겹치지 않는다', async ({ page }) => {
+  await fake(page)
+  await page.goto('/#/?area=gyeonggi')
+  await expect(page.locator('.pin').first()).toBeVisible()
+  const far = await overlaps(page)
+  expect(far.bad).toEqual([])
+  expect(far.n).toBeGreaterThan(8)
+  if (!wide(page)) return
+  await zoomAt(page, 640, 560, 2)
+  expect((await overlaps(page)).bad).toEqual([])
+})
+
+test('목록 위 고르는 칸 둘이 패널 안에 다 보인다', async ({ page }) => {
+  await fake(page); await page.goto('/#/region/송파구')
+  const row = await page.locator('.filters').boundingBox(); const sort = await page.locator('#sort').boundingBox()
+  expect(sort!.x + sort!.width).toBeLessThanOrEqual(row!.x + row!.width + 1)
+  expect(sort!.x + sort!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+})
+
+test('단지를 처음에 못 받았다가 다시 받으면 지도도 그 단지로 간다', async ({ page }) => {
+  await fake(page)
+  let down = true
+  await page.route(new RegExp(`/api/complexes/${gg.id}(\\?|$)`), (r) => (down ? r.fulfill({ status: 500, json: {} }) : r.fallback()))
+  await page.goto(`/#/c/${gg.id}`)
+  await expect(page.locator('.pin').first()).toBeAttached()   // 못 받으면 뒤의 지도는 서울
+  down = false
+  await page.locator('.panel-right').getByRole('button', { name: T.retry }).click()
+  await expect(page.locator('.summary .big')).toHaveText(won(F('gg-fair').total))
+  await expect(page.locator('.pin.on')).toBeAttached()
+  errors = errors.filter((e) => !e.includes('500'))   // 일부러 낸 오류
+})
+
+test('고른 지역 지도를 못 받으면 앞 지역 말풍선이 남아 있지 않다', async ({ page }) => {
+  await fake(page, 'ok', {}, { ggMap: 500 })
+  await page.goto('/#/')
+  await expect(page.locator('.pin').first()).toBeAttached()
+  await areaButton(page, 'gyeonggi').click()
+  await expect(page.locator('.map-error')).toBeVisible()
+  await expect(page.locator('.pin')).toHaveCount(0)
+  errors = errors.filter((e) => !e.includes('500'))   // 일부러 낸 오류
+})
+
+test('판이 없는 지역의 주소로 들어오면 서울 첫 화면으로 간다', async ({ page }) => {
+  await fake(page, 'ok', {}, { summary: 'seoul', ggMap: 500 })
+  await page.goto('/#/?area=gyeonggi')
+  await expect(page.locator('.pin').first()).toBeAttached()
+  await expect(page).toHaveURL(/#\/$/)
+  await expect(page.locator('.map-error')).toHaveCount(0)
+  errors = errors.filter((e) => !e.includes('500'))   // 일부러 낸 오류
+})
+
+test('지역 화면에서 자료가 늦게 와도 사용자가 끈 지도를 되돌리지 않는다', async ({ page }) => {
+  test.skip(!wide(page), '좁은 화면은 시트가 지도를 덮는다')
+  await fake(page)
+  let release = () => {}
+  const held = new Promise<void>((r) => { release = r })
+  await page.route('**/api/map?*', async (r) => { await held; await r.fallback() })
+  await page.goto('/#/region/' + encodeURIComponent('송파구'))
+  const line = page.locator('.focus-line')
+  await expect(line).toBeAttached()
+  await page.waitForTimeout(700)   // 지역으로 옮겨 가는 움직임이 끝나게
+  await page.mouse.move(900, 400); await page.mouse.down(); await page.mouse.move(700, 550, { steps: 8 }); await page.mouse.up()
+  await page.waitForTimeout(700)
+  const before = (await line.boundingBox())!
+  release()
+  await expect(page.locator('.cx-list a').first()).toBeVisible()
+  await page.waitForTimeout(700)
+  const after = (await line.boundingBox())!
+  expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBeLessThan(3)
 })

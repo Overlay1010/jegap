@@ -55,3 +55,25 @@ def test_added_column_does_not_break_the_running_app(empty_db, monkeypatch):
         empty_db.commit()
         for _ in range(8):
             assert main.q("SELECT * FROM serving.complex WHERE complex_id = %s", ("x",)) == []
+
+
+def test_school_key_becomes_area_and_name(empty_db):
+    """지역 칸이 없던 DB(2026-12-29 전): 있던 학교는 서울이 되고, 같은 이름의 경기 학교를 따로 넣을 수 있다."""
+    empty_db.execute(migrate.SCHEMA.read_text(encoding="utf-8"))
+    empty_db.execute("""DROP TABLE serving.school;
+        CREATE TABLE serving.school (name text PRIMARY KEY, kind text NOT NULL, lat double precision NOT NULL, lon double precision NOT NULL,
+                                     year integer NOT NULL);
+        INSERT INTO serving.school VALUES ('계성초등학교', '초등학교', 37.5, 127.0, 2025);
+        ALTER TABLE serving.region_flow_weekly DROP COLUMN area; ALTER TABLE serving.complex DROP COLUMN index_region""")
+    for _ in range(2):  # 여러 번 돌아도 된다
+        assert migrate.migrate(empty_db) is True
+    empty_db.execute("INSERT INTO serving.school (area, name, kind, lat, lon, year) VALUES ('gyeonggi', '계성초등학교', '초등학교', 37.0, 127.1, 2025)")
+    assert empty_db.execute("SELECT area, name FROM serving.school ORDER BY 1").fetchall() == [("gyeonggi", "계성초등학교"), ("seoul", "계성초등학교")]
+    assert _has(empty_db, "index_region") == 1
+
+
+def test_old_refresh_can_still_write_schools(empty_db):
+    """배포 도중 아직 도는 예전 갱신 작업은 지역 칸을 모른다."""
+    empty_db.execute(migrate.SCHEMA.read_text(encoding="utf-8"))
+    empty_db.execute("INSERT INTO serving.school (name, kind, lat, lon, year) VALUES ('가', '초', 1, 1, 2026)")
+    assert empty_db.execute("SELECT area FROM serving.school").fetchone()[0] == "seoul"

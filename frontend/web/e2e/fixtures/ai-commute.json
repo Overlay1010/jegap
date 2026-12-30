@@ -1,11 +1,1 @@
-{
- "place_name": "판교역 신분당선",
- "address": "경기 성남시 분당구 백현동 19-2",
- "minutes": 42,
- "transfers": 1,
- "walk_minutes": 9,
- "lines": [
-  "수도권 8호선",
-  "신분당선"
- ]
-}
+{"place_name": "판교역 신분당선", "address": "경기 성남시 분당구 백현동 19-2", "minutes": 42, "transfers": 1, "walk_minutes": 9, "lines": ["수도권 8호선", "신분당선"], "steps": [{"mode": "walk", "minutes": 6}, {"mode": "subway", "minutes": 8, "line": "수도권 8호선", "start": "송파", "end": "잠실", "stops": 4, "exit": null}, {"mode": "subway", "minutes": 25, "line": "신분당선", "start": "강남", "end": "판교", "stops": 6, "exit": "1"}, {"mode": "bus", "minutes": 5, "line": "602", "start": "판교역동편", "end": "회사 앞", "stops": 2, "exit": null}, {"mode": "walk", "minutes": 3}]}

@@ -1,18 +1,20 @@
 // analysis API (설계 3-3) 클라이언트. 화면은 계산하지 않는다 — 판정 · 범위 · 참고용은 모두 응답 그대로 (6-1).
 
-import type { HouseType } from './route.ts'
+import type { Area, HouseType } from './route.ts'
 
 export type Meta = { version: string; base_date: string; confirmed_month: string }
 
 export type ComplexItem = {
   complex_id: string; name: string; gu: string; dong: string; address_road: string | null
   households: number | null; built_year: number | null; kind: HouseType   // 오피스텔은 households = 실 수
+  area?: Area   // 지역을 나누기 전 서버는 주지 않는다 = 서울
 }
 
 export type Complex = ComplexItem & {
   address_jibun: string | null; top_floor: number | null; tags: string; rebuild_stage: string; main_complex: boolean
   station_exit_m: number | null; elementary_school: string | null; elementary_m: number | null
   assigned_school: string | null; assigned_school_m: number | null; school_zone_date: string | null  // 배정 초등학교 (학구도)
+  linked_schools?: string[]   // 배정 학교 가운데 눌러서 볼 수 있는 것 (이 지역 학교 표에 있는 학교)
   parking_per_household: number | null   // 모르면 null ('없음'이 아니다)
 }
 
@@ -35,7 +37,7 @@ export type Trade = {
 export type Trades = Meta & { trades: Trade[]; cancelled_count: number }
 
 export type FlowWeek = {
-  week: string; published: string; sale_4w_pct: number; jeonse_4w_pct: number | null; rank_4w: number; top_rising: boolean
+  week: string; published: string; sale_4w_pct: number; jeonse_4w_pct: number | null; rank_4w: number; rank_of?: number; top_rising: boolean   // rank_of = 그 지역에서 순위를 센 곳 수
   region: string; sale_supply_demand: number | null
 }
 
@@ -49,6 +51,7 @@ export type Judgment = Meta & {
   bar: { range_start: number; range_end: number; mark: number; beyond: boolean }
   explain: null | {
     last_price: number; last_floor: number; last_contract_date: string; index_change_pct: number | null   // 오피스텔은 지수 보정이 없어 null
+    index_region?: string | null   // 자기 지수가 없어 대신 쓴 시도 이름
     adjusted_price: number; model_adjust_pct: number
   }
 }
@@ -61,11 +64,16 @@ export type MapComplex = {
 export type GuStat = { gu: string; value: number; n: number; sale_4w_pct: number | null }
 export type DongStat = { code: string; gu: string; dong: string; value: number; n: number }
 export type MapData = Meta & {
-  kind: HouseType; breaks: { gu: number[]; dong: number[]; complex: number[] }; gu: GuStat[]; dong: DongStat[]; complexes: MapComplex[]
+  kind: HouseType; area?: Area; breaks: { gu: number[]; dong: number[]; complex: number[] }; gu: GuStat[]; dong: DongStat[]; complexes: MapComplex[]
+}
+// 고르지 않은 지역의 말풍선과 지역 단추 (/api/map/summary). 공개된 지역만 온다
+export type Summary = {
+  kind: HouseType; areas: { area: Area; value: number; n: number; base_date: string }[]
+  cities: { area: Area; city: string; value: number; n: number }[]; gu: { area: Area; gu: string; value: number; n: number }[]
 }
 type MapRow = [string, string, string, string, number, number, number | null, number | null, number, number, number, boolean]
-export type RegionHit = { gu: string; dong: string | null }
-export type SchoolHit = { name: string; lat: number; lon: number }
+export type RegionHit = { gu: string; dong: string | null; area?: Area; city?: boolean }
+export type SchoolHit = { name: string; lat: number; lon: number; area?: Area }
 export type SearchResult = { items: ComplexItem[]; regions: RegionHit[]; schools: SchoolHit[] }
 export type SchoolComplexes = Meta & { school: SchoolHit; zone_date: string | null; complex_ids: string[] }
 
@@ -75,7 +83,8 @@ export type AiChip = { label: string; value: string; target: 'fair' | 'trades' |
 export type AiAnswer = { answer_id?: number; text: string; chips: AiChip[]; cached: boolean; prompt_version?: string; version: string; base_date: string }
 export type AskReply = { text: string; left: number; version: string; base_date: string } | { fallback: 'limit' | 'session_limit' | 'check_failed' | 'error'; left: number }
 export type AiFallback = { fallback: 'limit' | 'check_failed' | 'error' }
-export type Commute = { place_name: string; address: string; minutes: number; transfers: number; walk_minutes: number; lines: string[] }
+export type CommuteStep = { mode: 'walk'; minutes: number } | { mode: 'subway' | 'bus'; minutes: number; line: string; start: string | null; end: string | null; stops: number | null; exit: string | null }
+export type Commute = { place_name: string; address: string; minutes: number; transfers: number; walk_minutes: number; lines: string[]; steps?: CommuteStep[] }
 export type CommuteFallback = { fallback: 'not_found' | 'no_route' | 'limit' | 'error'; message?: string }
 export type AiQuestion = 'why_price' | 'newlywed'
 
@@ -102,16 +111,17 @@ const SESSION = (() => {
 
 export const api = {
   meta: () => call<Meta>('/api/meta'),
-  search: (q: string) => call<SearchResult>(`/api/complexes?q=${enc(q)}`),
-  map: async (kind: HouseType) => {
-    const m = await call<Omit<MapData, 'complexes'> & { complexes: MapRow[] }>(`/api/map?kind=${kind}`)
+  search: (q: string, area?: Area) => call<SearchResult>(`/api/complexes?q=${enc(q)}${area ? `&area=${area}` : ''}`),   // area가 있으면 세 지역에서 찾고 그 지역을 먼저
+  summary: (kind: HouseType) => call<Summary>(`/api/map/summary?kind=${kind}`),
+  map: async (kind: HouseType, area: Area) => {
+    const m = await call<Omit<MapData, 'complexes'> & { complexes: MapRow[] }>(`/api/map?kind=${kind}&area=${area}`)
     return { ...m, complexes: m.complexes.map(toMapComplex) } as MapData
   },
-  school: (name: string) => call<SchoolComplexes>(`/api/schools/${enc(name)}/complexes`),
+  school: (name: string, area: Area) => call<SchoolComplexes>(`/api/schools/${enc(name)}/complexes?area=${area}`),
   profile: (id: string) => call<Profile>(`/api/complexes/${enc(id)}`),
   fairPrice: (id: string, area: number) => call<FairPrice>(`/api/complexes/${enc(id)}/fair-price?area=${area}`),
   trades: (id: string, area: number) => call<Trades>(`/api/complexes/${enc(id)}/trades?area=${area}&limit=5`),
-  flow: (gu: string) => call<Flow>(`/api/regions/${enc(gu)}/flow?weeks=1`),
+  flow: (gu: string, area: Area) => call<Flow>(`/api/regions/${enc(gu)}/flow?weeks=1&area=${area}`),
   judge: (body: { complex_id: string; area: number; floor: number; asking_price: number }) =>
     call<Judgment>('/api/judgments', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, session_id: SESSION }) }),
   ai: {

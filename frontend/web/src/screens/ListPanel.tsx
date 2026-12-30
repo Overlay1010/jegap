@@ -1,12 +1,14 @@
 // 지역 · 학교 검색 화면의 왼쪽 목록 (설계 4-3 · 4-4). 값은 /api/map 그대로, 화면은 거르고 정렬만
-import { useState } from 'react'
-import { api, type MapComplex, type MapData } from '../api.ts'
+import { useContext, useState } from 'react'
+import { api, type MapComplex, type MapData, type Summary } from '../api.ts'
 import { T } from '../copy.ts'
 import { won } from '../format.ts'
 import { sortFilter, type Band, type Sort } from '../list.ts'
 import { Footer } from '../Footer.tsx'
 import { go, linkTo, Status, useLoad } from '../load.tsx'
-import { href } from '../route.ts'
+import { within } from '../map/pins.ts'
+import { href, type Area } from '../route.ts'
+import { Scope } from '../scope.ts'
 import SearchBox from '../SearchBox.tsx'
 import Sheet from '../Sheet.tsx'
 
@@ -50,9 +52,11 @@ function ComplexList({ rows, unit, onHover }: ListProps) {
   )
 }
 
-export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: string; dong?: string; onHover: (id: string | null) => void }) {
-  const rows = data.complexes.filter((c) => c.gu === gu && (!dong || c.dong === dong))
-  const stat = dong ? data.dong.find((d) => d.gu === gu && d.dong === dong) : data.gu.find((g) => g.gu === gu)
+// gu는 시 이름일 수도 있고(수원시 = 4개 구), dong은 읍 · 면 이름일 수도 있다(안중읍 = 여러 리)
+export function RegionPanel({ data, summary, gu, dong, onHover }: { data: MapData; summary?: Summary; gu: string; dong?: string; onHover: (id: string | null) => void }) {
+  const { area, areas } = useContext(Scope)
+  const rows = data.complexes.filter((c) => within(c.gu, gu) && (!dong || within(c.dong, dong)))
+  const stat = dong ? data.dong.find((d) => d.gu === gu && d.dong === dong) : data.gu.find((g) => g.gu === gu) ?? summary?.cities.find((c) => c.area === area && c.city === gu)
   const flow = data.gu.find((g) => g.gu === gu)?.sale_4w_pct
   const name = dong ? `${gu} ${dong}` : gu
   const type = data.kind === 'officetel' ? ('officetel' as const) : undefined
@@ -60,7 +64,7 @@ export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: st
     <Sheet className="panel-left" label={name}>
       <SearchBox initial={name} compact type={type} />
       <div className="sum">
-        <b>{T.regionCount(name, rows.length, data.kind)}</b>
+        <b>{T.regionCount(areas.length > 1 ? `${T.areas[area]} ${name}` : name, rows.length, data.kind)}</b>
         {stat && <span>{T.regionMedian(won(stat.value))}</span>}
         {flow != null && data.kind === 'apartment' && <span>{T.flowTitle(gu)} {flow >= 0 ? '+' : ''}{flow.toFixed(2)}%</span>}
       </div>
@@ -70,8 +74,8 @@ export function RegionPanel({ data, gu, dong, onHover }: { data: MapData; gu: st
   )
 }
 
-export function useSchool(name: string | undefined) {
-  return useLoad(() => (name ? api.school(name) : Promise.reject(new Error('no school'))), [name])
+export function useSchool(name: string | undefined, area: Area) {
+  return useLoad(() => (name ? api.school(name, area) : Promise.reject(new Error('no school'))), [name, area])
 }
 
 type SchoolLoad = ReturnType<typeof useSchool>

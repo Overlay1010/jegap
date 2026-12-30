@@ -1,4 +1,4 @@
-"""경기 · 인천 오피스텔 (apt_core.capital_officetel): 자료 읽기와 80% 범위 규칙 (노트북 capital/12 · 14)."""
+"""경기 · 인천 오피스텔 (apt_core.capital_officetel): 자료 읽기와 80% 범위 규칙 (노트북 capital_officetel/01 · 03)."""
 
 import numpy as np
 import pandas as pd

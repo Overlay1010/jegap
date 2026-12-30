@@ -4,10 +4,10 @@
     uv run python -m jegap_pipeline.collect --day 2026-12-25 --kind capital
     uv run python -m jegap_pipeline.capital --day 2026-12-25
 
-- 모델 = 서울 + 경기 + 인천 거래로 배운 하나 (노트북 capital/07). 서울 판은 서울 모델 그대로다
+- 모델 = 서울 + 경기 + 인천 거래로 배운 하나 (노트북 capital_apartment/07). 서울 판은 서울 모델 그대로다
 - 한 번에 다 들면 서버 한도(4.5GiB)를 넘는다 → 서울 학습 행 · 경기 · 인천 학습 행 · 학습 · 예측을 따로 띄워 차례로 한다
 - 잔차(OOF) = 그 거래를 그달에 서비스했을 모델 · 그날 걸려 있던 판의 입력으로 예측한 차이. 저장소의 표(SEED_OOF) 뒤로 확정된 달만 새로 만든다
-- 80% 범위 = 서울 방식 + 가격대 1.5 · 3 · 6 · 9 · 15억 + 거래 30건 미만 칸은 넓은 칸으로 + 유독 갈리는 단지는 넓게 (노트북 capital/09 · 10)
+- 80% 범위 = 서울 방식 + 가격대 1.5 · 3 · 6 · 9 · 15억 + 거래 30건 미만 칸은 넓은 칸으로 + 유독 갈리는 단지는 넓게 (노트북 capital_apartment/09 · 10)
 """
 
 from __future__ import annotations
@@ -25,13 +25,14 @@ import pandas as pd
 import psycopg
 import pyarrow.dataset as ds
 from apt_core import capital as core
-from apt_core import guards, merge, sources, tags
+from apt_core import guards, merge, similar, sources, tags
+from apt_core import region_flow as rf
 from apt_core.features import last_trade
 from apt_core.models import grade as gr
 from apt_core.models import interval as iv
 from apt_core.models import regression
 
-from jegap_pipeline import db, gates, monthly, predict, refresh, serving
+from jegap_pipeline import db, gates, monthly, predict, refresh, schools, serving
 from jegap_pipeline.collect import ROOT, WORK, capital_weekly
 from jegap_pipeline.run import MODEL_DIR, MODEL_FILE
 
@@ -42,6 +43,8 @@ FIRST_OOF = pd.Period("2025-07", "M")  # 잔차를 만들기 시작하는 달 (�
 EDGES = [1.5, 3, 6, 9, 15]  # 억. 사용자 결정 2026-12-28
 WIDE_SEGMENTS, MIN_CELL = ["단지", "흐름"], 30
 SPREAD, SPREAD_MONTHS = {"min_rows": 20, "ratio": 1.5, "pull": 20}, 12
+FLOW_TABLES = [core.WEEKLY, "T247713133046872", "T248163133074619", "T245423133086632"]  # 부동산원 주간 매매 · 전세 지수, 매매 · 전세 수급
+SIMILAR = [c for cols in similar.AXES.values() for c in cols if c != "기준연식"]  # 비슷한 단지를 찾는 입력 (연식은 준공연도로)
 MUTABLE = ["cdealType", "cdealDay", "rgstDate"]  # 나중에 바뀌는 칸은 거래 줄 번호에서 뺀다
 
 
@@ -176,13 +179,13 @@ def fair_price(day: pd.Timestamp, src: dict, booster, cfg: dict, required: list[
     cheap = last_trade.cheap_last(rows, src["last_trade_ref"], src["weekly_index"])
     fair = predict.fair_rows(day, q, p, band, seg, gr.reference_reason(seg["단지"], x["직전거래_경과일"], cheap), x)
     first = ~q["단지일련번호"].duplicated()
-    shown = x.loc[first, ["역출입구거리_m", "재건축_단계"]].astype(float).set_axis(q.loc[first, "단지일련번호"].astype(str))
+    shown = x.loc[first, ["역출입구거리_m", "재건축_단계", *SIMILAR]].astype(float).set_axis(q.loc[first, "단지일련번호"].astype(str))
     return fair, shown
 
 
 # ---------------- 서빙 표 ----------------
-def complex_rows(src: dict, raw: pd.DataFrame, shown: pd.DataFrame) -> pd.DataFrame:
-    """serving.complex 모양. 규칙 태그 · 배정 학교 · 비슷한 단지 · 동 경계는 화면을 넓힐 때 채운다."""
+def complex_rows(src: dict, raw: pd.DataFrame, shown: pd.DataFrame, assigned: pd.DataFrame, index_region: dict[str, str]) -> pd.DataFrame:
+    """serving.complex 모양. assigned = schools.assigned_capital. 규칙 태그 · 주차는 비운다 (서울 기준 규칙이거나 맞대 보지 않은 자료)."""
     n = src["history"].drop_duplicates("단지일련번호", keep="last").set_index("단지일련번호").loc[shown.index]
     a = src["complex"].set_index("단지일련번호").reindex(shown.index)
     r = raw.drop_duplicates("aptSeq", keep="last").set_index("aptSeq").loc[shown.index]
@@ -205,8 +208,41 @@ def complex_rows(src: dict, raw: pd.DataFrame, shown: pd.DataFrame) -> pd.DataFr
             "rebuild_stage": shown["재건축_단계"].map(tags.REBUILD_STAGE_NAMES).fillna("").to_numpy(),
             "main_complex": a["세대수"].ge(tags.MAIN_MIN_HOUSEHOLDS).to_numpy(),
             "station_exit_m": shown["역출입구거리_m"].to_numpy(),
+            "dong_code": a["lot"].str[:8].to_numpy(),  # 읍 · 면 · 동까지 (리는 경계가 없다)
+            "index_region": n["시군구명"].map(index_region).astype(object).where(lambda s: s.notna(), None).to_numpy(),
         }
-    )
+    ).merge(assigned.rename(columns={"assigned_m": "assigned_school_m", "zone_date": "school_zone_date"}), on="complex_id", how="left", validate="one_to_one")
+
+
+def places(src: dict, ids: pd.Index) -> pd.DataFrame:
+    """단지 좌표와 지역 (배정 학교를 찾을 때)."""
+    a = src["complex"].set_index("단지일련번호").loc[ids]
+    area = np.where(ids.str.startswith("28"), "incheon", "gyeonggi")
+    return pd.DataFrame({"complex_id": ids, "lat": a["위도"].to_numpy(float), "lon": a["경도"].to_numpy(float), "area": area})
+
+
+def similar_rows(x: pd.DataFrame, cx: pd.DataFrame, year: int) -> pd.DataFrame:
+    """비슷한 단지: 서울과 같은 계산(apt_core.similar)을 경기 · 인천 단지에 맞춰, 같은 시군구 안에서만. x = 단지마다 SIMILAR 입력."""
+    c = cx.set_index("complex_id").loc[x.index]
+    v = x.assign(기준연식=year - c["built_year"].to_numpy(float), 시군구명=c["gu"].to_numpy())
+    s = similar.neighbors(similar.fit_space(v), v).query("범위 == '같은 구'")
+    s = s.rename(columns={"단지일련번호": "complex_id", "순위": "rank", "유사단지일련번호": "similar_id", "거리": "distance"})
+    return s.assign(scope="same_gu")[["complex_id", "scope", "rank", "similar_id", "distance"]]
+
+
+def flow_rows(folder: Path, areas: pd.DataFrame) -> pd.DataFrame:
+    """최근 4주 집값 (serving.region_flow_weekly 모양 + area). folder = 받은 부동산원 표. 자기 지수가 있는 시군구만, 순위는 시도 안에서."""
+    sale, jeonse, buy, rent = (pd.read_parquet(folder / f"{code}.parquet") for code in FLOW_TABLES)
+    sd = buy.merge(rent, on=["경로", "주"], how="left", suffixes=("", "_전세")).rename(columns={"값": "매매수급", "값_전세": "전세수급"})
+    sd["권역"] = sd["경로"].str.replace(">", " ")
+    without, out = core.index_region(sale, areas), []
+    for sido, d in areas[~areas["시군구명"].isin(without)].groupby("시도"):
+        # 경기>경부1권>안양시>만안구 → 경기 경부1권, 인천>연수구 → 인천
+        regions = {g: " ".join(core._paths(sale["경로"].unique(), sido, g)[0].split(">")[: -len(g.split())]) for g in d["시군구명"]}
+        top = max(1, round(len(regions) * rf.TOP_N / 25))  # 서울(25개 구 중 8)과 같은 비율
+        rows = serving.flow_rows(core.weekly_index(sale, d), core.weekly_index(jeonse, d), sd, regions=regions, top_n=top)
+        out.append(rows.assign(area={"경기": "gyeonggi", "인천": "incheon"}[sido]))
+    return pd.concat(out, ignore_index=True)
 
 
 def trade_rows(raw: pd.DataFrame, first_seen: date, chunk: int = 100_000) -> pd.DataFrame:
@@ -292,7 +328,11 @@ def main() -> None:
     # 4) 공개
     raw = pd.read_parquet(snap / capital_weekly.RAW / "merged" / "apt_trade.parquet")
     raw = raw[(raw["dealYear"] + raw["dealMonth"].str.zfill(2)).ge(core.TRADES_FROM[:7].replace("-", ""))].reset_index(drop=True)
-    cx = complex_rows(src, raw, shown)
+    table = schools.capital_schools(src["schools"], pd.read_csv(schools.CAPITAL_PATCH))
+    cx = complex_rows(src, raw, shown, schools.assigned_capital(places(src, shown.index), table), src["index_region"])
+    similar_cx = similar_rows(shown[SIMILAR], cx, day.year)
+    flow = flow_rows(snap / capital_weekly.RAW / "rone", src["areas"])
+    school = table[["name", "area", "lat", "lon", "year"]].assign(kind="초등학교")
     del src, ref, oof, fresh
     collected = date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["capital_trade"]["finished"][:10])
     trades = trade_rows(raw, collected)
@@ -308,9 +348,8 @@ def main() -> None:
         if not a.force:
             gates.check(conn, trades, fair, KIND)
             log("공개 전 검사 통과")
-        similar = pd.DataFrame(columns=["complex_id", "scope", "rank", "similar_id", "distance"])
         supply = pd.DataFrame({"complex_id": pd.Series(dtype=object), "pyeong": pd.Series(dtype=int), "supply_m2": pd.Series(dtype=float)})
-        counts = serving.publish(conn, version, day.date(), cx, similar, fair, trades, None, None, None, supply, kind=KIND)
+        counts = serving.publish(conn, version, day.date(), cx, similar_cx, fair, trades, flow, None, school, supply, kind=KIND)
     log(f"서빙 표 쓰기 {counts}")
 
 

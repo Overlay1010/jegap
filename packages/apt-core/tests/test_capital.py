@@ -68,6 +68,13 @@ def test_weekly_index_before_it_starts_follows_the_parent():
     assert got["지수"].tolist() == [40.0, 50.0]
 
 
+def test_places_without_their_own_index_use_the_province():
+    """강화 · 연천 · 가평 · 양평군은 시군구 지수가 없어 시도 지수로 옮긴다 → 화면에도 그 이름을 적는다."""
+    raw = pd.DataFrame({"경로": ["경기", "경기>경부1권>안양시>만안구", "인천", "인천>영종구"], "주": "20261221", "값": 100.0})
+    areas = pd.DataFrame({"시도": ["경기", "경기", "인천", "인천"], "시군구명": ["양평군", "안양시 만안구", "강화군", "영종구"]})
+    assert capital.index_region(raw, areas) == {"양평군": "경기", "강화군": "인천"}
+
+
 @pytest.mark.parametrize(
     ("sido", "text", "want"),
     [
@@ -109,7 +116,7 @@ def state(p, gu, dong, day):
 
 
 def test_permit_zones_follow_the_notices(events):
-    # 고시를 직접 읽어 정한 값 (노트북 capital/03)
+    # 고시를 직접 읽어 정한 값 (노트북 capital_apartment/03)
     want = {
         ("성남시 분당구", "정자동", "2022-12-31"): (1, 1, 0, 50),
         ("성남시 분당구", "정자동", "2023-01-05"): (0, 0, 0, 70),

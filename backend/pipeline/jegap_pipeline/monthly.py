@@ -207,7 +207,7 @@ def main() -> None:
             fair,
             trades,
             serving.flow_rows(*weekly),
-            serving.event_rows(pd.read_csv(snap / EXT / "housing_policy_events_v2.csv", encoding="utf-8-sig")),
+            pd.concat([serving.event_rows(pd.read_csv(snap / EXT / "housing_policy_events_v2.csv", encoding="utf-8-sig")), serving.zone_event_rows()]),
             areas.school_rows(src["schools"]),
             facts.supply_rows(src["history"], kapt, snap),
         )

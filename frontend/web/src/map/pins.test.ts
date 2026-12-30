@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { level, visiblePins } from './pins.ts'
-import type { MapComplex } from '../api.ts'
+import { areasInView, farPins, level, visiblePins, within } from './pins.ts'
+import type { MapComplex, Summary } from '../api.ts'
 
 test('확대 단계 → 말풍선 종류', () => {
   assert.equal(level(11), 'gu')
@@ -38,10 +38,42 @@ test('겹침 거르기: 실제 말풍선 크기(아래 가운데가 좌표)로 �
   assert.deepEqual(declutter([{ id: 'a', x: 0, y: 0, w: 100, h: 40 }, { id: 'b', x: 102, y: 0, w: 100, h: 40 }], null, 4).map((p) => p.id), ['a'])   // 사이 띄움
 })
 
-test('서울 전체로 맞추는 때: 지역 · 학교를 보다가 첫 화면으로 올 때만 (단지 패널을 닫을 때는 보던 자리 유지)', async () => {
-  const { fitSeoul } = await import('./pins.ts')
-  assert.equal(fitSeoul(true, false), true)    // 지역 → 첫 화면
-  assert.equal(fitSeoul(false, false), false)  // 단지 패널 닫기 (초점 없음 → 없음)
-  assert.equal(fitSeoul(false, true), false)
-  assert.equal(fitSeoul(true, true), false)
+test('지역 전체로 맞추는 때: 지역 · 학교를 보다가 첫 화면으로 올 때, 고른 지역이 바뀌었을 때 (단지 패널을 닫을 때는 보던 자리 유지)', async () => {
+  const { fitHome } = await import('./pins.ts')
+  assert.equal(fitHome({ focus: true, area: 'seoul' }, { focus: false, area: 'seoul' }), true)     // 지역 → 첫 화면
+  assert.equal(fitHome({ focus: false, area: 'seoul' }, { focus: false, area: 'seoul' }), false)   // 단지 패널 닫기 (초점 없음 → 없음)
+  assert.equal(fitHome({ focus: false, area: 'seoul' }, { focus: true, area: 'seoul' }), false)
+  assert.equal(fitHome({ focus: false, area: 'seoul' }, { focus: false, area: 'gyeonggi' }), true)   // 지역 단추
+})
+
+const S: Summary = {
+  kind: 'apartment',
+  areas: [{ area: 'seoul', value: 5000, n: 500, base_date: 'd' }, { area: 'gyeonggi', value: 2000, n: 400, base_date: 'd' }, { area: 'incheon', value: 1500, n: 90, base_date: 'd' }],
+  cities: [{ area: 'gyeonggi', city: '수원시', value: 2100, n: 250 }],
+  gu: [{ area: 'seoul', gu: '송파구', value: 6000, n: 300 }, { area: 'seoul', gu: '중구', value: 5500, n: 200 }, { area: 'gyeonggi', gu: '수원시 장안구', value: 1900, n: 100 },
+    { area: 'gyeonggi', gu: '수원시 영통구', value: 2300, n: 150 }, { area: 'gyeonggi', gu: '하남시', value: 3000, n: 150 }, { area: 'incheon', gu: '연수구', value: 1600, n: 60 }, { area: 'incheon', gu: '부평구', value: 1400, n: 30 }],
+}
+
+test('멀리서: 경기는 시 · 군 하나씩, 고르지 않은 서울 · 인천은 하나씩', () => {
+  assert.deepEqual(farPins(S, 'gyeonggi').map((p) => p.label), ['서울', '인천', '수원시', '하남시'])   // 지역 하나를 나타내는 것 → 고른 지역 → 단지 수가 많은 순
+  assert.deepEqual(farPins(S, 'seoul').map((p) => p.label), ['인천', '송파구', '중구', '수원시', '하남시'])
+  assert.deepEqual(farPins(S, 'incheon').map((p) => p.label), ['서울', '연수구', '부평구', '수원시', '하남시'])
+  assert.deepEqual(farPins(S, 'gyeonggi').find((p) => p.label === '서울'), { id: 'seoul', area: 'seoul', gu: undefined, label: '서울', value: 5000, n: 500 })
+  assert.equal(farPins(S, 'seoul').find((p) => p.label === '수원시')!.gu, '수원시')
+})
+
+test('옆 지역 자료는 동이 보일 만큼 확대했을 때, 화면에 걸친 지역만', () => {
+  const boxes = [{ area: 'seoul', south: 37.467, north: 37.54, west: 127.07, east: 127.16 }, { area: 'gyeonggi', south: 37.43, north: 37.49, west: 127.11, east: 127.18 },
+    { area: 'incheon', south: 37.34, north: 37.42, west: 126.58, east: 126.7 }] as const
+  const wirye = { south: 37.46, north: 37.496, west: 127.12, east: 127.17 }
+  assert.deepEqual(areasInView(wirye, 11.9, boxes), [])
+  assert.deepEqual(areasInView(wirye, 12.5, boxes), ['seoul', 'gyeonggi'])
+  assert.deepEqual(areasInView({ south: 37.5, north: 37.53, west: 127.08, east: 127.1 }, 14, boxes), ['seoul'])
+})
+
+test('시 이름 · 읍 이름은 그 아래 구 · 리를 모두 품는다', () => {
+  assert.equal(within('수원시 장안구', '수원시'), true)
+  assert.equal(within('안중읍 현화리', '안중읍'), true)
+  assert.equal(within('송파구', '송파구'), true)
+  assert.equal(within('수원시장안구', '수원시'), false)
 })

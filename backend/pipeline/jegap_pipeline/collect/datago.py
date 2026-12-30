@@ -1,6 +1,6 @@
 """data.go.kr 파일 데이터: 현재 파일 + '주기성 과거 데이터' 탭의 버전들을 받는다 (로그인 없이).
 
-아파트 공시가격 스크립트(`notebook/v2_5year_notebook/eda/v2/05b_download_official_price.py`)와 같은 순서를 데이터셋 번호를 받게 옮겼다:
+아파트 공시가격 스크립트(`notebook/seoul_apartment/eda/v2/05b_download_official_price.py`)와 같은 순서를 데이터셋 번호를 받게 옮겼다:
 과거 목록 POST /tcs/dss/selectHistAndCsvData.do → 버전별 첨부 ID POST /tcs/dss/selectDpkDetailInfo.do (fn_fileDataDown 인자)
 → /tcs/dss/selectFileDataDownload.do → /cmm/cmm/check-limit.json → /cmm/cmm/fileDownload.do.
 check-limit이 CAPTCHA를 요구하면 멈추고 브라우저에서 직접 받으라고 안내한다 (CAPTCHA는 풀지 않는다).

@@ -4,14 +4,17 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type AiAnswer, type AiChip, type AiFallback, type AiQuestion, type AskReply, type Commute, type CommuteFallback } from '../api.ts'
 import { T } from '../copy.ts'
 import { area as areaText } from '../format.ts'
+import type { Area } from '../route.ts'
 
-type Props = { id: string; name: string; area: number; floor?: number; asking?: number; onClose: (chip?: AiChip['target']) => void }
+const ASK_AREAS: Area[] = ['seoul']   // AI가 글을 쓰는 자유 질문은 평가를 통과한 지역만 (backend ai_config.toml의 areas와 같게)
+
+type Props = { id: string; name: string; at: Area; area: number; floor?: number; asking?: number; onClose: (chip?: AiChip['target']) => void }
 type Answer = { q: AiQuestion; r?: AiAnswer | AiFallback; failed?: boolean }
 type Turn = { q: string; r?: AskReply; failed?: boolean }
 type Card = { r?: Commute | CommuteFallback; failed?: boolean }
 const WORK = 'jegap_workplace'   // 같은 탭 안에서 다시 묻지 않게 — 서버 · 기록에는 남기지 않는다 (설계 4-4 · 8장)
 
-export default function AiPanel({ id, name, area, floor, asking, onClose }: Props) {
+export default function AiPanel({ id, name, at, area, floor, asking, onClose }: Props) {
   const [answer, setAnswer] = useState<Answer | null>(null)
   const [askPlace, setAskPlace] = useState(false)
   const [place, setPlace] = useState(() => sessionStorage.getItem(WORK) ?? '')
@@ -141,7 +144,7 @@ export default function AiPanel({ id, name, area, floor, asking, onClose }: Prop
         {on && <div className="ai-next" role="group" aria-label={T.aiOpen}>
           {questions.map((q) => <button key={q.key} className={q.key === on ? 'chip on' : 'chip'} aria-pressed={q.key === on} onClick={() => pick(q.key)}>{q.label}</button>)}
         </div>}
-        {left === 0 ? <p className="note">{T.askDone}</p> : (
+        {!ASK_AREAS.includes(at) ? null : left === 0 ? <p className="note">{T.askDone}</p> : (
           <form className="ask" onSubmit={submitAsk}>
             <input value={text} maxLength={300} aria-label={T.askLabel} placeholder={T.askPlaceholder} enterKeyHint="send" autoComplete="off" onChange={(e) => setText(e.target.value)} />
             <button type="submit" disabled={!text.trim() || waiting}>{T.askSend}</button>
@@ -185,7 +188,15 @@ function CommuteView({ c }: { c: Card }) {
     <div className="card commute">
       <p><strong>{c.r.place_name}</strong> <span className="muted small">{c.r.address}</span></p>
       <p>{T.commuteLine(c.r.minutes, c.r.transfers, c.r.walk_minutes)}</p>
-      {c.r.lines.length > 0 && <p className="muted small">{c.r.lines.join(' → ')}</p>}
+      {c.r.steps?.length ? (
+        <ol className="steps" aria-label={T.commuteSteps}>
+          {c.r.steps.map((s, i) => (
+            <li key={i} className={s.mode}>
+              {s.mode === 'walk' ? T.stepWalk(s.minutes) : <><b>{T.stepRide(s.mode, s.line, s.minutes)}</b>{s.start && s.end && <small>{T.stepStops(s.mode, s.start, s.end, s.stops, s.exit)}</small>}</>}
+            </li>
+          ))}
+        </ol>
+      ) : c.r.lines.length > 0 && <p className="muted small">{c.r.lines.join(' → ')}</p>}
       <p className="muted small">{T.commuteNote}</p>
     </div>
   )

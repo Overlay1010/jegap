@@ -5,24 +5,26 @@ from datetime import date, timedelta
 
 import pandas as pd
 import psycopg
+import pytest
 from jegap_pipeline import serving
 from psycopg.rows import dict_row
 
 NONE = pd.DataFrame(columns=["complex_id", "scope", "rank", "similar_id", "distance"])
 
 
-def _publish(conn, day, trades, cid="11110-1", similar=NONE, common=True, **kw):
+def _publish(conn, day, trades, cid="11110-1", similar=NONE, common=True, tables=None, extra=None, **kw):
     cx = pd.DataFrame([{"complex_id": cid, "name": "가", "gu": "종로구", "dong": "나", "lat": 37.5, "lon": 127.0}])
     cols = """address_jibun address_road households top_floor built_year station_exit_m elementary_school elementary_m assigned_school assigned_school_m
               school_zone_date dong_code parking_per_household""".split()
     cx[cols] = None
     cx["tags"], cx["rebuild_stage"], cx["main_complex"] = "", "", False
+    cx = cx.assign(**(extra or {}))
     fair = pd.DataFrame([{"base_date": day, "complex_id": cid, "area_m2": 84.9, "floor": 3, "fair_price": 100, "range_low": 90, "range_high": 110,
                           "log_lo": -0.1, "log_hi": 0.1, "pred_log": 4.6, "segment_kind": "기존", "segment_band": "b", "segment_flow": "f",
                           "judgeable": True, "reference_reason": "", "last_price": 100, "last_days": 30, "last_floor": 3, "index_change": 0.0,
                           "last_price_adjusted": 100}])  # fmt: skip
     version = {
-        "version": f"{day:%Y-%m}" + ("" if cid == "11110-1" else "-officetel"),
+        "version": f"{day:%Y-%m}" + ("" if cid == "11110-1" else f"-{kw['kind']}"),
         "confirmed_month": "2026-10",
         "train_rows": 1,
         "model_file": "m",
@@ -30,7 +32,7 @@ def _publish(conn, day, trades, cid="11110-1", similar=NONE, common=True, **kw):
     }
     return serving.publish(
         conn, version, day, cx, similar, fair, trades,
-        *([pd.DataFrame(columns=["week", "gu"]), pd.DataFrame(columns=["event_id"]), SCHOOL] if common else [None] * 3),
+        *(tables or ([pd.DataFrame(columns=["week", "gu"]), pd.DataFrame(columns=["event_id"]), SCHOOL] if common else [None] * 3)),
         pd.DataFrame({"complex_id": [], "pyeong": pd.Series(dtype=int), "supply_m2": []}), **kw,
     )  # fmt: skip
 
@@ -131,8 +133,8 @@ def test_old_judgments_become_monthly_counts(empty_db):
     ]
 
 
-def test_search_hides_kinds_without_a_screen(empty_db, monkeypatch):
-    """경기 · 인천 판은 화면보다 먼저 DB에 들어온다. 검색에 먼저 나오면 눌렀을 때 오류가 난다."""
+def test_search_without_area_hides_other_areas(empty_db, monkeypatch):
+    """지역을 모르는 예전 화면은 area 없이 부른다. 거기에 경기 · 인천이 나오면 눌렀을 때 지도에 없는 단지다."""
     from app import main
 
     day, cid = date(2026, 12, 25), "41111-1"
@@ -147,5 +149,31 @@ def test_search_hides_kinds_without_a_screen(empty_db, monkeypatch):
 
     monkeypatch.setattr(main, "pool", Pool())
     assert [x["complex_id"] for x in main.search(q_="가")["items"]] == ["11110-1"]
-    monkeypatch.setitem(main.KINDS, "capital", "경기 · 인천 아파트")
-    assert {x["complex_id"] for x in main.search(q_="가")["items"]} == {"11110-1", cid}
+    assert {x["complex_id"] for x in main.search(q_="가", area="seoul")["items"]} == {"11110-1", cid}
+
+
+def _flow(area, gu):
+    return pd.DataFrame([{"week": date(2026, 12, 14), "gu": gu, "region": "r", "published": date(2026, 12, 17), "sale_4w_pct": 0.1, "sale_13w_pct": 0.2,
+                          "jeonse_4w_pct": 0.1, "rank_4w": 1, "top_rising": True, "area": area}])  # fmt: skip
+
+
+@pytest.mark.parametrize("seoul_last", [True, False])
+def test_seoul_edition_keeps_other_areas(empty_db, seoul_last):
+    """학교 · 4주 집값은 지역마다 다른 판이 쓴다. 서울 판이 표를 통째로 바꾸면 경기 · 인천이 사라진다."""
+    day, events = date(2026, 12, 25), pd.DataFrame(columns=["event_id"])
+    seoul = lambda: _publish(empty_db, day, _trades("a", seen=day), tables=[_flow("seoul", "종로구"), events, SCHOOL.assign(area="seoul")])  # noqa: E731
+    capital = lambda: _publish(empty_db, day, _trades("c", seen=day, cid="41171-1"), cid="41171-1", kind="capital",  # noqa: E731
+                               tables=[_flow("gyeonggi", "안양시 만안구"), None, SCHOOL.assign(area="gyeonggi")])  # fmt: skip
+    capital(), seoul()
+    if not seoul_last:
+        capital()
+    q = lambda s: empty_db.execute(s).fetchall()  # noqa: E731
+    assert q("SELECT area, name FROM serving.school ORDER BY 1") == [("gyeonggi", "가초"), ("seoul", "가초")]
+    assert q("SELECT area, gu FROM serving.region_flow_weekly ORDER BY 1") == [("gyeonggi", "안양시 만안구"), ("seoul", "종로구")]
+
+
+def test_index_region_is_stored_when_given(empty_db):
+    day = date(2026, 12, 25)
+    _publish(empty_db, day, _trades("a", seen=day))
+    _publish(empty_db, day, _trades("c", seen=day, cid="41830-1"), cid="41830-1", kind="capital", common=False, extra={"index_region": "경기"})
+    assert empty_db.execute("SELECT complex_id, index_region FROM serving.complex ORDER BY 1").fetchall() == [("11110-1", None), ("41830-1", "경기")]

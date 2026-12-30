@@ -142,3 +142,16 @@ def test_complex_without_trades_fails():
     cx = pd.read_parquet(PROCESSED / "v2_complex.parquet")
     with pytest.raises(ValueError, match="거래 기록이 없는 단지"):
         tags.complex_table(cx, pd.DataFrame({"단지일련번호": ["11110-101"], "거래월일자": [TRAIN_END], "전용면적": [84.0], "층": [5]}), TRAIN_END)
+
+
+def test_flow_rank_is_counted_inside_the_area():
+    """서울이 아닌 지역: 지역 목록과 '많이 오른 곳' 수를 받는다 (2026-12-29)."""
+    weeks = pd.date_range("2026-11-02", periods=6, freq="W-MON").strftime("%Y%m%d")
+    long = lambda up: pd.DataFrame([(g, w, 100 * (1 + u) ** i) for g, u in up.items() for i, w in enumerate(weeks)], columns=["자치구", "주", "지수"])  # noqa: E731
+    regions = {"과천시": "경기 경부1권", "안양시 만안구": "경기 경부1권", "양주시": "경기 경원권"}
+    sd = pd.DataFrame([(r, w, 101.0, 99.0) for r in set(regions.values()) for w in weeks], columns=["권역", "주", "매매수급", "전세수급"])
+    up = {"과천시": 0.02, "안양시 만안구": 0.01, "양주시": -0.01}
+    t = rf.compute(long(up), long(dict.fromkeys(regions, 0.0)), sd, regions, top_n=1)
+    last = t[t["주"].eq(t["주"].max())].set_index("자치구")
+    assert last["4주순위"].to_dict() == {"과천시": 1, "안양시 만안구": 2, "양주시": 3}
+    assert last["최근많이오른구"].to_dict() == {"과천시": True, "안양시 만안구": False, "양주시": False} and last["매매수급"].eq(101).all()

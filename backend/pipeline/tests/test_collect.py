@@ -125,3 +125,17 @@ def test_weekly_index_comes_from_rone(tmp_path, monkeypatch):
     assert (len(sale), sale["주"].max(), sale["지수"].iloc[0]) == (50, "20261214", 100.1234568)
     sd = pd.read_csv(tmp_path / stats.EXT / "rone_weekly/apt_supply_demand_weekly_seoul.csv", dtype={"주": str})
     assert (set(sd["권역"]), len(sd), list(sd.columns[:4])) == (set(stats.SD_REGIONS), 2 * len(stats.SD_REGIONS), ["권역", "주", "매매수급", "전세수급"])
+
+
+def test_boundary_meets_the_neighbour_exactly():
+    """옆 시도와 맞닿은 선은 한 줄: 따로 줄인 선의 틈과 겹침이 없어진다."""
+    from jegap_pipeline.collect import boundary
+    from shapely.geometry import box, mapping, shape
+
+    fixed = box(127.0, 37.0, 127.1, 37.1)
+    feat = lambda g: {"type": "Feature", "properties": {}, "geometry": mapping(g)}  # noqa: E731
+    gap, over = box(127.1003, 37.0, 127.2, 37.05), box(127.0997, 37.05, 127.2, 37.1)
+    a, b = (shape(f["geometry"]) for f in boundary.meet([feat(gap), feat(over)], fixed))
+    for g in (a, b):
+        assert g.intersection(fixed).area < 1e-9 and g.distance(fixed) < 1e-9
+        assert g.intersection(fixed.exterior.buffer(1e-6)).length > 0.045 and g.bounds[2] == 127.2  # 맞닿은 쪽만 바뀐다

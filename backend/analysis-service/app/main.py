@@ -68,34 +68,66 @@ def q(sql: str, params=(), one=False):
         return cur.fetchone() if one else cur.fetchall()
 
 
-KINDS = {"apartment": "서울 아파트", "officetel": "서울 오피스텔"}  # 유형마다 판이 하나씩 (serving_current)
+KINDS = {"apartment": "아파트", "officetel": "오피스텔"}
+# 지역은 단지 번호 앞 두 자리(시도 코드)로 정한다 (2026-12-29). DB의 판 이름(capital …)은 밖으로 내보내지 않는다
+AREAS, PREFIX = {"seoul": "서울", "gyeonggi": "경기", "incheon": "인천"}, {"seoul": "11", "gyeonggi": "41", "incheon": "28"}
+AREA_OF = {p: a for a, p in PREFIX.items()}
+SIDO = {
+    "서울": "seoul",
+    "서울시": "seoul",
+    "서울특별시": "seoul",
+    "경기": "gyeonggi",
+    "경기도": "gyeonggi",
+    "인천": "incheon",
+    "인천시": "incheon",
+    "인천광역시": "incheon",
+}
 
 
-def current(kind: str = "apartment") -> dict:
+def _db_kind(kind: str, area: str) -> str:
+    """유형 · 지역 → serving_current의 판. 경기와 인천은 한 판을 같이 쓴다."""
     if kind not in KINDS:
         raise HTTPException(400, "모르는 주택 유형입니다")
-    row = q(
+    if area not in AREAS:
+        raise HTTPException(400, "모르는 지역입니다")
+    return kind if area == "seoul" else {"apartment": "capital", "officetel": "capital_officetel"}[kind]
+
+
+def _public(row: dict) -> dict:
+    """serving.complex 줄 → 밖으로 나가는 모양 (kind는 apartment · officetel, area는 따로)."""
+    return row | {"kind": "officetel" if row["kind"].endswith("officetel") else "apartment", "area": AREA_OF[row["complex_id"][:2]]}
+
+
+def _published_or_none(kind: str, area: str) -> dict | None:
+    """그 지역의 건물이 하나라도 있는 지금 판."""
+    return q(
         """SELECT c.version, c.base_date, v.confirmed_month FROM serving.serving_current c
-               JOIN serving.model_version v USING (version) WHERE c.kind = %s""",
-        (kind,),
+               JOIN serving.model_version v USING (version)
+               WHERE c.kind = %s AND EXISTS (SELECT 1 FROM serving.area_version a WHERE a.version = c.version AND a.base_date = c.base_date
+                                             AND a.complex_id >= %s AND a.complex_id < %s)""",
+        (_db_kind(kind, area), PREFIX[area], str(int(PREFIX[area]) + 1)),
         one=True,
     )
+
+
+def current(kind: str = "apartment", area: str = "seoul") -> dict:
+    row = _published_or_none(kind, area)
     if row is None:
         raise HTTPException(503, "공개된 판이 없습니다")
     return row
 
 
 def current_of(cid: str) -> tuple[dict, dict]:
-    """(그 건물의 유형의 지금 판, 건물). 건물이 없으면 404."""
+    """(그 건물의 유형 · 지역의 지금 판, 건물). 건물이 없으면 404."""
     cx = complex_or_404(cid)
-    return current(cx["kind"]), cx
+    return current(cx["kind"], cx["area"]), cx
 
 
 def complex_or_404(cid: str) -> dict:
     row = q("SELECT * FROM serving.complex WHERE complex_id = %s", (cid,), one=True)
     if row is None:
         raise HTTPException(404, "단지를 찾을 수 없습니다")
-    return row
+    return _public(row)
 
 
 def count_event(kind: str, cid: str = "") -> None:
@@ -108,44 +140,70 @@ def count_event(kind: str, cid: str = "") -> None:
 
 
 @app.get("/api/meta")
-def meta(kind: str = "apartment"):
-    return {**current(kind), "kind": kind, "scope": KINDS.get(kind)}
+def meta(kind: str = "apartment", area: str = "seoul"):
+    return {**current(kind, area), "kind": kind, "area": area, "scope": f"{AREAS[area]} {KINDS[kind]}"}
 
 
 @app.get("/api/complexes")
-def search(q_: str = Query("", alias="q", max_length=50)):
-    text = q_.strip()
-    if len(text) < 1:
+def search(q_: str = Query("", alias="q", max_length=50), area: str | None = None):
+    """area = 지금 보고 있는 지역: 모든 지역에서 찾고 그 지역을 먼저. 없으면 서울만 (지역을 모르는 예전 화면)."""
+    chosen = area or "seoul"
+    _db_kind("apartment", chosen)  # 모르는 지역은 400
+    toks = q_.split()[:6]
+    if len(toks) > 1 and toks[0] in SIDO:  # "경기 하남시": 시도는 주소 칸에 없으므로 찾는 말에서 빼고, 그 시도를 먼저 보인다
+        chosen, toks = (SIDO[toks[0]] if area else chosen), toks[1:]
+    toks = toks[:5]
+    order = [chosen, *(a for a in AREAS if area and a != chosen)]
+    if not toks:
         return {"items": []}
     # 단어마다 이름 · 구 · 동 · 주소 어딘가에 있어야 한다 ("현대 대치동"). 2026-12-02 실측(단지 7,871곳을 이름 + 동으로 검색):
     # 1위 99.7% · 10위 안 100% (이전 방식 87.3% · 99.2% — 같은 이름 단지가 최대 29곳). 같은 순위 안에서는 세대수 큰 순 (추정: 큰 단지를 더 많이 찾는다,
     # 6-7 '많이 본 단지' 기록이 쌓이면 그것으로 바꾼다)
-    toks = text.split()[:5]
-    cur = current()
     rows = q(
         """SELECT complex_id, name, gu, dong, address_road, households, built_year, kind FROM serving.complex
-                WHERE kind = ANY(%(kinds)s)  -- 화면이 준비된 유형만 (경기 · 인천 판은 DB에 먼저 들어온다)
+                WHERE left(complex_id, 2) = ANY(%(prefixes)s)
                   AND (SELECT bool_and(concat_ws(' ', name, gu, dong, address_jibun, address_road) ILIKE '%%' || t || '%%')
                        FROM unnest(%(toks)s::text[]) t)
                   -- 지금 판에 예상 거래가가 있는 단지만 (단지 표는 보관 중인 옛 판을 위해 지우지 않는다 — 12월 판 기준 옛 판에만 있는 단지 5곳)
                   AND EXISTS (SELECT 1 FROM serving.fair_price f JOIN serving.serving_current s USING (version, base_date)
                               WHERE s.kind = complex.kind AND f.complex_id = complex.complex_id)
-                ORDER BY (name = %(first)s) DESC, (name ILIKE %(first)s || '%%') DESC, similarity(name, %(first)s) DESC,
+                ORDER BY (name = %(first)s) DESC, (name ILIKE %(first)s || '%%') DESC, (left(complex_id, 2) = %(chosen)s) DESC,
+                         similarity(name, %(first)s) DESC,
                          households DESC NULLS LAST LIMIT 10""",
-        {"toks": toks, "first": toks[0], "kinds": list(KINDS)},
+        {"toks": toks, "first": toks[0], "prefixes": [PREFIX[a] for a in order], "chosen": PREFIX[chosen]},
     )
-    # 지역 · 학교 (웹 설계 4-2): 첫 단어가 구 · 동 이름이나 학교 이름에 들어가면. 지금 아파트 판에 단지가 있는 구 · 동만
-    regions = q(
-        """SELECT gu, dong FROM (
-               SELECT DISTINCT c.gu, NULL::text AS dong FROM serving.complex c WHERE c.gu ILIKE '%%' || %(t)s || '%%'
-               UNION SELECT DISTINCT c.gu, c.dong FROM serving.complex c WHERE c.dong ILIKE '%%' || %(t)s || '%%') r
-           WHERE EXISTS (SELECT 1 FROM serving.area_version a JOIN serving.complex c2 USING (complex_id)
-                         WHERE a.version = %(v)s AND a.base_date = %(d)s AND c2.gu = r.gu AND (r.dong IS NULL OR c2.dong = r.dong))
-           ORDER BY dong NULLS FIRST, gu, dong LIMIT 5""",
-        {"t": toks[0], "v": cur["version"], "d": cur["base_date"]},
+    # 지역 · 학교 (웹 설계 4-2): 첫 단어가 시 · 구 · 동 이름이나 학교 이름에 들어가면. 지금 아파트 판에 단지가 있는 곳만
+    first = toks[0]
+    here = q(
+        """SELECT DISTINCT left(c.complex_id, 2) AS p, c.gu, c.dong FROM serving.complex c
+           WHERE left(c.complex_id, 2) = ANY(%(prefixes)s) AND (c.gu ILIKE '%%' || %(t)s || '%%' OR c.dong ILIKE '%%' || %(t)s || '%%')
+             AND EXISTS (SELECT 1 FROM serving.area_version a JOIN serving.serving_current s USING (version, base_date)
+                         WHERE s.kind = ANY(%(kinds)s) AND a.complex_id = c.complex_id)""",
+        {"t": first, "prefixes": [PREFIX[a] for a in order], "kinds": [_db_kind("apartment", a) for a in order]},
     )
-    schools = q("SELECT name, lat, lon FROM serving.school WHERE name ILIKE '%%' || %s || '%%' ORDER BY name LIMIT 5", (toks[0],))
-    return {"items": rows, "regions": regions, "schools": schools}
+    places = set()  # (안 맞는 단어 수, 0 시 · 1 시군구 · 2 동, 지역 순서, 그 말로 시작하지 않음, 이름, 동)
+    # "수원시 장안구"면 장안구가 수원시보다 먼저, "양주시"면 양주시가 남양주시보다 먼저
+    miss = lambda name: sum(t not in name for t in toks)  # noqa: E731
+    for h in here:
+        rank, city = order.index(AREA_OF[h["p"]]), h["gu"].split()[0]
+        if city != h["gu"] and first in city:  # 수원시 = 수원시 장안구 · 권선구 · 팔달구 · 영통구
+            places.add((miss(city), 0, rank, not city.startswith(first), city, ""))
+        if first in h["gu"]:
+            places.add((miss(h["gu"]), 1, rank, not h["gu"].startswith(first), h["gu"], ""))
+        if first in h["dong"]:
+            places.add((miss(f"{h['gu']} {h['dong']}"), 2, rank, not h["dong"].startswith(first), h["gu"], _town(h["dong"])))
+    regions = [{"area": order[rank], "gu": gu, "dong": dong or None, "city": level == 0} for _, level, rank, _, gu, dong in sorted(places)[:5]]
+    schools = q(
+        """SELECT name, lat, lon, area FROM serving.school WHERE name ILIKE '%%' || %(t)s || '%%' AND area = ANY(%(order)s)
+           ORDER BY array_position(%(order)s, area), name LIMIT 5""",
+        {"t": first, "order": order},
+    )
+    return {"items": [_public(r) for r in rows], "regions": regions, "schools": schools}
+
+
+def _town(dong: str) -> str:
+    """안중읍 현화리 → 안중읍. 리는 경계가 없어 읍 · 면으로 묶는다."""
+    return dong.split()[0]
 
 
 def _key(area) -> int:
@@ -189,9 +247,11 @@ def complex_profile(cid: str, record: bool = True):
     default = next((k for k, g in groups.items() if g["is_default"]), None)
     if record:  # ai-service는 false로 불러 조회 수가 부풀지 않게 (ai-design 5장)
         count_event("complex_view", cid)
+    # 배정 학교 가운데 그 지역 학교 표에 있는 것만 누를 수 있다 (서울 학교가 배정된 경기 단지가 있다)
+    known = q("SELECT name FROM serving.school WHERE area = %s AND name = ANY(string_to_array(%s, ' · ')) ORDER BY name", (cx["area"], cx["assigned_school"]))
     return {
         **cur,
-        "complex": cx,
+        "complex": cx | {"linked_schools": [s["name"] for s in known]},
         "areas": sorted(groups),
         "supply": {k: g["supply_m2"] for k, g in groups.items() if g["supply_m2"] is not None},  # 공급면적 ㎡ — 아는 평형만 (facts.supply)
         "default_area": default,
@@ -245,16 +305,18 @@ def trades(cid: str, area: float, limit: int = Query(5, ge=1, le=50)):
 
 
 @app.get("/api/regions/{gu}/flow")
-def region_flow(gu: str, weeks: int = Query(13, ge=1, le=60)):
-    cur = current()
+def region_flow(gu: str, weeks: int = Query(13, ge=1, le=60), area: str = "seoul"):
+    cur = current("apartment", area)
     # 판 기준일까지 공표된 주만 (금요일 판 = 목요일 공표분까지)
     rows = q(
         """SELECT week, published, sale_4w_pct, sale_13w_pct, jeonse_4w_pct, rank_4w, top_rising, region,
-                       sale_supply_demand, jeonse_supply_demand
-                FROM serving.region_flow_weekly WHERE gu = %s AND published <= %s ORDER BY week DESC LIMIT %s""",
-        (gu, cur["base_date"], weeks),
+                       sale_supply_demand, jeonse_supply_demand,
+                       (SELECT count(*) FROM serving.region_flow_weekly o WHERE o.area = f.area AND o.week = f.week) AS rank_of
+                FROM serving.region_flow_weekly f WHERE area = %s AND gu = %s AND published <= %s ORDER BY week DESC LIMIT %s""",
+        (area, gu, cur["base_date"], weeks),
     )
-    if not rows:
+    # 강화 · 연천 · 가평 · 양평군은 자기 지수가 없다 → 빈 목록과 정책만
+    if not rows and not q("SELECT 1 FROM serving.complex WHERE gu = %s AND left(complex_id, 2) = %s LIMIT 1", (gu, PREFIX[area])):
         raise HTTPException(404, "구를 찾을 수 없습니다")
     # 정책 = 모델이 보는 기간과 같게: 정책 Feature의 가장 긴 창이 6개월(정책_순강도_6m 등) + 발표됐지만 아직 시행 전(시행대기_*).
     # 개수 제한 없이 모두 (구별 6개월 중앙 10건 · 최대 31건, 2022 ~ 2026 실측) — 화면은 접어서 건수만 먼저 보여 준다
@@ -263,11 +325,12 @@ def region_flow(gu: str, weeks: int = Query(13, ge=1, le=60)):
                   FROM serving.policy_event
                   WHERE coalesce(announce_date, effective_date) <= %(d)s
                     AND (coalesce(announce_date, effective_date) > %(d)s::date - interval '6 months' OR effective_date > %(d)s)
+                    AND (%(area)s = 'seoul' OR target_scope IS DISTINCT FROM '서울전역')
                     AND (target_gu IS NULL OR target_gu = '전체' OR %(gu)s = ANY(string_to_array(target_gu, ';')))
                   ORDER BY coalesce(announce_date, effective_date) DESC""",
-        {"d": cur["base_date"], "gu": gu},
+        {"d": cur["base_date"], "gu": gu, "area": area},
     )
-    return {**cur, "gu": gu, "weeks": rows, "policy_events": events}
+    return {**cur, "area": area, "gu": gu, "weeks": rows, "policy_events": events}
 
 
 def _bar(r: float, lo: float, hi: float) -> dict:
@@ -287,7 +350,7 @@ class JudgmentIn(BaseModel):
 
 @app.post("/api/judgments")
 def judge(body: JudgmentIn):
-    cur, _ = current_of(body.complex_id)
+    cur, cx = current_of(body.complex_id)
     g = _areas(cur, body.complex_id).get(_key(body.area))
     exact = g["area_exact"] if g else _area(body.area)
     row = q(
@@ -328,6 +391,7 @@ def judge(body: JudgmentIn):
             "last_contract_date": cur["base_date"] - timedelta(days=int(row["last_days"])),
             # index_change = 모델 입력 log(지수 비율) → %. 오피스텔은 지수로 보정하지 않아 없다 (화면은 그 줄을 뺀다)
             "index_change_pct": None if row["index_change"] is None else math.expm1(row["index_change"]) * 100,
+            "index_region": cx["index_region"],  # 자기 지수가 없어 대신 쓴 시도 이름 (없으면 자기 시군구)
             "adjusted_price": row["last_price_adjusted"],
             "model_adjust_pct": (row["fair_price"] / row["last_price_adjusted"] - 1) * 100,
         }
@@ -377,31 +441,40 @@ def _published(cur: dict) -> str:
     return str(q("SELECT published_at FROM serving.model_version WHERE version = %s", (cur["version"],), one=True)["published_at"].timestamp())
 
 
-def _map_body(kind: str, cur: dict, published: str) -> tuple[bytes, bytes]:
-    """(그대로, gzip). 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (부하 시험 2026-12-15). 유형마다 하나씩 담아 둔다"""
-    key = (cur["version"], cur["base_date"], published)
+def _keep(key: tuple, body: dict) -> tuple[bytes, bytes]:
+    for old in [k for k in _map_cache if (k[0], k[3]) == (key[0], key[3])]:
+        del _map_cache[old]  # 같은 판 · 같은 지역의 옛 값만 지운다 (판 이름에 유형이 들어 있다)
+    raw = json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    _map_cache[key] = raw, gzip.compress(raw)
+    return _map_cache[key]
+
+
+def _map_body(kind: str, area: str, cur: dict, published: str) -> tuple[bytes, bytes]:
+    """(그대로, gzip). 판마다 한 번만 만들고 압축한다 — 요청마다 하면 135ms (부하 시험 2026-12-15). 유형 · 지역마다 하나씩 담아 둔다"""
+    key = (cur["version"], cur["base_date"], published, area)  # 경기와 인천은 판 이름이 같다 → 지역을 꼭 넣는다
     if key in _map_cache:
         return _map_cache[key]
     rows = q(
         """SELECT c.complex_id, c.name, c.gu, c.dong, c.dong_code, c.lat, c.lon, c.households, c.built_year, a.area_exact, a.total, a.judgeable
            FROM serving.area_version a JOIN serving.complex c USING (complex_id)
-           WHERE a.version = %s AND a.base_date = %s AND a.is_default ORDER BY c.complex_id""",
-        key[:2],
+           WHERE a.version = %s AND a.base_date = %s AND a.is_default AND left(c.complex_id, 2) = %s ORDER BY c.complex_id""",
+        (*key[:2], PREFIX[area]),
     )
     out, by_gu, by_dong = [], {}, {}
     for r in rows:
-        area = float(r["area_exact"])
-        value = _per_pyeong(r["total"], area)
+        m2 = float(r["area_exact"])
+        value = _per_pyeong(r["total"], m2)
         pos = [round(r["lat"], 6), round(r["lon"], 6)]
-        out.append([r["complex_id"], r["name"], r["gu"], r["dong"], *pos, r["households"], r["built_year"], area, r["total"], value, r["judgeable"]])
+        out.append([r["complex_id"], r["name"], r["gu"], r["dong"], *pos, r["households"], r["built_year"], m2, r["total"], value, r["judgeable"]])
         by_gu.setdefault(r["gu"], []).append(value)  # 비교하기 어려운 단지도 넣는다 (예상 거래가는 있다, 설계 5-1)
         if r["dong_code"]:
-            by_dong.setdefault((r["dong_code"], r["gu"], r["dong"]), []).append(value)
+            by_dong.setdefault((r["dong_code"], r["gu"], _town(r["dong"])), []).append(value)
     flow = {
         f["gu"]: f["sale_4w_pct"]
         for f in q(
-            """SELECT DISTINCT ON (gu) gu, sale_4w_pct FROM serving.region_flow_weekly WHERE published <= %s ORDER BY gu, week DESC""",
-            (cur["base_date"],),
+            """SELECT DISTINCT ON (gu) gu, sale_4w_pct FROM serving.region_flow_weekly WHERE area = %s AND published <= %s
+               ORDER BY gu, week DESC""",
+            (area, cur["base_date"]),
         )
     }
     gu = [{"gu": g, "value": _median(v), "n": len(v), "sale_4w_pct": flow.get(g)} for g, v in sorted(by_gu.items())]
@@ -409,46 +482,81 @@ def _map_body(kind: str, cur: dict, published: str) -> tuple[bytes, bytes]:
     body = {
         **cur,
         "kind": kind,
+        "area": area,
         "breaks": {"gu": _breaks([x["value"] for x in gu]), "dong": _breaks([x["value"] for x in dong]), "complex": _breaks([o[10] for o in out])},
         "gu": gu,
         "dong": dong,
         "complexes": out,
     }
-    for old in [k for k in _map_cache if k[0] == cur["version"]]:
-        del _map_cache[old]  # 같은 판의 옛 값만 지운다 (판 이름에 유형이 들어 있다)
-    raw = json.dumps(jsonable_encoder(body), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
-    _map_cache[key] = raw, gzip.compress(raw)
-    return _map_cache[key]
+    return _keep(key, body)
+
+
+def _summary_body(kind: str, editions: dict[str, tuple[dict, str]]) -> tuple[bytes, bytes]:
+    """지역 · 시 · 시군구의 3.3㎡당 가운데 값. 고르지 않은 지역의 말풍선에 쓴다 (각 지도의 시군구 값과 같은 열 · 같은 계산)."""
+    state = tuple((a, cur["version"], cur["base_date"], published) for a, (cur, published) in editions.items())
+    key = (f"summary-{kind}", state, "", "")
+    if key in _map_cache:
+        return _map_cache[key]
+    body = {"kind": kind, "areas": [], "cities": [], "gu": []}
+    for area, (cur, _) in editions.items():
+        rows = q(
+            """SELECT c.gu, a.area_exact, a.total FROM serving.area_version a JOIN serving.complex c USING (complex_id)
+               WHERE a.version = %s AND a.base_date = %s AND a.is_default AND left(c.complex_id, 2) = %s""",
+            (cur["version"], cur["base_date"], PREFIX[area]),
+        )
+        by_gu, by_city = {}, {}
+        for r in rows:
+            value = _per_pyeong(r["total"], float(r["area_exact"]))
+            by_gu.setdefault(r["gu"], []).append(value)
+            if " " in r["gu"]:
+                by_city.setdefault(r["gu"].split()[0], []).append(value)
+        every = [v for vs in by_gu.values() for v in vs]
+        body["areas"].append({"area": area, "value": _median(every), "n": len(every), "base_date": cur["base_date"]})
+        body["cities"] += [{"area": area, "city": c, "value": _median(v), "n": len(v)} for c, v in sorted(by_city.items())]
+        body["gu"] += [{"area": area, "gu": g, "value": _median(v), "n": len(v)} for g, v in sorted(by_gu.items())]
+    return _keep(key, body)
 
 
 @app.get("/api/map")
-def map_data(kind: str = "apartment", if_none_match: str | None = Header(None), accept_encoding: str = Header("")):
-    cur = current(kind)
+def map_data(kind: str = "apartment", area: str = "seoul", if_none_match: str | None = Header(None), accept_encoding: str = Header("")):
+    cur = current(kind, area)
     published = _published(cur)
-    tag = f'"{kind}-{cur["version"]}-{cur["base_date"]}-{published}"'
+    tag = f'"{kind}-{area}-{cur["version"]}-{cur["base_date"]}-{published}"'
     if if_none_match == tag:
         return Response(status_code=304, headers={"ETag": tag})
     with _map_lock:  # 막 뜬 직후 함께 온 요청이 저마다 만들지 않게
-        raw, zipped = _map_body(kind, cur, published)
-    headers = {"ETag": tag}
+        raw, zipped = _map_body(kind, area, cur, published)
+    return _send(raw, zipped, accept_encoding, {"ETag": tag})
+
+
+@app.get("/api/map/summary")
+def map_summary(kind: str = "apartment", accept_encoding: str = Header("")):
+    """공개된 지역만 나온다 — 화면의 지역 단추도 이 목록을 따른다."""
+    editions = {a: (cur, _published(cur)) for a in AREAS if (cur := _published_or_none(kind, a))}
+    with _map_lock:
+        raw, zipped = _summary_body(kind, editions)
+    return _send(raw, zipped, accept_encoding, {})
+
+
+def _send(raw: bytes, zipped: bytes, accept_encoding: str, headers: dict) -> Response:
     if "gzip" in accept_encoding.lower():
         raw, headers = zipped, headers | {"Content-Encoding": "gzip", "Vary": "Accept-Encoding"}
     return Response(raw, media_type="application/json", headers=headers)
 
 
 @app.get("/api/schools/{name}/complexes")
-def school_complexes(name: str):
+def school_complexes(name: str, area: str = "seoul"):
     """이 학교가 배정 학교인 단지 (학구도, 공동통학구역이면 두 학교 모두에). 단지 값은 /api/map에서 찾는다."""
-    cur = current()
-    school = q("SELECT name, lat, lon FROM serving.school WHERE name = %s", (name,), one=True)
+    cur = current("apartment", area)
+    school = q("SELECT name, lat, lon, area FROM serving.school WHERE area = %s AND name = %s", (area, name), one=True)
     if school is None:
         raise HTTPException(404, "학교를 찾을 수 없습니다")
     rows = q(
         """SELECT c.complex_id, c.school_zone_date FROM serving.complex c
-           WHERE %(n)s = ANY(string_to_array(c.assigned_school, ' · '))
+           WHERE %(n)s = ANY(string_to_array(c.assigned_school, ' · ')) AND left(c.complex_id, 2) = %(p)s
              AND EXISTS (SELECT 1 FROM serving.area_version a WHERE a.version = %(v)s AND a.base_date = %(d)s AND a.complex_id = c.complex_id)
            ORDER BY c.complex_id""",
-        {"n": name, "v": cur["version"], "d": cur["base_date"]},
+        {"n": name, "p": PREFIX[area], "v": cur["version"], "d": cur["base_date"]},
     )
     zone = max((r["school_zone_date"] for r in rows if r["school_zone_date"]), default=None)
     return {**cur, "school": school, "zone_date": zone, "complex_ids": [r["complex_id"] for r in rows]}

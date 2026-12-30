@@ -11,7 +11,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .analysis import Analysis, Unavailable
+from .analysis import Analysis, Unavailable, region
 
 UNKNOWN = ["대규모 점포까지 거리", "학원 수", "유치원", "어린이집", "소아과"]  # 1차는 서빙 표에 없음 (ai-design 4-3)
 # "신혼부부에게 어때요?"의 기준. 가깝다 = 화면 태그와 같은 값(apt-core tags). 멀다고 단점으로 말하지는 않는다
@@ -38,6 +38,7 @@ class Evidence:
     base_date: str
     floor: int
     pyeong: int = 0
+    area: str = "seoul"
 
 
 def won(manwon: float) -> str:
@@ -107,7 +108,7 @@ def compare_sentence(a: Analysis, prof: dict, fair: dict) -> str:
 
 def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int | None) -> dict:
     """왜 이 가격이에요? AI는 계산 순서 · 가격대 안팎을 틀려서(ai-design 9-4) 서버가 쓴다."""
-    prof, fair = a.profile(cid), a.fair_price(cid, area)
+    prof, fair = a.apartment(cid), a.fair_price(cid, area)
     row = _pick_floor(fair, floor)
     meta = {"cached": False, "version": fair["version"], "base_date": str(fair["base_date"])}
     if not row["judgeable"]:  # 참고용: 이유 문장만, 가격 숫자 없음 (ai-design 4-2)
@@ -122,13 +123,15 @@ def why_price(a: Analysis, cid: str, area: float, floor: int | None, asking: int
     ]
     # 설명 4단계 (v4-design 6-3): 분석 API judge와 같은 식. 그 구 주간 지수가 없으면 단계를 만들 수 없다
     if row.get("last_price") is not None and row.get("last_price_adjusted") is not None:
-        gu, index = prof["complex"]["gu"], math.expm1(row["index_change"]) * 100
+        cx = prof["complex"]
+        gu, index = cx.get("index_region") or cx["gu"], math.expm1(row["index_change"]) * 100
         d = date.fromisoformat(str(fair["base_date"])) - timedelta(days=int(row["last_days"]))
         moved, adjusted = change_text(gu, index, (row["fair_price"] / row["last_price_adjusted"] - 1) * 100)
         # "기준으로 삼은": 신고 기한(30일)이 지난 마지막 거래. 더 최근 거래는 아래 "최근 거래를 반영해"에 들어간다 (보정 B)
         text = f"기준으로 삼은 거래는 {d.year}년 {d.month}월 {d.day}일 {int(row['last_floor'])}층, {won(row['last_price'])}입니다. "
         text += f"{moved}. {adjusted}. 그래서 예상 거래가는 {price}입니다."
-        chips.append({"label": "구 집값 변화", "value": f"{_r1(index)}%", "target": "flow"})
+        label = "구 집값 변화" if region(cx) == "seoul" else "지역 집값 변화"
+        chips.append({"label": label, "value": f"{_r1(index)}%", "target": "flow"})
     else:
         text = f"예상 거래가는 {price}입니다. 계산 과정을 나눠 보여 드릴 자료가 없습니다."
     text += f" 비슷한 집 10건 중 8건은 {won(row['range_low'])}에서 {won(row['range_high'])} 사이에 거래됐습니다."
@@ -157,16 +160,25 @@ def space_sentence(area: int) -> str:
     return f"{head}{last}에게 필요한 최소 면적({limit}㎡)을 넘습니다"
 
 
+def _facts_as_tags(c: dict, base_date) -> list[str]:
+    """규칙 태그가 없는 경기 · 인천: 준공연도와 재건축 단계만으로 말할 수 있는 것. 연수는 apt-core tags와 같다.
+    재건축 연한은 시도 조례가 20 ~ 30년에서 정하므로(도시정비법 시행령 2조) 어느 시도든 지난 30년만 쓴다."""
+    age = int(str(base_date)[:4]) - c["built_year"] if c.get("built_year") else None
+    kind = "" if age is None else "신축" if age <= 5 else "준신축" if age <= 10 else "재건축 연한 도달" if age >= 30 else ""
+    return [kind, "재건축 추진 중" if c.get("rebuild_stage") else ""]
+
+
 def newlywed(a: Analysis, cid: str, area: float, floor: int | None) -> Evidence:
     """맞는 점 · 확인할 점은 서버가 규칙으로 나누고 AI는 글만 쓴다 (ai-design 4-3). 멀다고 단점이라 하지 않고 거리만 준다."""
-    prof, fair = a.profile(cid), a.fair_price(cid, area)
+    prof, fair = a.apartment(cid), a.fair_price(cid, area)
     row = _pick_floor(fair, floor)
     c = prof["complex"]
-    tags = [t.strip() for t in (c.get("tags") or "").split("·")]
+    tags = [t.strip() for t in (c.get("tags") or "").split("·")] if c.get("tags") else _facts_as_tags(c, fair["base_date"])
     good, check, distance, unknown = [], [], [], []
+    school = c.get("assigned_school")
     for name, m, limit, missing in (
         ("역 출입구", c.get("station_exit_m"), STATION_NEAR_M, "역 출입구까지 거리"),
-        (f"아이가 생기면 배정되는 {c.get('assigned_school')}", c.get("assigned_school_m"), SCHOOL_NEAR_M, "배정 초등학교"),
+        (f"아이가 생기면 배정되는 {school}", c.get("assigned_school_m"), SCHOOL_NEAR_M, f"배정되는 {school}까지 거리" if school else "배정 초등학교"),
     ):
         if m is None:
             unknown.append(missing)
@@ -178,6 +190,10 @@ def newlywed(a: Analysis, cid: str, area: float, floor: int | None) -> Evidence:
     for tag in ("신축", "준신축"):
         if tag in tags and year:
             good.append(f"{year}년에 지은 {tag} 단지입니다")
+    stage = c.get("rebuild_stage")
+    if stage in ("이주", "착공"):  # 비웠거나 헐고 있는 집: 집 안 상태를 보라는 말이 맞지 않는다
+        check.append(f"재건축 {stage} 단계인 단지라 지금 들어가 살 수 있는지부터 확인하는 것이 좋습니다")
+        tags = []
     if "재건축 연한 도달" in tags and year:
         check.append(f"{year}년에 지어 재건축 연한이 된 단지라 집 안 상태를 직접 확인하는 것이 좋습니다")
     if "재건축 추진 중" in tags:
@@ -198,7 +214,7 @@ def newlywed(a: Analysis, cid: str, area: float, floor: int | None) -> Evidence:
         {"label": "배정 초등학교", "value": c.get("assigned_school") or "자료 없음", "target": "school"},
         {"label": "평형", "value": f"전용 {fair['area_m2']}㎡", "target": "fair"},
     ]
-    meta = dict(version=fair["version"], base_date=str(fair["base_date"]), floor=row["floor"], pyeong=fair["area_m2"])
+    meta = dict(version=fair["version"], base_date=str(fair["base_date"]), floor=row["floor"], pyeong=fair["area_m2"], area=region(c))
     return Evidence("newlywed", facts, chips, **meta)
 
 

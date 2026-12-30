@@ -1,4 +1,4 @@
-"""경기 · 인천 80% 범위의 두 규칙 (노트북 capital/10): 거래가 적은 칸은 넓은 칸으로, 유독 갈리는 단지는 넓게."""
+"""경기 · 인천 80% 범위의 두 규칙 (노트북 capital_apartment/10): 거래가 적은 칸은 넓은 칸으로, 유독 갈리는 단지는 넓게."""
 
 import numpy as np
 import pandas as pd

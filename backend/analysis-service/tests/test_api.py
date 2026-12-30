@@ -94,7 +94,8 @@ def test_judgment_boundaries_follow_grade_rule(client):
         assert (r["fair_price"], r["range_low"], r["range_high"]) == (row["fair"], row["low"], row["high"])  # 표 숫자 그대로
     e = _judge(client, row, f)["explain"]
     # 설명 단계 6-3: ② = ① × (1 + 구 지수 변화), ③ = 적정가 ÷ ② − 1 — 화면이 보여 줄 값이 모두 있고 서로 맞는다
-    assert set(e) == {"last_price", "last_floor", "last_contract_date", "index_change_pct", "adjusted_price", "model_adjust_pct"}
+    assert set(e) == {"last_price", "last_floor", "last_contract_date", "index_change_pct", "index_region", "adjusted_price", "model_adjust_pct"}
+    assert e["index_region"] is None  # 서울은 모두 자기 구 지수를 쓴다
     assert math.isclose(e["adjusted_price"], e["last_price"] * (1 + e["index_change_pct"] / 100), rel_tol=1e-9)
     assert math.isclose(e["model_adjust_pct"], (f / e["adjusted_price"] - 1) * 100, rel_tol=1e-9)
 
@@ -445,9 +446,9 @@ def test_map_etag_304(client, mapdata):
 
 def test_search_returns_regions_and_schools(client):
     body = client.get("/api/complexes?q=송파").json()
-    assert {"gu": "송파구", "dong": None} in body["regions"] and "items" in body
+    assert {"area": "seoul", "gu": "송파구", "dong": None, "city": False} in body["regions"] and "items" in body
     with psycopg.connect(DB) as conn:
-        name = conn.execute("SELECT name FROM serving.school ORDER BY name LIMIT 1").fetchone()[0]
+        name = conn.execute("SELECT name FROM serving.school WHERE area = 'seoul' ORDER BY name LIMIT 1").fetchone()[0]
     hits = client.get(f"/api/complexes?q={name[:4]}").json()["schools"]
     assert any(h["name"] == name for h in hits) and len(hits) <= 5
 

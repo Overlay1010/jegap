@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import evidence
-from .analysis import Analysis, Unavailable
+from .analysis import Analysis, Unavailable, region
 from .config import PROMPTS, Config, prompt_text
 from .guard import SITE, allowed_numbers, banned_words, unmatched_numbers
 
@@ -33,6 +33,7 @@ MARKUP = re.compile(r"```|^\s*[#|]|</?\w+>", re.MULTILINE)
 INNER = re.compile(r"도구[가를는]|^사용자가")  # 내부 말
 # 주민등록번호 · 이메일 · 전화번호 모양. 이름 · 주소는 모양으로 알 수 없어 입력칸 안내에서 쓰지 말라고 한다
 PERSONAL = re.compile(r"(?<!\d)\d{6}[- ]?[1-8]\d{6}(?!\d)|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|(?<!\d)0\d{1,2}[-. ]?\d{3,4}[-. ]?\d{4}(?!\d)", re.ASCII)
+AREA_NAME = {"seoul": "서울", "gyeonggi": "경기", "incheon": "인천"}
 FLOOR = {"type": "integer", "description": "층. 사용자가 다른 층을 말했을 때만 넣는다. 없으면 지금 보고 있는 층"}
 
 
@@ -90,6 +91,7 @@ class Context:
     facts: str
     version: str
     base_date: str
+    region: str = "seoul"
 
 
 def _near(c: dict) -> list[str]:
@@ -104,7 +106,7 @@ def _about(c: dict) -> list[str]:
 
 
 def context(a: Analysis, cid: str, area: float, floor: int | None) -> Context:
-    prof, fair = a.profile(cid), a.fair_price(cid, area)
+    prof, fair = a.apartment(cid), a.fair_price(cid, area)
     c = prof["complex"]
     if floor is not None:
         evidence._pick_floor(fair, floor)  # 없는 층이면 Unavailable
@@ -118,7 +120,7 @@ def context(a: Analysis, cid: str, area: float, floor: int | None) -> Context:
         f"자료 기준일: {fair['base_date']}",
         "이 화면에서 볼 수 있는 것: 같은 평형의 최근 거래 목록, 매물 가격 비교, 직장까지 대중교통 시간",
     ]
-    return Context(cid, area, floor, c["gu"], "\n".join(x for x in lines if x), fair["version"], str(fair["base_date"]))
+    return Context(cid, area, floor, c["gu"], "\n".join(x for x in lines if x), fair["version"], str(fair["base_date"]), region(c))
 
 
 def _int(inp: dict, key: str, lo: int, hi: int) -> int | None:
@@ -135,12 +137,16 @@ def _moved(pct: float | None) -> str:
     return f"{abs(p)}% {'올랐' if p > 0 else '내려갔'}습니다" if p else "거의 변하지 않았습니다"
 
 
-def _flow(a: Analysis, gu: str) -> str:
-    d = a.flow(gu)
-    w = d["weeks"][0]
-    out = [f"{gu} 매매가는 최근 4주 동안 {_moved(w['sale_4w_pct'])} (서울 25개 구 중 {w['rank_4w']}위, {w['published']} 공표)."]
-    if w["jeonse_4w_pct"] is not None:
-        out.append(f"{gu} 전셋값은 최근 4주 동안 {_moved(w['jeonse_4w_pct'])}.")
+def _flow(a: Analysis, gu: str, area: str) -> str:
+    d = a.flow(gu, area)
+    out = []
+    for w in d["weeks"][:1]:
+        among = "서울 25개 구" if area == "seoul" else f"{AREA_NAME[area]} {w['rank_of']}곳"
+        out.append(f"{gu} 매매가는 최근 4주 동안 {_moved(w['sale_4w_pct'])} ({among} 중 {w['rank_4w']}위, {w['published']} 공표).")
+        if w["jeonse_4w_pct"] is not None:
+            out.append(f"{gu} 전셋값은 최근 4주 동안 {_moved(w['jeonse_4w_pct'])}.")
+    if not out:  # 강화 · 연천 · 가평 · 양평군
+        out.append(f"{gu}만 따로 낸 주간 집값 자료는 없습니다.")
     out.append("최근 6개월 정책 발표입니다. 이 단지가 지금 규제지역이나 토지거래허가구역인지는 이 자료로 알 수 없습니다.")
     for e in d["policy_events"]:
         when = ", ".join(f"{e[k]} {t}" for k, t in (("announce_date", "발표"), ("effective_date", "시행")) if e[k])
@@ -196,7 +202,7 @@ def run_tool(a: Analysis, ctx: Context, name: str, inp: dict) -> str:
     if name == "recent_trades":
         return _trades(a, ctx.cid, ctx.area)
     if name == "region_flow":
-        return _flow(a, ctx.gu)
+        return _flow(a, ctx.gu, ctx.region)
     if name == "similar_complexes":
         return _similar(a, ctx.cid, ctx.area)
     raise KeyError(name)

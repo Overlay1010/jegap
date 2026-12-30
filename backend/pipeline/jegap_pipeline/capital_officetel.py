@@ -12,13 +12,14 @@ from datetime import date
 
 import pandas as pd
 from apt_core import capital_officetel as co
+from apt_core import officetel as of
 
 from jegap_pipeline import officetel
 from jegap_pipeline.collect import WORK, capital_weekly
 
 
 def building_rows(b: pd.DataFrame, trades: pd.DataFrame) -> pd.DataFrame:
-    """시군구 이름은 경기 · 인천 아파트와 같이 시도를 뺀다 (경기도 수원시 장안구 → 수원시 장안구). 비슷한 건물은 화면을 넓힐 때 채운다."""
+    """시군구 이름은 경기 · 인천 아파트와 같이 시도를 뺀다 (경기도 수원시 장안구 → 수원시 장안구)."""
     return officetel.building_rows(b.assign(구=b["구"].str.split(n=1).str[1]), trades)
 
 
@@ -39,8 +40,7 @@ def main() -> None:
         return
     collected = date.fromisoformat(json.loads((snap / "manifest.json").read_text(encoding="utf-8"))["steps"]["capital_offi_trade"]["finished"][:10])
     trades = officetel.trade_rows(co.deals(pd.read_parquet(merged / "offi_trade.parquet")), collected)
-    similar = pd.DataFrame(columns=["complex_id", "scope", "rank", "similar_id", "distance"])
-    officetel.publish(day, "capital_officetel", building_rows(b, src["trades"]), similar, fair, trades, n, collected, a.force, log)
+    officetel.publish(day, "capital_officetel", building_rows(b, src["trades"]), of.neighbors(b), fair, trades, n, collected, a.force, log)
 
 
 if __name__ == "__main__":

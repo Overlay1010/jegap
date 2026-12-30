@@ -236,3 +236,10 @@ def test_why_price_names_the_floor_when_none_was_chosen():
     mid = floors[len(floors) // 2]["floor"]
     assert why_price(a, HELIO, 85, None, None)["text"].startswith(f"층을 고르지 않으셔서 {mid}층을 기준으로 말씀드릴게요. ")
     assert "고르지 않으셔서" not in why_price(a, HELIO, 85, 18, None)["text"]
+
+
+def test_index_region_is_named_in_the_explanation():
+    a = _a(Fake(complex_={"gu": "양평군", "area": "gyeonggi", "index_region": "경기"}))
+    r = why_price(a, HELIO, 85, 18, None)
+    assert "그 뒤 경기 집값은" in r["text"] and "양평군 집값" not in r["text"]
+    assert "지역 집값 변화" in [c["label"] for c in r["chips"]]  # 시 · 군도 있어 '구'라고 하지 않는다

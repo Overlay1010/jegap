@@ -2,7 +2,7 @@
 // 용어 (2026-12-04 사용자 결정): 개발 용어를 화면에 쓰지 않는다 — 적정가 → 예상 거래가, 80% 범위 → 예상 가격대, 판정 → 비교, 참고용 → 비교하기 어려움. 목록은 docs/glossary.md
 
 import { area } from './format.ts'
-import type { HouseType } from './route.ts'
+import type { Area, HouseType } from './route.ts'
 
 // '2026-12-04' → '2026년 12월 4일', '2026-10' → '2026년 10월'
 export const korDate = (d: string) => {
@@ -19,15 +19,16 @@ export const JUDGMENT: Record<string, { label: string; sub: string }> = {
   reference: { label: '비교하기 어려워요', sub: '' },
 }
 
+const AREAS: Record<Area, string> = { seoul: '서울', gyeonggi: '경기', incheon: '인천' }
+const guWord = (a: Area) => (a === 'seoul' ? '구' : '시 · 군 · 구')   // 경기는 시 · 군, 인천은 군이 함께 있다
+
 export const T = {
-  service: 'JeGap 제값',
-  scope: '서울 아파트 · 오피스텔만 · 실거래로 계산한 예상 거래가 (감정평가 아님)',
-  searchLabel: '단지명 또는 주소',
-  searchPlaceholder: '예: 은마, 잠실동 19',
-  searchEmpty: '검색 결과가 없습니다. 지금은 서울 아파트 · 오피스텔만 찾을 수 있어요',
+  areas: AREAS,
+  areaToggle: '지역',
   loading: '불러오는 중…',
   error: '불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요',
   retry: '다시 시도',
+  rebuild: '재건축',
   back: '← 검색',
   backToComplex: '← 단지로',
   households: '세대',
@@ -44,7 +45,7 @@ export const T = {
   similarTitle: '비교해 볼 만한 단지',
   similarNote: '입지 · 주택 · 교육 조건이 비슷한 단지입니다. 예상 거래가 계산에는 쓰지 않습니다',
   similarTitleO: '비교해 볼 만한 건물',
-  similarNoteO: '같은 구에서 역 · 업무지구 거리와 면적 · 연식 · 실 수가 비슷한 건물입니다. 예상 거래가 계산에는 쓰지 않습니다',
+  similarNoteO: (a: Area) => `같은 ${a === 'seoul' ? '구' : '시군구'}에서 역 · 업무지구 거리와 면적 · 연식 · 실 수가 비슷한 건물입니다. 예상 거래가 계산에는 쓰지 않습니다`,
   similarSameGu: '같은 구',
   similarSeoul: '서울 전체',
   area: '전용면적',
@@ -70,13 +71,13 @@ export const T = {
   notInModel: '아직 계산에 안 들어간 최근 거래',
   direct: '직거래',
   flowTitle: (gu: string) => `${gu} 최근 4주 집값 변화`,
-  flowRank: (r: number) => `서울 25개 구 중 ${r}위`,
-  flowTop: '최근 많이 오른 구',
+  flowRank: (r: number, n: number | undefined, a: Area) => (a === 'seoul' ? `서울 25개 구 중 ${r}위` : `${AREAS[a]}${n ? ` ${n}곳` : ''} 중 ${r}위`),
+  flowTop: (a: Area) => `최근 많이 오른 ${a === 'seoul' ? '구' : '곳'}`,
   sale4w: '매매가',
   jeonse4w: '전셋값',
   supplyDemand: (region: string, v: number | null) => `${region} 매매수급지수 ${v == null ? '-' : v.toFixed(1)} (100보다 크면 사려는 사람이 더 많음)`,
   policyTitle: '최근 6개월 정책 · 시행 예정',
-  policyNone: '최근 6개월 이 구에 해당하는 정책 발표가 없습니다',
+  policyNone: '최근 6개월 이 지역에 해당하는 정책 발표가 없습니다',
   policyToggle: (n: number, open: boolean) => (open ? '접기' : `${n}건 보기`),
   judgeButton: '매물 가격 비교하기',
   judgeTitle: '이 가격, 어느 정도예요?',
@@ -102,28 +103,29 @@ export const T = {
   tradesPending: '최근 한 달 거래는 아직 신고 중이라 빠져 있을 수 있어요 (신고 기한 30일)',
   // ---- 지도 화면 (docs/web-design.md, 2026-12-06) ----
   brand: '제값',
-  topScope: (base: string, kind: HouseType = 'apartment') => `서울 ${kind === 'officetel' ? '오피스텔' : '아파트'} · ${korDate(base)} 기준`,
+  topScope: (base: string, kind: HouseType = 'apartment', a: Area = 'seoul') => `${AREAS[a]} ${kind === 'officetel' ? '오피스텔' : '아파트'} · ${korDate(base)} 기준`,
   themeLight: '밝게',
   themeDark: '어둡게',
   themeToggle: '화면 밝기 바꾸기',
   homeTitle: '보고 있는 집 가격, 실거래 기준으로 어디쯤일까요?',
   homeSearch: '아파트 · 오피스텔, 지역 또는 학교 이름으로 검색',
   homeExamples: '예시',
-  examples: ['헬리오시티', '송파구', '잠실초등학교'],
-  hotGu: '최근 4주 많이 오른 구',
-  groupComplex: '아파트',
+  examples: { seoul: ['헬리오시티', '송파구', '잠실초등학교'], gyeonggi: ['분당구', '동탄구', '과천시'], incheon: ['연수구', '송도동', '부평구'] } as Record<Area, string[]>,   // 결과가 있는 말만
+  hotGu: (a: Area) => `최근 4주 많이 오른 ${a === 'seoul' ? '구' : '곳'}`,
   groupRegion: '지역',
   groupSchool: '초등학교',
-  searchNone: '찾는 이름이 없어요. 지금은 서울 아파트 · 오피스텔 · 구 · 동 · 초등학교만 찾을 수 있어요',
+  searchNone: (areas: Area[]) => `찾는 이름이 없어요. 지금은 ${areas.map((a) => AREAS[a]).join(' · ')}의 아파트 · 오피스텔 · 지역 · 초등학교만 찾을 수 있어요`,
   mapAttribution: '배경지도 · 경계: 국토교통부 (브이월드)',
   mapFallback: '배경지도를 불러오지 못해 경계만 보여 드려요',
   pinHard: '비교 어려움',
   legend: { gu: '구별 3.3㎡(평)당 예상 거래가', dong: '동별 3.3㎡(평)당 예상 거래가', complex: '단지 3.3㎡(평)당 예상 거래가' },
+  legendGu: (a: Area) => `${guWord(a)}별 3.3㎡(평)당 예상 거래가`,
+  legendArea: (a: Area) => `색 기준: ${AREAS[a]}`,
   // 평은 법정단위(㎡)와 함께만 쓴다 — 계량법 제6조 ③, 시행규칙 제2조
   pinUnit: '3.3㎡(평)당',
   pinCount: (n: number) => `${n.toLocaleString('ko-KR')}곳`,   // 구 · 동 말풍선: 몇 곳의 가운데 값인지 (사용자 2026-12-06)
-  legendMedian: '구 · 동 값 = 그 지역 아파트들의 가운데 값, ○곳 = 계산한 아파트 수',
-  legendMedianO: '구 · 동 값 = 그 지역 오피스텔 건물들의 가운데 값, ○곳 = 계산한 건물 수',
+  legendMedian: '말풍선 값 = 그 지역 아파트들의 가운데 값, ○곳 = 계산한 아파트 수',
+  legendMedianO: '말풍선 값 = 그 지역 오피스텔 건물들의 가운데 값, ○곳 = 계산한 건물 수',
   legendBelow: (v: string) => `${v} 미만`,
   legendUpTo: (v: string) => `~${v}`,
   legendAbove: (v: string) => `${v} 이상`,
@@ -155,7 +157,7 @@ export const T = {
   aiAsk: '이 집에 대해 무엇이 궁금하세요?',
   qWhyHint: '예상 거래가가 어떻게 나왔는지',
   qNewlywedHint: '맞는 점과 계약 전에 확인할 점',
-  qCommuteHint: '대중교통으로 걸리는 시간',
+  qCommuteHint: '대중교통으로 걸리는 시간과 가는 길',
   judgeOpen: '가격 비교',
   sheetGrow: '창 크게 보기',
   sheetShrink: '창 작게 보기',
@@ -181,6 +183,14 @@ export const T = {
   voteDown: '도움이 안 됐어요',
   voteThanks: '의견 고마워요',
   commuteLine: (min: number, transfers: number, walk: number) => `대중교통 약 ${min}분 · 환승 ${transfers}번 · 걷기 약 ${walk}분`,
+  commuteSteps: '가는 길',
+  stepWalk: (min: number) => `걷기 ${min}분`,
+  stepRide: (mode: 'subway' | 'bus', line: string, min: number) => `${mode === 'bus' ? (line ? `${line}번 버스` : '버스') : line.replace(/^수도권 /, '') || '지하철'} ${min}분`,
+  // 정류장 이름은 없을 수 있다. 지하철역은 '역'을 붙이고(서울역은 그대로), 나가는 출구를 알면 적는다
+  stepStops: (mode: 'subway' | 'bus', from: string, to: string, stops: number | null, exit: string | null) => {
+    const name = (s: string) => (mode === 'subway' && !s.endsWith('역') ? `${s}역` : s)
+    return `${name(from)}에서 타서 ${name(to)}에서 내려요${stops ? ` (${stops}정거장)` : ''}${exit ? ` · ${exit}번 출구` : ''}`
+  },
   commuteNote: '가장 빠른 경로 하나 (ODsay) · 직장 위치는 저장하지 않아요',
   commuteNotFound: '장소를 찾지 못했어요. 다른 이름이나 주소로 다시 넣어 주세요',
   commuteLimit: '오늘 경로 검색 한도가 소진되었습니다',

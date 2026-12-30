@@ -64,6 +64,22 @@ class Commute:
                 raise Failed("카카오 응답 모양") from None  # 응답 모양이 다르면 500 대신 대체 화면 (리뷰 I1)
         raise NotFound
 
+    @staticmethod
+    def _step(s: dict) -> dict:
+        """경로 한 구간. 정류장 이름은 없을 수 있다."""
+        if s["trafficType"] == 3:
+            return {"mode": "walk", "minutes": s.get("sectionTime", 0)}
+        lane = (s.get("lane") or [{}])[0]
+        return {
+            "mode": "subway" if s["trafficType"] == 1 else "bus",
+            "minutes": s.get("sectionTime", 0),
+            "line": lane.get("name") or lane.get("busNo") or "",
+            "start": s.get("startName"),
+            "end": s.get("endName"),
+            "stops": s.get("stationCount"),
+            "exit": s.get("endExitNo"),
+        }
+
     def route(self, sx: float, sy: float, ex: float, ey: float) -> dict:
         j = self._get(ODSAY, params={"apiKey": self.odsay_key, "SX": sx, "SY": sy, "EX": ex, "EY": ey, "OPT": 0, "SearchPathType": 0})
         if err := j.get("error"):
@@ -73,13 +89,14 @@ class Commute:
             raise Failed(f"ODsay {e.get('code')}")
         try:
             p = min(j["result"]["path"], key=lambda q: q["info"]["totalTime"])  # 응답은 시간 순서가 아니다
-            rides = [s for s in p["subPath"] if s["trafficType"] in (1, 2)]
-            lines = [(s["lane"][0].get("name") or s["lane"][0].get("busNo") or "") for s in rides if s.get("lane")]
+            steps = [self._step(s) for s in p["subPath"] if s["trafficType"] in (1, 2, 3)]
+            rides = [s for s in steps if s["mode"] != "walk"]
             return {
                 "minutes": p["info"]["totalTime"],
                 "transfers": max(len(rides) - 1, 0),
-                "walk_minutes": sum(s.get("sectionTime", 0) for s in p["subPath"] if s["trafficType"] == 3),
-                "lines": [x for x in lines if x],
+                "walk_minutes": sum(s["minutes"] for s in steps if s["mode"] == "walk"),
+                "lines": [s["line"] for s in rides if s["line"]],
+                "steps": [s for s in steps if s["mode"] != "walk" or s["minutes"]],  # 같은 역에서 갈아타는 0분 걷기는 뺀다
             }
         except (KeyError, IndexError, TypeError, AttributeError, ValueError):
             raise Failed("ODsay 응답 모양") from None  # 리뷰 I1

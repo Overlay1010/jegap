@@ -1,4 +1,4 @@
-"""오피스텔 예상 거래가 (노트북 officetel/04 · 05 · 06, 설계 v4-design 1-6).
+"""오피스텔 예상 거래가 (노트북 seoul_officetel/04 · 05 · 06, 설계 v4-design 1-6).
 
 자료 읽기(read) → 입력 34개(features) → 모델(train) → 80% 범위(band), 비슷한 건물(neighbors) · 규칙 태그(tags).
 학습 행(기준일 = 계약일)과 서비스 행(기준일 = 판 날짜)이 같은 함수를 쓴다.
@@ -45,7 +45,7 @@ TRAIN_START = pd.Timestamp("2021-01-01")
 MARKET = 120  # 구 시세 = 그날 30 ~ 120일 전 거래의 가운데값
 SEGMENTS, ALPHA, WINDOW = ["직전", "흐름"], 0.08, 3  # 80% 범위: m-4 ~ m-2월 잔차의 8% · 92% (노트북 05)
 OOF_MONTHS = 17  # 판 하나에 필요한 달별 예측: 범위 창 3개월 + 그보다 395일 앞까지의 흐름 · 12달의 크기
-PULL_GU, PULL_DIRECT, BULK = 100, 30, 5  # 범위 크기를 1로 당기는 건수, 통째로 넘긴 거래 = 한 건물이 하루에 5건 이상 (노트북 capital/14)
+PULL_GU, PULL_DIRECT, BULK = 100, 30, 5  # 범위 크기를 1로 당기는 건수, 통째로 넘긴 거래 = 한 건물이 하루에 5건 이상 (노트북 capital_officetel/03)
 K = 5
 AXES = {"위치": ["역거리", "중심거리"], "건물": ["평균전용", "연식", "호수", "최고층", "전용률"]}  # 비슷한 건물의 조건 (노트북 06). 가격 · 좌표는 쓰지 않는다
 LOG_COLS = {"역거리", "중심거리", "평균전용", "호수", "최고층"}
@@ -358,7 +358,7 @@ def size(rows: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> np.ndarray:
 
 
 def scaled_band(rows: pd.DataFrame, feat: pd.DataFrame, seg: pd.DataFrame, oof: pd.DataFrame, month: pd.Period) -> pd.DataFrame:
-    """band에 크기를 곱한 80% 범위 (노트북 capital/14). 잔차도 그달의 크기로 나눈 뒤 분위수를 낸다. rows는 모두 화면에 있는 집."""
+    """band에 크기를 곱한 80% 범위 (노트북 capital_officetel/03). 잔차도 그달의 크기로 나눈 뒤 분위수를 낸다. rows는 모두 화면에 있는 집."""
     r = oof["r"].copy()
     for m in pd.period_range(month - (WINDOW + 1), month - 2, freq="M"):
         now = oof["월"].eq(m)

@@ -51,7 +51,7 @@ def test_stale_weekly_index_fails(v2_trade, trades_raw, weekly_index):
 
 
 def test_cheap_last_flags_only_while_the_odd_deal_is_the_last_one():
-    # 한솔마을 6단지 모양 (노트북 capital/10 · 11): 시세 11억에 5억 9,600만 원 거래 → 공개된 날부터 다음 거래가 공개되기 전까지만
+    # 한솔마을 6단지 모양 (노트북 capital_apartment/10 · 11): 시세 11억에 5억 9,600만 원 거래 → 공개된 날부터 다음 거래가 공개되기 전까지만
     days = pd.to_datetime(["2026-01-05", "2026-01-20", "2026-02-01", "2026-03-18", "2026-04-10"])
     deals = pd.DataFrame(
         {

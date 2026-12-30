@@ -1,4 +1,4 @@
-"""경기 · 인천 아파트의 모델 입력 201열 (노트북 capital/02 ~ 05 이식). 서울의 sources + merge에 해당한다.
+"""경기 · 인천 아파트의 모델 입력 201열 (노트북 capital_apartment/02 ~ 05 이식). 서울의 sources + merge에 해당한다.
 
 - read(folder, root) → build(raw, months) → features(rows, src, columns)
 - folder = 받은 경기 · 인천 자료 (backend collect.capital · capital_inputs가 쓰는 폴더 모양)
@@ -136,6 +136,12 @@ def weekly_index(raw: pd.DataFrame, areas: pd.DataFrame) -> pd.DataFrame:
             s = s.fillna(up * (s[both].iloc[0] / up[both].iloc[0] if both.any() else 1.0))
         out.append(pd.DataFrame({"자치구": gu, "주": s.index, "지수": s.to_numpy()}))
     return pd.concat(out, ignore_index=True)
+
+
+def index_region(raw: pd.DataFrame, areas: pd.DataFrame) -> dict[str, str]:
+    """자기 주간 지수가 없는 시군구 → 대신 쓴 시도 이름 (강화 · 연천 · 가평 · 양평군)."""
+    columns = raw["경로"].unique()
+    return {gu: sido for sido, gu in zip(areas["시도"], areas["시군구명"], strict=True) if len(_paths(columns, sido, gu)) == 1}
 
 
 def _leading(raw: dict, areas: pd.DataFrame, months: pd.PeriodIndex) -> pd.DataFrame:
@@ -281,6 +287,20 @@ def permit_table(z: pd.DataFrame, gus: list[str]) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["자치구", "designation", "start_date", "end_date", "start_announce_date", "end_announce_date", "뺀곳"])
 
 
+def zone_changes(every: pd.DataFrame, zones: pd.DataFrame) -> pd.DataFrame:
+    """지정 표(permit_table 모양) → 지정 · 해제 이벤트. zones = every 중 볼 기간의 줄. 같은 날 범위만 바뀐 곳은 새 지정도 해제도 아니다."""
+    new = []
+    for (kind, day), q in zones.groupby(["designation", "start_announce_date"]):
+        was = every[every["designation"].eq(kind) & every["end_announce_date"].eq(day)]["자치구"]
+        if more := sorted(set(q["자치구"]) - set(was)):
+            new.append((day, q["start_date"].min(), kind, "강화", ";".join(more)))
+    for (kind, day), q in zones.dropna(subset=["end_date"]).groupby(["designation", "end_announce_date"]):
+        again = every[every["designation"].eq(kind) & every["start_announce_date"].eq(day)]["자치구"]
+        if kind != "분양가상한제_일부동" and (gone := sorted(set(q["자치구"]) - set(again))):
+            new.append((day, q["end_date"].min() + pd.Timedelta(1, unit="D"), kind, "완화", ";".join(gone)))
+    return pd.DataFrame(new, columns=["announce_date", "effective_date", "policy_category", "direction", "target_gu"])
+
+
 def permit(z: pd.DataFrame, dongs: pd.DataFrame, gus: list[str], seoul_zones: pd.DataFrame, events: pd.DataFrame) -> dict:
     """policy가 읽는 표 셋: zones(지정 구간) · areas((시군구, 동) → 지정 표의 지역 이름, 동마다 다른 곳만) · events(전국 대책 + 이 지역의 지정 · 해제)."""
     every = permit_table(z, gus)
@@ -305,17 +325,7 @@ def permit(z: pd.DataFrame, dongs: pd.DataFrame, gus: list[str], seoul_zones: pd
         "전체" if s in ("전국", "수도권") else regulated(a if pd.notna(a) else e) if s == "규제지역" else np.nan
         for s, a, e in zip(events["target_scope"], events["announce_date"], events["effective_date"], strict=True)
     ]
-    # 지정 표에서 지정 · 해제 이벤트를 만든다. 같은 날 범위만 바뀐 곳은 새 지정도 해제도 아니다
-    new = []
-    for (kind, day), q in zones.groupby(["designation", "start_announce_date"]):
-        was = every[every["designation"].eq(kind) & every["end_announce_date"].eq(day)]["자치구"]
-        if more := sorted(set(q["자치구"]) - set(was)):
-            new.append((day, q["start_date"].min(), kind, "강화", ";".join(more)))
-    for (kind, day), q in zones.dropna(subset=["end_date"]).groupby(["designation", "end_announce_date"]):
-        again = every[every["designation"].eq(kind) & every["start_announce_date"].eq(day)]["자치구"]
-        if kind != "분양가상한제_일부동" and (gone := sorted(set(q["자치구"]) - set(again))):
-            new.append((day, q["end_date"].min() + pd.Timedelta(1, unit="D"), kind, "완화", ";".join(gone)))
-    n = pd.DataFrame(new, columns=["announce_date", "effective_date", "policy_category", "direction", "target_gu"])
+    n = zone_changes(every, zones)
     n = n.assign(
         event_id=[f"G{i:03d}" for i in range(len(n))],
         policy_group="지역지정",
@@ -355,7 +365,7 @@ def build(raw: dict, months: pd.PeriodIndex) -> dict:
 
     day = sale["계약일자"].dt
     s["last_trade_ref"] = last_trade.build_reference(sale.assign(해제여부="", 계약년도=day.year, 계약월=day.month, 계약일=day.day))
-    s["weekly_index"] = weekly_index(raw["weekly"], areas)
+    s["weekly_index"], s["index_region"] = weekly_index(raw["weekly"], areas), index_region(raw["weekly"], areas)
     s["market"] = pd.concat([market.compute(g, until=until) for _, g in sale.groupby("시도")], ignore_index=True)
     s["complex"] = t["complex"]
     s["price_lot"], s["price_band"], s["rebuild_zone"] = t["price_lot"], t["price_band"], t["rebuild_zone"]

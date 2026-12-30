@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { api, type FairPrice, type FloorRow, type Flow, type Judgment, type Profile, type Trades } from '../api.ts'
 import { JUDGMENT, T } from '../copy.ts'
 import { area as areaText, parseAsking, won } from '../format.ts'
-import { href, type HouseType } from '../route.ts'
+import { href, placed, type Area, type HouseType } from '../route.ts'
 import { Footer } from '../Footer.tsx'
 import { linkTo, Status, swap, useLoad } from '../load.tsx'
 import Sheet from '../Sheet.tsx'
@@ -15,13 +15,17 @@ import AiPanel from './AiPanel.tsx'
 // 7개 이상: 아파트 221곳 · 오피스텔 153곳 (2026-12 판). 옆으로 넘기는 줄은 불편해서 쓰지 않는다 (사용자 2026-12-22)
 const MANY_AREAS = 6
 
-type Props = { id: string; area?: number; floor?: number; onClose: () => void; onKind?: (k: HouseType) => void }
+type Props = { id: string; area?: number; floor?: number; onClose: () => void; onHome?: (k: HouseType, a: Area) => void }
 
-export default function ComplexPanel({ id, area, floor, onClose, onKind }: Props) {
+export default function ComplexPanel({ id, area, floor, onClose, onHome }: Props) {
   const profile = useLoad(() => api.profile(id), [id])
   const p = profile.data
   const apt = (p?.complex.kind ?? 'apartment') === 'apartment'   // 오피스텔: 시세 흐름 · 배정 초등학교 · AI는 아파트 자료라 뺀다
-  useEffect(() => { if (p) onKind?.(p.complex.kind ?? 'apartment') }, [p, onKind])
+  const at = p?.complex.area ?? 'seoul'
+  useEffect(() => {
+    if (p) onHome?.(p.complex.kind ?? 'apartment', p.complex.area ?? 'seoul')
+    else if (profile.error) onHome?.('apartment', 'seoul')   // 없는 단지여도 뒤의 지도는 뜨게
+  }, [p, profile.error, onHome])
   const a = p ? (area && p.areas.includes(area) ? area : p.default_area ?? undefined) : undefined
   const [bar, setBar] = useState<HTMLElement | null>(null)   // 아래 고정 막대 — 버튼은 평형 · 층 · 가격을 아는 AreaDetail이 채운다
   return (
@@ -31,8 +35,8 @@ export default function ComplexPanel({ id, area, floor, onClose, onKind }: Props
           <ProfileHead p={p} />
           {/* 배정 초등학교는 가격 아래 (사용자 2026-12-16): 휴대폰에서 예상 거래가가 먼저 보이게 */}
           {a !== undefined ? <AreaBody id={id} p={p} area={a} floor={floor} bar={bar} /> : apt && <SchoolCard c={p.complex} />}
-          {apt && <FlowCard gu={p.complex.gu} />}
-          <SimilarCard p={p} />
+          {apt && <FlowCard gu={p.complex.gu} area={at} />}
+          <SimilarCard p={p} area={at} />
         </>
       )}
       <Footer />
@@ -47,7 +51,7 @@ function ProfileHead({ p }: { p: Profile }) {
   return (
     <header className="cx-head">
       <h1 ref={h} tabIndex={-1}>{c.name}</h1>
-      <p className="muted">{c.address_road ?? ''}{c.address_road && c.address_jibun ? ' · ' : ''}{c.address_jibun ? `${c.gu} ${c.address_jibun}` : c.gu}</p>
+      <p className="muted">{c.address_road ?? ''}{c.address_road && c.address_jibun ? ' · ' : ''}{c.area && c.area !== 'seoul' ? `${T.areas[c.area]} ` : ''}{c.address_jibun ? `${c.gu} ${c.address_jibun}` : c.gu}</p>
       <p className="muted">
         {/* API가 준 칸만 보여 준다 (다른 주택 유형 대비, 설계 4-8) */}
         {[c.households ? `${c.households.toLocaleString()}${T.unit[c.kind ?? 'apartment']}` : '', c.built_year ? `${c.built_year}${T.built}` : '',
@@ -55,13 +59,15 @@ function ProfileHead({ p }: { p: Profile }) {
           c.top_floor ? `최고 ${c.top_floor}${T.floorUnit}` : '', c.station_exit_m != null ? `${T.stationExit} ${Math.round(c.station_exit_m)}m` : '']
           .filter(Boolean).join(' · ')}
       </p>
-      {c.tags && <ul className="tags">{c.tags.split(' · ').map((t) => <li key={t}>{t}</li>)}{c.rebuild_stage && <li>{c.rebuild_stage}</li>}</ul>}
+      {/* 경기 · 인천은 규칙 태그가 없다 → 재건축 단계만이라도, 무엇의 단계인지 붙여서 */}
+      {(c.tags || c.rebuild_stage) && <ul className="tags">{(c.tags ? c.tags.split(' · ') : []).map((t) => <li key={t}>{t}</li>)}{c.rebuild_stage && <li>{c.tags ? '' : `${T.rebuild} `}{c.rebuild_stage}</li>}</ul>}
     </header>
   )
 }
 
 // 배정 초등학교 카드: 학구도 배정 학교를 먼저, 가장 가까운 학교가 배정 학교가 아니면 그것도 밝힌다 (2026-12-04). 이름을 누르면 그 학교 배정 단지
 function SchoolCard({ c }: { c: Profile['complex'] }) {
+  const to = (name: string) => href({ kind: 'school', name, ...placed(c.area) })
   return (
     <div className="school-card" id="cx-school">
       <span className="school-title">{T.schoolTitle}</span>
@@ -69,7 +75,7 @@ function SchoolCard({ c }: { c: Profile['complex'] }) {
         <>
           <p className="school-name">
             {c.assigned_school.split(' · ').map((s, i) => (
-              <span key={s}>{i > 0 && ' · '}<a href={href({ kind: 'school', name: s })} onClick={linkTo(href({ kind: 'school', name: s }))}>{s}</a></span>
+              <span key={s}>{i > 0 && ' · '}{!c.linked_schools || c.linked_schools.includes(s) ? <a href={to(s)} onClick={linkTo(to(s))}>{s}</a> : s}</span>
             ))}
             {c.assigned_school_m != null && <span className="muted"> · {Math.round(c.assigned_school_m)}m</span>}
           </p>
@@ -147,7 +153,7 @@ function AreaDetail({ id, c, supply, f, floor, bar }: { id: string; c: Profile['
           {apt && <button ref={aiButton} className="primary" onClick={openAi}>{T.aiOpen}</button>}
         </>, bar)}
       {/* 화면 전체 기준으로 놓는다: 단지 패널 안에 두면 그 스크롤에 밀려 잘린다 (2026-12-16) */}
-      {ai && createPortal(<AiPanel id={id} name={c.name} area={f.area_m2} floor={fl} asking={asking} onClose={leaveAi} />, document.querySelector('.app')!)}
+      {ai && createPortal(<AiPanel id={id} name={c.name} at={c.area ?? 'seoul'} area={f.area_m2} floor={fl} asking={asking} onClose={leaveAi} />, document.querySelector('.app')!)}
     </>
   )
 }
@@ -256,7 +262,7 @@ function JudgmentCard({ r, gu }: { r: Judgment; gu: string }) {
           <h4>{T.explainTitle}</h4>
           <ol>
             {[T.step1(r.explain.last_contract_date, r.explain.last_floor, won(r.explain.last_price)),
-              r.explain.index_change_pct != null ? T.step2(gu, r.explain.index_change_pct, won(r.explain.adjusted_price)) : null,
+              r.explain.index_change_pct != null ? T.step2(r.explain.index_region ?? gu, r.explain.index_change_pct, won(r.explain.adjusted_price)) : null,
               r.explain.index_change_pct != null ? T.step3(r.explain.model_adjust_pct) : T.step3O(r.explain.model_adjust_pct),
               T.step4(won(r.fair_price), won(r.range_low), won(r.range_high))]
               .filter((s): s is string => s !== null).map((s, i) => <li key={i}>{'①②③④'[i]} {s}</li>)}
@@ -294,8 +300,8 @@ function TradesView({ t, title }: { t: Trades; title: string }) {
   )
 }
 
-function FlowCard({ gu }: { gu: string }) {
-  const f = useLoad(() => api.flow(gu), [gu])
+function FlowCard({ gu, area }: { gu: string; area: Area }) {
+  const f = useLoad(() => api.flow(gu, area), [gu, area])
   const [open, setOpen] = useState(false)
   if (!f.data) return <Status error={f.error} reload={f.reload} />
   const d: Flow = f.data
@@ -303,15 +309,15 @@ function FlowCard({ gu }: { gu: string }) {
   const pct = (v: number | null) => (v == null ? '-' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
   return (
     <section className="card" id="cx-flow" tabIndex={-1}>
-      <h2>{T.flowTitle(gu)}</h2>
+      <h2>{w ? T.flowTitle(gu) : T.policyTitle}</h2>   {/* 강화 · 연천 · 가평 · 양평군은 주간 지수가 없다 */}
       {w && (
         <>
-          <p><strong>{T.flowRank(w.rank_4w)}</strong>{w.top_rising && <span className="tag-ref"> {T.flowTop}</span>} <span className="muted">({T.published(w.published)})</span></p>
+          <p><strong>{T.flowRank(w.rank_4w, w.rank_of, area)}</strong>{w.top_rising && <span className="tag-ref"> {T.flowTop(area)}</span>} <span className="muted">({T.published(w.published)})</span></p>
           <p>{T.sale4w} {pct(w.sale_4w_pct)} · {T.jeonse4w} {pct(w.jeonse_4w_pct)}</p>
           <p className="muted small">{T.supplyDemand(w.region, w.sale_supply_demand)}</p>
         </>
       )}
-      <h3>{T.policyTitle}</h3>
+      {w && <h3>{T.policyTitle}</h3>}
       {d.policy_events.length === 0 ? <p className="muted">{T.policyNone}</p> : (
         <button className="link" onClick={() => setOpen(!open)} aria-expanded={open}>{T.policyToggle(d.policy_events.length, open)}</button>
       )}
@@ -328,15 +334,17 @@ function FlowCard({ gu }: { gu: string }) {
   )
 }
 
-function SimilarCard({ p }: { p: Profile }) {
+function SimilarCard({ p, area }: { p: Profile; area: Area }) {
   const [scope, setScope] = useState<'same_gu' | 'seoul'>('same_gu')
   const items = p.similar[scope]
   const apt = p.complex.kind !== 'officetel'
+  const tabs = apt && area === 'seoul'   // 경기 · 인천은 같은 시군구에서만 찾는다
+  if (!tabs && items.length === 0) return null
   return (
     <section className="card" id="cx-similar" tabIndex={-1}>
       <h2>{apt ? T.similarTitle : T.similarTitleO}</h2>
-      <p className="muted small">{apt ? T.similarNote : T.similarNoteO}</p>
-      {apt && <div role="tablist" className="tabs">
+      <p className="muted small">{apt ? T.similarNote : T.similarNoteO(area)}</p>
+      {tabs && <div role="tablist" className="tabs">
         {(['same_gu', 'seoul'] as const).map((s) => (
           <button key={s} role="tab" aria-selected={scope === s} onClick={() => setScope(s)}>{s === 'same_gu' ? T.similarSameGu : T.similarSeoul}</button>
         ))}

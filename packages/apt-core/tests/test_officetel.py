@@ -1,4 +1,4 @@
-"""오피스텔 계산(apt_core.officetel) ↔ 노트북 실험 산출물 (notebook/officetel/experiments/o9_expected.py · 비슷한 건물은 o7_expected.py가 만든 표본)."""
+"""오피스텔 계산(apt_core.officetel) ↔ 노트북 실험 산출물 (notebook/seoul_officetel/experiments/o9_expected.py · 비슷한 건물은 o7_expected.py가 만든 표본)."""
 
 from datetime import date, timedelta
 

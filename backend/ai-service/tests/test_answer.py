@@ -181,3 +181,53 @@ def test_site_address_is_removed(svc, store):
     assert _ask(svc)["text"] == want
     again = _ask(svc)
     assert again["cached"] is True and again["text"] == want
+
+
+@pytest.mark.parametrize("by_ai", [False, True])
+@pytest.mark.parametrize("question", ["why_price", "newlywed"])
+def test_server_sentences_work_in_every_area(svc, question, by_ai):
+    app.state.cfg = dataclasses.replace(app.state.cfg, newlywed_by_ai=by_ai)
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_={"area": "gyeonggi", "gu": "과천시", "tags": ""}).transport())
+    r = _ask(svc, {**BODY, "question": question})
+    assert len(r["text"]) > 50 and app.state.client.calls == []  # AI 글을 켜도 평가하지 않은 지역은 서버 문장
+
+
+@pytest.mark.parametrize("question", ["why_price", "newlywed"])
+def test_officetel_has_no_answer(svc, question):
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_={"kind": "officetel"}).transport())
+    assert _ask(svc, {**BODY, "question": question}) == {"fallback": "error"} and app.state.client.calls == []
+
+
+@pytest.mark.parametrize(
+    "built, stage, said, unsaid",
+    [
+        (2022, "", "2022년에 지은 신축 단지", "맞는 점으로 꼽을 것이 없습니다"),
+        (2017, "", "2017년에 지은 준신축 단지", "재건축"),
+        (1996, "조합설립", "재건축이 추진 중", "신축 단지"),
+        (1996, "", "1996년에 지어 재건축 연한이 된", "재건축이 추진 중"),
+        (1997, "", "신혼부부라면", "재건축"),
+    ],
+)
+def test_newlywed_reads_year_and_stage_without_tags(svc, built, stage, said, unsaid):
+    """경기 · 인천은 규칙 태그가 비어 있다: 새 아파트에 '맞는 점이 없다'고 하거나 재건축을 빠뜨리지 않는다."""
+    cx = {"area": "gyeonggi", "gu": "과천시", "tags": "", "built_year": built, "rebuild_stage": stage, "station_exit_m": 100.0}
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_=cx).transport())
+    text = _ask(svc, {**BODY, "question": "newlywed"})["text"]
+    assert said in text and unsaid not in text
+
+
+@pytest.mark.parametrize("stage", ["이주", "착공"])
+def test_newlywed_says_a_house_being_rebuilt_may_be_empty(svc, stage):
+    """이미 비웠거나 헐고 있는 단지에 '집 안 상태를 확인하라'고 하지 않는다 (서울도 같다)."""
+    app.state.cfg = dataclasses.replace(app.state.cfg, newlywed_by_ai=False)
+    for cx in ({"area": "gyeonggi", "tags": ""}, {"tags": "재건축 연한 도달 · 재건축 추진 중"}):
+        app.state.analysis = Analysis("http://analysis", transport=Fake(complex_=cx | {"built_year": 1985, "rebuild_stage": stage}).transport())
+        text = _ask(svc, {**BODY, "question": "newlywed"})["text"]
+        assert f"재건축 {stage} 단계" in text and "지금 들어가 살 수 있는지" in text and "집 안 상태" not in text
+
+
+def test_newlywed_knows_the_school_without_distance(svc):
+    app.state.cfg = dataclasses.replace(app.state.cfg, newlywed_by_ai=False)
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_={"assigned_school": "가나초등학교", "assigned_school_m": None}).transport())
+    text = _ask(svc, {**BODY, "question": "newlywed"})["text"]
+    assert "배정되는 가나초등학교까지 거리" in text

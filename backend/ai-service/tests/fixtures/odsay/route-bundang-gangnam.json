@@ -1,0 +1,67 @@
+{
+ "result": {
+  "searchType": 0,
+  "path": [
+   {
+    "pathType": 3,
+    "info": {
+     "totalTime": 30,
+     "payment": 2750,
+     "subwayTransitCount": 1,
+     "busTransitCount": 1,
+     "totalWalk": 363,
+     "firstStartStation": "사송동자동차검사소",
+     "lastEndStation": "강남"
+    },
+    "subPath": [
+     {
+      "trafficType": 3,
+      "distance": 30,
+      "sectionTime": 1
+     },
+     {
+      "trafficType": 2,
+      "distance": 2131,
+      "sectionTime": 12,
+      "stationCount": 6,
+      "startName": "사송동자동차검사소",
+      "endName": "판교역동편",
+      "lane": [
+       {
+        "busNo": "602",
+        "type": 3
+       }
+      ]
+     },
+     {
+      "trafficType": 3,
+      "distance": 140,
+      "sectionTime": 2
+     },
+     {
+      "trafficType": 1,
+      "distance": 14200,
+      "sectionTime": 12,
+      "stationCount": 4,
+      "startName": "판교",
+      "endName": "강남",
+      "startExitNo": "1",
+      "endExitNo": "1",
+      "way": "강남",
+      "lane": [
+       {
+        "name": "수도권 신분당선",
+        "subwayCode": 109
+       }
+      ]
+     },
+     {
+      "trafficType": 3,
+      "distance": 193,
+      "sectionTime": 3
+     }
+    ]
+   }
+  ]
+ }
+}

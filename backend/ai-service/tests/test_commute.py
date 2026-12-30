@@ -74,8 +74,36 @@ def test_commute_card(svc):
         "transfers": 1,
         "walk_minutes": 9,
         "lines": ["수도권 8호선", "신분당선"],
+        "steps": [
+            {"mode": "walk", "minutes": 6},
+            {"mode": "subway", "minutes": 8, "line": "수도권 8호선", "start": "송파", "end": "잠실", "stops": 4, "exit": None},
+            {"mode": "subway", "minutes": 25, "line": "신분당선", "start": "강남", "end": "판교", "stops": 6, "exit": None},
+            {"mode": "walk", "minutes": 3},
+        ],
     }
     assert seen == ["dapi.kakao.com", "api.odsay.com"]
+
+
+def test_route_steps_name_the_stations(svc):
+    """어떻게 가는지 (사용자 2026-12-29): 타고 내리는 곳 · 정거장 수 · 나가는 출구."""
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_={"area": "gyeonggi"}).transport())
+    card, _ = _go(svc, odsay="route-bundang-gangnam")
+    assert (card["minutes"], card["transfers"]) == (30, 1)
+    assert card["steps"] == [
+        {"mode": "walk", "minutes": 1},
+        {"mode": "bus", "minutes": 12, "line": "602", "start": "사송동자동차검사소", "end": "판교역동편", "stops": 6, "exit": None},
+        {"mode": "walk", "minutes": 2},
+        {"mode": "subway", "minutes": 12, "line": "수도권 신분당선", "start": "판교", "end": "강남", "stops": 4, "exit": "1"},
+        {"mode": "walk", "minutes": 3},
+    ]
+
+
+def test_route_without_station_names(svc):
+    sub = [{"trafficType": 1, "sectionTime": 9}, {"trafficType": 3, "sectionTime": 2}]
+    body = json.dumps({"result": {"path": [{"info": {"totalTime": 11}, "subPath": sub}]}}).encode()
+    card, _ = _go(svc, odsay_body=body)
+    ride = {"mode": "subway", "minutes": 9, "line": "", "start": None, "end": None, "stops": None, "exit": None}
+    assert card["steps"] == [ride, {"mode": "walk", "minutes": 2}] and card["lines"] == []
 
 
 def test_place_not_found(svc):
@@ -145,3 +173,10 @@ def test_fastest_route_not_first(svc):
     body["result"]["path"].insert(0, slow)
     card, _ = _go(svc, odsay_body=json.dumps(body).encode())
     assert card["minutes"] == 42
+
+
+def test_officetel_is_closed_before_any_lookup(svc):
+    seen = []
+    app.state.analysis = Analysis("http://analysis", transport=Fake(complex_={"kind": "officetel"}).transport())
+    app.state.commute = Commute(transport=httpx.MockTransport(lambda r: seen.append(r) or httpx.Response(500)), kakao_key="k", odsay_key="o")
+    assert svc.post("/api/ai/commute", json={"complex_id": "11710-8865", "place": PLACE}).json() == {"fallback": "error"} and seen == []

@@ -201,6 +201,15 @@ CREATE TABLE IF NOT EXISTS serving.school (
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS parking_per_household double precision;  -- 세대당 주차 대수. 자료끼리 어긋나거나 없으면 NULL (facts.parking)
 ALTER TABLE serving.area_version ADD COLUMN IF NOT EXISTS supply_m2 double precision;  -- 공급면적. 모르면 NULL (facts.supply)
 ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS dong_code text;      -- 좌표가 들어가는 법정동 코드 (경계 파일)
+-- 경기 · 인천 화면 (2026-12-29). area = seoul · gyeonggi · incheon. 기본값: 배포 도중 예전 갱신 작업이 지역 없이 써도 서울로 들어간다
+ALTER TABLE serving.complex ADD COLUMN IF NOT EXISTS index_region text;   -- 집값 지수를 쓴 지역 이름. NULL = 자기 시군구
+ALTER TABLE serving.region_flow_weekly ADD COLUMN IF NOT EXISTS area text NOT NULL DEFAULT 'seoul';
+ALTER TABLE serving.school ADD COLUMN IF NOT EXISTS area text NOT NULL DEFAULT 'seoul';
+DO $$ BEGIN   -- 같은 이름의 학교가 여러 지역에 있다 → 기본 키를 (area, name)으로
+    IF (SELECT count(*) FROM information_schema.key_column_usage WHERE table_schema = 'serving' AND table_name = 'school') = 1 THEN
+        ALTER TABLE serving.school DROP CONSTRAINT school_pkey, ADD PRIMARY KEY (area, name);
+    END IF;
+END $$;
 
 -- API 계정: 읽기 + 이벤트 두 표 쓰기만 (5-3). 비밀번호는 serving.apply_schema가 환경 변수 JEGAP_API_DB_PASSWORD로 넣는다
 DO $$ BEGIN
@@ -236,7 +245,7 @@ CREATE TABLE IF NOT EXISTS ai.call (              -- 호출마다 한 줄, 원�
     question            text NOT NULL,
     prompt_version      text NOT NULL,
     model               text NOT NULL,
-    outcome             text NOT NULL,            -- ok · cached · off_topic · number_mismatch · banned · off_scope · refusal · error · limit
+    outcome             text NOT NULL,            -- ok · cached · off_topic · number_mismatch · banned · off_scope · refusal · error · limit · closed(열지 않은 지역)
     cost_usd            numeric(12, 6) NOT NULL DEFAULT 0,
     latency_ms          integer,
     input_tokens        integer,

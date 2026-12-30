@@ -30,3 +30,15 @@ test('주택 유형: 첫 화면 · 지역 주소에 kind, 없으면 아파트', 
   assert.equal(href({ kind: 'region', gu: '강서구', dong: '등촌동', type: 'officetel' }), `#/region/${encodeURIComponent('강서구')}/${encodeURIComponent('등촌동')}?kind=officetel`)
   for (const r of [{ kind: 'home', type: 'officetel' }, { kind: 'region', gu: '송파구', dong: '문정동', type: 'officetel' }] as const) assert.deepEqual(parse(href(r)), r)
 })
+
+test('지역: 첫 화면 · 지역 · 학교 주소에 area, 없거나 모르면 서울', () => {
+  assert.deepEqual(parse('#/?area=gyeonggi'), { kind: 'home', area: 'gyeonggi' })
+  assert.deepEqual(parse('#/?area=busan'), { kind: 'home' })
+  assert.deepEqual(parse('#/?area=seoul'), { kind: 'home' })
+  assert.deepEqual(parse('#/c/41450-1?area=84'), { kind: 'complex', id: '41450-1', area: 84, floor: undefined })   // 단지 주소의 area는 평형 그대로
+  assert.equal(href({ kind: 'home', area: 'incheon' }), '#/?area=incheon')
+  assert.equal(href({ kind: 'home', type: 'officetel', area: 'gyeonggi' }), '#/?kind=officetel&area=gyeonggi')
+  assert.equal(href({ kind: 'school', name: '계성초등학교', area: 'gyeonggi' }), `#/school/${encodeURIComponent('계성초등학교')}?area=gyeonggi`)
+  for (const r of [{ kind: 'home', area: 'gyeonggi' }, { kind: 'region', gu: '성남시 분당구', dong: '정자동', area: 'gyeonggi' }, { kind: 'region', gu: '연수구', dong: undefined, type: 'officetel', area: 'incheon' },
+    { kind: 'school', name: '삼성초등학교(안양시)', area: 'gyeonggi' }] as const) assert.deepEqual(parse(href(r)), r)
+})

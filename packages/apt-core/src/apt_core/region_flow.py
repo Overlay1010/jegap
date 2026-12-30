@@ -36,9 +36,16 @@ def _log_index(d: pd.DataFrame) -> pd.DataFrame:
     return np.log(w)
 
 
-def compute(sale_weekly: pd.DataFrame, jeonse_weekly: pd.DataFrame, supply_demand_weekly: pd.DataFrame) -> pd.DataFrame:
+def compute(
+    sale_weekly: pd.DataFrame,
+    jeonse_weekly: pd.DataFrame,
+    supply_demand_weekly: pd.DataFrame,
+    regions: dict[str, str] = SEOUL_REGION_MAP,
+    top_n: int = TOP_N,
+) -> pd.DataFrame:
+    """regions = 시군구 → 수급동향 권역, 순위는 이 시군구들 안에서 센다. 기본값은 서울 25개 구."""
     sale, jeonse = _log_index(sale_weekly), _log_index(jeonse_weekly)
-    if sale.shape[1] != 25 or not (sale.index.dayofweek == 0).all():
+    if sale.shape[1] != len(regions) or not (sale.index.dayofweek == 0).all():
         raise ValueError(f"주간 매매 지수: 구 {sale.shape[1]}개 · 월요일 아닌 주 {int((sale.index.dayofweek != 0).sum())}개")
     if not sale.index.equals(jeonse.index):
         raise ValueError("주간 매매 · 전세 지수의 주 목록이 다름 (shift가 서로 다른 주를 가리키게 된다)")
@@ -48,10 +55,10 @@ def compute(sale_weekly: pd.DataFrame, jeonse_weekly: pd.DataFrame, supply_deman
     t = t.stack(level=1, future_stack=True).reset_index().rename(columns={"level_1": "자치구"}).dropna(subset=["매매_4주"])
     t["공표일"] = t["주"] + pd.Timedelta(3, unit="D")
     t["4주순위"] = t.groupby("주")["매매_4주"].rank(ascending=False, method="min").astype(int)
-    t["최근많이오른구"] = t["4주순위"] <= TOP_N
+    t["최근많이오른구"] = t["4주순위"] <= top_n
     for c in ["매매_4주", "매매_13주", "전세_4주"]:
         t[f"{c}_%"] = (np.exp(t[c]) - 1) * 100
-    t["권역"] = t["자치구"].map(SEOUL_REGION_MAP)
+    t["권역"] = t["자치구"].map(regions)
     if t["권역"].isna().any():
         raise ValueError(f"권역에 없는 구: {sorted(t.loc[t['권역'].isna(), '자치구'].unique())}")
     sd = supply_demand_weekly.assign(주=pd.to_datetime(supply_demand_weekly["주"]))[["권역", "주", "매매수급", "전세수급"]]
