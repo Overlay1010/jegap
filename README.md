@@ -252,7 +252,7 @@ notebook/seoul_apartment/          서울 아파트
 notebook/seoul_officetel/          서울 오피스텔 (01 수집 → 02 EDA → 03 위치 → 04 모델 → 05 가격대 → 06 비슷한 건물)
 notebook/capital_apartment/        경기 · 인천 아파트 (목차 README.md)
 ├─ 01 ~ 05                         자료 살펴보기 · 입력 만들기 (거래 → 단지 → 지역 → 건물 → 학교)
-├─ 06 ~ 12                         모델 비교 · 80% 범위 · 약점 · 더 넣어 본 자료
+├─ 06 ~ 14                         모델 비교 · 80% 범위 · 약점 · 더 넣어 본 자료
 └─ experiments/                    학습 스크립트 (weak_spots/ = 오차를 더 줄일 수 있나)
 notebook/capital_officetel/        경기 · 인천 오피스텔 (목차 README.md, 01 입력 → 02 모델 → 03 남은 확인, experiments/)
 notebook/v1_1year_notebook/ · backup/  V1과 그 전 기록

@@ -60,8 +60,8 @@ def run(cut, evals, cfg=None, epochs=15, seed=0, log=True, start="2021-07"):
     n1 = Z.shape[1]
     Y = torch.as_tensor(((y - mu) / sd).astype("float32")).to(DEV)
     bins = rne.compute_bins(torch.as_tensor(Z[sub]), n_bins=c["bins"])
-    N = torch.as_tensor(Z).to(DEV)
-    cats = torch.as_tensor(np.column_stack([D["C"], D["kind"], fl.astype("int64")])).to(DEV)
+    N = torch.as_tensor(Z)  # 그래픽 메모리를 아끼려고 묶음마다 옮긴다 (2026-12-30, 계산은 같음)
+    cats = torch.as_tensor(np.column_stack([D["C"], D["kind"], fl.astype("int64")]).astype("int8"))
     Net = lambda: tabm.TabM.make(
         n_num_features=n1,
         cat_cardinalities=[3, 3, 5] + [2] * fl.shape[1],
@@ -77,6 +77,7 @@ def run(cut, evals, cfg=None, epochs=15, seed=0, log=True, start="2021-07"):
     opt = torch.optim.AdamW(net.parameters(), lr=c["lr"], weight_decay=c["wd"])
     it = torch.as_tensor(np.flatnonzero(tr)).to(DEV)
     ie = torch.as_tensor(np.flatnonzero(ev)).to(DEV)
+    part = lambda b: (N[b.cpu()].to(DEV), cats[b.cpu()].to(DEV).long())
     steps = math.ceil(len(it) / c["bs"])
     tot = steps * epochs
     P = []
@@ -90,7 +91,7 @@ def run(cut, evals, cfg=None, epochs=15, seed=0, log=True, start="2021-07"):
         for b in perm.split(c["bs"]):
             for g in opt.param_groups:
                 g["lr"] = c["lr"] * min(1, (n + 1) / (steps / 2)) * (0.5 * (1 + math.cos(math.pi * n / tot)) if c.get("cos", True) else 1)
-            e = net(N[b], cats[b]).squeeze(-1) - Y[b][:, None]
+            e = net(*part(b)).squeeze(-1) - Y[b][:, None]
             loss = (e**2).mean() if c["loss"] == "mse" else e.abs().mean()
             opt.zero_grad(set_to_none=True)
             loss.backward()
@@ -102,7 +103,7 @@ def run(cut, evals, cfg=None, epochs=15, seed=0, log=True, start="2021-07"):
         net.eval()
         torch.xpu.empty_cache()
         with torch.no_grad():
-            p = torch.cat([net(N[b], cats[b]).squeeze(-1).mean(1) for b in ie.split(2048)]).cpu().numpy() * sd + mu + base[ev]
+            p = torch.cat([net(*part(b)).squeeze(-1).mean(1) for b in ie.split(2048)]).cpu().numpy() * sd + mu + base[ev]
         P.append(p)
         if log:
             print(
