@@ -41,6 +41,7 @@ MODELS = ROOT / "work" / "models_capital"
 SEED_OOF, SERVED_OOF = ROOT / "models" / "regression" / "capital" / "oof.parquet", MODELS / "oof_served.parquet"
 FIRST_OOF = pd.Period("2025-07", "M")  # 잔차를 만들기 시작하는 달 (범위의 단지 흐름이 13개월 전까지 본다)
 EDGES = [1.5, 3, 6, 9, 15]  # 억. 사용자 결정 2026-12-28
+TREES = {"num_leaves": 288, "min_child_samples": 100}  # 서울 모델(72 · 24)보다 잘게 나눈다 (노트북 capital_apartment/14)
 WIDE_SEGMENTS, MIN_CELL = ["단지", "흐름"], 30
 SPREAD, SPREAD_MONTHS = {"min_rows": 20, "ratio": 1.5, "pull": 20}, 12
 FLOW_TABLES = [core.WEEKLY, "T247713133046872", "T248163133074619", "T245423133086632"]  # 부동산원 주간 매매 · 전세 지수, 매매 · 전세 수급
@@ -50,7 +51,7 @@ MUTABLE = ["cdealType", "cdealDay", "rgstDate"]  # 나중에 바뀌는 칸은 �
 
 def config() -> dict:
     cfg = regression.load_config(MODEL_DIR / "model_config.json")
-    return cfg | {"interval": cfg["interval"] | {"price_band_억": EDGES}}
+    return cfg | {"params": cfg["params"] | TREES, "interval": cfg["interval"] | {"price_band_억": EDGES}}
 
 
 def months_to(month: pd.Period) -> pd.PeriodIndex:

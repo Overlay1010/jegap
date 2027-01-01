@@ -48,6 +48,13 @@ def test_training_uses_both_regions_and_only_confirmed_months(tmp_path, monkeypa
     assert info["required"] == ["층", "금리"]  # 최근 12개월(2025-11 ~ 2026-10)의 경기 · 인천에 빈칸이 없던 입력
 
 
+def test_model_is_split_finer_than_seoul_and_seoul_stays():
+    """잎 288 · 잎마다 100건 이상 (노트북 capital_apartment/14). 나머지 설정과 서울 모델은 그대로."""
+    mine, seoul = capital.config()["params"], capital.regression.load_config(capital.MODEL_DIR / "model_config.json")["params"]
+    assert (seoul["num_leaves"], seoul["min_child_samples"]) == (72, 24)
+    assert mine == seoul | {"num_leaves": 288, "min_child_samples": 100}
+
+
 def test_range_follows_the_agreed_rules():
     """가격대 1.5 · 3 · 6 · 9 · 15억, 30건 미만 칸은 넓은 칸으로, 유독 갈리는 단지는 넓게 (사용자 결정 2026-12-28)."""
     cfg = capital.config()
