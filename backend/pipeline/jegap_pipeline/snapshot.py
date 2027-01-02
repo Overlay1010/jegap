@@ -1,6 +1,7 @@
 """지금 상태만 주는 서울 자료를 매달 한 벌씩 보관 (차트의 snapshot CronJob, 설계 2-2 `snapshot-monthly`). 지나간 달은 다시 못 받는다.
 
-- work/snapshots/<달>/<자료>.tar.gz + .json(지문 · 건수 · 받은 날). tar 속은 받은 단위 그대로: 법정동마다 parquet, K-apt 단지마다 json.
+- work/snapshots/<달>/<자료>.tar.gz + .json(지문 · 건수 · 받은 날). tar 속은 받은 단위 그대로: 법정동마다 parquet, K-apt 단지마다 json,
+  정비사업(분기) · 학구도(반기)는 원본 파일.
   서버의 매일 백업(backup.sh)이 백업 저장소로 올린다
 - 건축물대장 · 인허가는 그달 판이 늦게 올라온다(1일에는 지난달 판) → 20일부터 28일까지 매일 깨어 못 받은 것만 받고,
   지난번과 똑같으면 버리고 다음 날 다시 받는다. 다 받았으면 바로 끝난다
@@ -14,24 +15,28 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 from io import BytesIO
 from pathlib import Path
 
 import pandas as pd
+import requests
 
-from jegap_pipeline.collect import ROOT, capital, get, key, mask, places
+from jegap_pipeline.collect import ROOT, capital, datago, get, key, mask, places
 from jegap_pipeline.refresh import tell
 
 OUT, RAW = ROOT / "work" / "snapshots", ROOT / "work" / "snapshot_raw"
-NAMES = {"subway": "지하철 출입구", "store": "대규모점포(전국)", "kapt": "K-apt 단지", "permit": "주택 인허가", "title": "건축물대장 표제부",
-         "recap": "건축물대장 총괄표제부"}  # fmt: skip
+NAMES = {"subway": "지하철 출입구", "store": "대규모점포(전국)", "jeongbi": "서울시 정비사업", "schoolzone": "학구도(전국)", "kapt": "K-apt 단지",
+         "permit": "주택 인허가", "title": "건축물대장 표제부", "recap": "건축물대장 총괄표제부"}  # fmt: skip
 KINDS = list(NAMES)
 EDITIONS = {"permit", "title", "recap"}  # 원천이 달마다 한 번 바뀐다 → 지난번과 같으면 아직 안 바뀐 것
 FIRST_DAY, LAST_DAY = 20, 28  # 차트의 예약과 같아야 한다
 MIN_ROWS = 0.95  # 지난번 건수의 이 비율보다 적으면 덜 온 것으로 본다
 UNLISTED = ["1171011700", "1171012400"]  # 법정동코드 목록에 없지만 인허가가 1건씩 있다 (2027-01-01)
 ENTRANCES = "https://t-data.seoul.go.kr/dataprovide/download.do?id=11056"  # 서울교통빅데이터플랫폼 tnSubwayEntrc.csv
+JEONGBI = "https://data.seoul.go.kr/dataList/OA-22856/F/1/datasetView.do"
+SCHOOLZONES = ["15159265", "15159264", "15159266"]  # 초등학교통학구역 · 중학교학교군 · 학교학구도연계정보
 
 
 def month_of(today: pd.Timestamp) -> str:
@@ -47,9 +52,38 @@ def entrances() -> pd.DataFrame:
     return d.sort_values(["지하철역ID", "출입구번호"], ignore_index=True)
 
 
+def jeongbi(folder: Path) -> None:
+    """서울시 정비사업 추진현황: 목록에 있는 분기 엑셀 전부 (보통 두 분기)."""
+    found = re.findall(r"""title="([^"]+\.xlsx)"\s+onclick="javascript:downloadFile\('(\d+)'\)""", get(JEONGBI).text)
+    if not found:
+        raise RuntimeError("정비사업 파일 목록을 찾지 못함 (페이지 모양이 바뀌었는지 확인)")
+    for name, seq in found:
+        r = requests.post(
+            "https://datafile.seoul.go.kr/bigfile/iot/inf/nio_download.do?useCache=false",
+            data={"infId": "OA-22856", "seqNo": "", "seq": seq, "infSeq": "2"},
+            headers={"Referer": JEONGBI, "User-Agent": "Mozilla/5.0"},
+            timeout=120,
+        )
+        r.raise_for_status()
+        if not r.content.startswith(b"PK"):
+            raise RuntimeError(f"엑셀 파일이 아님: {name}")
+        (folder / Path(name).name).write_bytes(r.content)
+
+
+def schoolzone(folder: Path) -> None:
+    """학구도 최신판. 이름은 schools.py가 찾는 모양(…초등학교통학구역_<기준일>.zip)."""
+    for pk in SCHOOLZONES:
+        d = datago.Dataset(pk)
+        v = d.versions()[0]
+        d.download(v, folder).replace(folder / f"{v['name']}{Path(v['original_file_name']).suffix}")
+
+
 def collect(kind: str, folder: Path, month: str) -> None:
     if kind in ("subway", "store"):
         capital.save(folder / f"{kind}.parquet", entrances() if kind == "subway" else places.store_table())
+        return
+    if kind in ("jeongbi", "schoolzone"):
+        {"jeongbi": jeongbi, "schoolzone": schoolzone}[kind](folder)
         return
     key("DATA_GO_KR_API_KEY")  # 없으면 바로 실패한다 (동마다 다시 묻느라 몇 시간 돌지 않게)
     codes = capital.towns(capital.lawd_codes(RAW / month / "lawd"), closed=True, sido=("11",))  # 폐지된 동에도 몇 건 남아 있다

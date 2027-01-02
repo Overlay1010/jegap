@@ -2,6 +2,8 @@
 
 import json
 import tarfile
+import zipfile
+from io import BytesIO
 
 import pandas as pd
 import pytest
@@ -127,3 +129,53 @@ def test_missing_key_fails_at_once(monkeypatch, tmp_path):
     monkeypatch.setattr(capital, "lawd_codes", lambda folder: pytest.fail("키가 없는데 받기 시작함"))
     with pytest.raises(KeyError, match="DATA_GO_KR_API_KEY"):
         snapshot.collect("title", tmp_path, "2027-01")
+
+
+class Reply:
+    def __init__(self, text="", content=b""):
+        self.text, self.content = text, content
+
+    def raise_for_status(self):
+        pass
+
+
+def test_every_listed_redevelopment_file_is_saved(monkeypatch, tmp_path):
+    row = """<span title="★(26년 {m}월기준) 서울시 정비사업 추진현황.xlsx" onclick="javascript:downloadFile('{n}');">이름</span>"""
+    buf = BytesIO()
+    zipfile.ZipFile(buf, "w").close()
+    asked = []
+    monkeypatch.setattr(snapshot, "get", lambda *a, **k: Reply(row.format(m=6, n=2) + row.format(m=3, n=1)))
+    monkeypatch.setattr(snapshot.requests, "post", lambda url, data, **k: asked.append(data["seq"]) or Reply(content=buf.getvalue()))
+    snapshot.collect("jeongbi", tmp_path, "2027-01")
+    assert sorted(asked) == ["1", "2"]
+    assert {p.name for p in tmp_path.iterdir()} == {f"★(26년 {m}월기준) 서울시 정비사업 추진현황.xlsx" for m in (3, 6)}
+
+
+def test_redevelopment_page_or_file_that_changed_shape_fails(monkeypatch, tmp_path):
+    monkeypatch.setattr(snapshot, "get", lambda *a, **k: Reply("점검 중"))
+    with pytest.raises(RuntimeError, match="정비사업"):
+        snapshot.collect("jeongbi", tmp_path, "2027-01")
+    monkeypatch.setattr(snapshot, "get", lambda *a, **k: Reply("""title="가.xlsx" onclick="javascript:downloadFile('1');" """))
+    monkeypatch.setattr(snapshot.requests, "post", lambda *a, **k: Reply(content=b"<html>"))
+    with pytest.raises(RuntimeError, match="엑셀"):
+        snapshot.collect("jeongbi", tmp_path, "2027-01")
+    assert not list(tmp_path.iterdir())
+
+
+def test_latest_school_zones_keep_the_name_the_service_looks_for(monkeypatch, tmp_path):
+    names = {"15159265": ("초등학교통학구역", ".zip"), "15159264": ("중학교학교군", ".zip"), "15159266": ("학교학구도연계정보", ".csv")}
+
+    class Dataset:
+        def __init__(self, pk):
+            self.name, self.ext = names[pk]
+
+        def versions(self):
+            return [{"name": f"{self.name}_{d}", "original_file_name": f"파일{self.ext}"} for d in ("20260920", "20260320")]
+
+        def download(self, v, folder):
+            (folder / "FILE_1").write_text(v["name"], encoding="utf-8")
+            return folder / "FILE_1"
+
+    monkeypatch.setattr(snapshot.datago, "Dataset", Dataset)
+    snapshot.collect("schoolzone", tmp_path, "2027-01")
+    assert {p.name for p in tmp_path.iterdir()} == {f"{n}_20260920{e}" for n, e in names.values()}
