@@ -1,0 +1,39 @@
+# 지나간 달은 다시 못 받는 자료를 매달 보관 (backend/pipeline snapshot.py). 원천의 그달 판이 늦게 올라와 20일부터, 다 받은 뒤의 날에는 바로 끝난다
+# 결과는 refresh-work 볼륨의 snapshots/ → 매일 04:00 백업(backup.sh)이 백업 저장소로 올린다
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: snapshot, annotations: { argocd.argoproj.io/sync-wave: "1" } }
+spec:
+  schedule: "0 0 20-28 * *"   # = snapshot.py FIRST_DAY · LAST_DAY. 서버가 꺼져 있어 놓치면 켜진 뒤 한 번
+  timeZone: Asia/Seoul
+  suspend: {{ .Values.refresh.suspend }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    metadata: { labels: { app: snapshot } }
+    spec:
+      backoffLimit: 0   # 다음 날 이어 받는다
+      activeDeadlineSeconds: 72000   # 하루 한도에 걸리면 한 시간씩 기다린다. 다음 날 예약 전에는 끝낸다
+      template:
+        metadata: { labels: { app: snapshot } }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext: { runAsNonRoot: true }
+          containers:
+            - name: snapshot
+              image: {{ .Values.image.prefix }}pipeline:{{ .Values.image.tag }}
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              command: [python, -m, jegap_pipeline.snapshot]
+              securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+              env:
+                {{- range list "DATA_GO_KR_API_KEY" "DISCORD_WEBHOOK_URL" }}
+                - { name: {{ . }}, valueFrom: { secretKeyRef: { name: jegap-secrets, key: {{ . }}, optional: true } } }
+                {{- end }}
+              resources:
+                requests: { cpu: 10m, memory: 128Mi }
+                limits: { memory: 768Mi }
+              volumeMounts: [{ name: work, mountPath: /srv/work }]
+          volumes: [{ name: work, persistentVolumeClaim: { claimName: refresh-work } }]

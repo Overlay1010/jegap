@@ -93,8 +93,16 @@ for _ in $(seq 1 120); do [[ "$(docker logs t-hook 2>&1)" == *"갱신 실패"* ]
 has "갱신이 실패하면 디스코드로 (키 이름만)" "$(docker logs t-hook 2>&1)" "DATA_GO_KR_API_KEY 없음"
 eq "실패해도 지금 판 그대로" "$(curl -s https://jegap.test/api/meta)" "$day"; kc '-n jegap delete jobs -l app=refresh' >/dev/null
 
+# 월 보관: 키가 없으니 실패를 알리는지, 받은 파일을 백업이 한 번만 올리는지
+has "20 ~ 28일 월 보관 예약" "$(kc "-n jegap get cronjob snapshot -o jsonpath='{.spec.schedule} {.spec.timeZone} {.spec.suspend}'")" "0 0 20-28 * * Asia/Seoul"
+kc '-n jegap create job snapshot-t --from=cronjob/snapshot' >/dev/null; for _ in $(seq 1 60); do [[ "$(docker logs t-hook 2>&1)" == *"월 보관"*실패* ]] && break; sleep 3; done
+has "월 보관이 실패하면 디스코드로 (키 이름만)" "$(docker logs t-hook 2>&1 | grep '월 보관.*실패')" "DATA_GO_KR_API_KEY 없음"
+on 'd=$(kubectl get pv $(kubectl -n jegap get pvc refresh-work -o jsonpath={.spec.volumeName}) -o jsonpath="{.spec.hostPath.path}{.spec.local.path}")/snapshots/2000-01; mkdir -p $d; echo {} > $d/kapt.json; echo x > $d/kapt.tar.gz; echo x > $d/쓰는중.part' >/dev/null
+
 on 'systemctl start jegap-backup' >/dev/null
 has "백업 서비스" "$(on 'ls /var/backup-test/*')" "jegap-$(TZ=KST-9 date +%F).dump"
+eq "월 보관 파일이 백업에 올라감" "$(on 'ls /var/backup-test/snapshots/2000-01' | tr '\n' ' ')" "kapt.json kapt.tar.gz "
+on 'rm -r /var/backup-test/snapshots/2000-01; systemctl start jegap-backup' >/dev/null; eq "올린 것은 다시 안 올림" "$(on 'ls -d /var/backup-test/snapshots/2000-01 2>/dev/null | wc -l')" 0
 has "매일 04:00 예약" "$(on 'systemctl list-timers jegap-backup.timer --no-pager; date +%Z; timedatectl show -p Timezone')" "jegap-backup.timer"
 on 'echo BACKUP_TO=s3://none > /etc/jegap/backup.env; mkdir -p /etc/systemd/system/jegap-backup.service.d; printf "[Service]\nRestartSec=1\n" > /etc/systemd/system/jegap-backup.service.d/t.conf; systemctl daemon-reload; systemctl start jegap-backup' >/dev/null
 for _ in $(seq 1 40); do [[ "$(docker logs t-hook 2>&1)" == *백업* ]] && break; sleep 3; done

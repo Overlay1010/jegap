@@ -107,7 +107,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "backup" {
   }
 }
 
-# 서버는 이 버킷의 두 폴더에 넣기만 한다. 읽기 · 지우기는 못 한다
+# 서버는 이 버킷의 세 폴더에 넣기만 한다(snapshots = 달마다 보관하는 공개 자료, 지우지 않는다). 읽기 · 지우기는 못 한다
 resource "aws_iam_role" "server" {
   name = "jegap-server"
   assume_role_policy = jsonencode({
@@ -124,7 +124,7 @@ resource "aws_iam_role_policy" "backup" {
     Statement = [{
       Effect   = "Allow"
       Action   = ["s3:PutObject", "s3:AbortMultipartUpload"]
-      Resource = ["${aws_s3_bucket.backup.arn}/daily/*", "${aws_s3_bucket.backup.arn}/monthly/*"]
+      Resource = [for d in ["daily", "monthly", "snapshots"] : "${aws_s3_bucket.backup.arn}/${d}/*"]
     }]
   })
 }

@@ -83,14 +83,13 @@ def items(body: dict) -> list[dict]:
     return x if isinstance(x, list) else [x]
 
 
-def towns(codes: pd.DataFrame, closed: bool = False) -> list[str]:
-    """경기 · 인천 법정동 코드. closed면 폐지된 코드도."""
+def towns(codes: pd.DataFrame, closed: bool = False, sido: tuple[str, ...] = ("28", "41")) -> list[str]:
+    """경기 · 인천(sido로 바꿈) 법정동 코드. closed면 폐지된 코드도."""
     c = codes.loc[codes["폐지여부"].eq("존재") | closed, "법정동코드"]
-    return sorted(c[c.str[:2].isin(["28", "41"]) & c.str[5:].ne("00000")])
+    return sorted(c[c.str[:2].isin(sido) & c.str[5:].ne("00000")])
 
 
-def lawd_codes() -> pd.DataFrame:
-    folder = SNAPSHOTS / "lawd"
+def lawd_codes(folder: Path = SNAPSHOTS / "lawd") -> pd.DataFrame:
     folder.mkdir(parents=True, exist_ok=True)
     d = datago.Dataset("15123287")
     return pd.read_csv(d.download(d.versions()[0], folder), encoding="cp949", dtype=str)
@@ -195,6 +194,27 @@ def sweep(kind: str, codes: list[str], folder: Path) -> list[str]:
     return failed
 
 
+def finish(kind: str, codes: list[str], folder: Path, tries: int | None = None) -> None:
+    """다 받을 때까지 쉬었다 이어 받는다. tries바퀴를 돌아도 남으면 RuntimeError."""
+    n = 0
+    while True:
+        wait = 10
+        try:
+            failed = sweep(kind, codes, folder)
+            if not failed:
+                return
+            why = f"못 받은 것 {len(failed)}개"
+        except DailyLimit:
+            why, wait = "하루 한도", 60
+        except RuntimeError as e:
+            why = str(e)
+        n += 1
+        if n == tries:
+            raise RuntimeError(f"{kind}: {why}")
+        print(f"{pd.Timestamp.now():%m-%d %H:%M} {why} — {wait}분 뒤 이어서", flush=True)
+        time.sleep(wait * 60)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("kind", choices=[*TOWN_APIS, "kapt", *DEALS])
@@ -206,19 +226,7 @@ def main() -> None:
     if a.kind in DEALS:
         codes = deal_jobs(a.kind, codes, a.month)
     print(f"{a.kind}: {'시군구 × 월' if a.kind in DEALS else '법정동'} {len(codes):,}개, 이미 있는 파일 {len(list(folder.iterdir())):,}개", flush=True)
-    while True:
-        wait = 10
-        try:
-            failed = sweep(a.kind, codes, folder)
-            if not failed:
-                break
-            why = f"못 받은 것 {len(failed)}개"
-        except DailyLimit:
-            why, wait = "하루 한도", 60
-        except RuntimeError as e:
-            why = str(e)
-        print(f"{pd.Timestamp.now():%m-%d %H:%M} {why} — {wait}분 뒤 이어서", flush=True)
-        time.sleep(wait * 60)
+    finish(a.kind, codes, folder)
     print(f"{a.kind} 끝: 파일 {len(list(folder.iterdir())):,}개", flush=True)
 
 
