@@ -26,7 +26,7 @@ OUT = ROOT / "data/snapshots/capital/2026-12/model/leaves"
 PERIODS = {"2026-01 ~ 06": ("2026-01", "2026-06"), "2026-07 ~ 10": ("2026-07", "2026-10")}
 
 
-def rows(path) -> pd.DataFrame:
+def rows(path, last: str = "2026-10") -> pd.DataFrame:
     cfg = capital.config()
     o = predict.oof_reference(pd.read_parquet(path))
     d = o[o["거래유형"].eq("중개거래")].reset_index(drop=True)
@@ -35,7 +35,7 @@ def rows(path) -> pd.DataFrame:
     c = recent.correction(d, d, cfg["recent"])
     d["r"], d["가격대"] = d["r"] - c, iv.price_band(d["p"] + c, capital.EDGES)
     out = []
-    for m in pd.period_range("2026-01", "2026-10", freq="M"):
+    for m in pd.period_range("2026-01", last, freq="M"):
         x, w = d[d["월"].eq(m)], d[d["월"].between(m - 13, m - 2)]
         out.append(x.join(capital.bands(m.to_timestamp(), x, x["단지일련번호"], w, cfg)))
     d = pd.concat(out)
